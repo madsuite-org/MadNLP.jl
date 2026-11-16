@@ -50,7 +50,7 @@ function get_tril_to_full(T, csc::AbstractSparseMatrix{Tv, Ti}) where {Tv, Ti <:
         device_array(csc, cscind.rowval),
         similar(nonzeros(csc), T, nnz(cscind)),
     )
-    return full, view(nonzeros(csc), device_array(csc, cscind.nzval))
+    return full, @inbounds(view(nonzeros(csc), device_array(csc, cscind.nzval)))
 end
 
 # Host and device copies of the index arrays of a sparse matrix. The GPU sparse

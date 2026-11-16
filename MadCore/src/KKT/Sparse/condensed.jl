@@ -221,7 +221,7 @@ end
 function jtprod!(y::AbstractVector, kkt::SparseCondensedKKTSystem, x::AbstractVector)
     n = size(kkt.hess_com, 1)
     mul!(view(y, 1:n), kkt.jt_csc, x)
-    view(y, (n + 1):length(y)) .= .-view(x, kkt.ind_ineq)
+    view(y, (n + 1):length(y)) .= .-@inbounds(view(x, kkt.ind_ineq))
     return y
 end
 
@@ -338,19 +338,19 @@ function build_condensed_aug_symbolic end
 
     b = convert(IV, findall(x->x[1] == -1, sym))
     dptr = similar(sym, Tuple{Int32,Int32}, length(b))
-    map!((x,y)->(Int32(x),Int32(y[2])), dptr, @view(guide[b]), @view(sym[b]))
+    map!((x, y) -> (Int32(x), Int32(y[2])), dptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     b = convert(IV, findall(x->x[1] == 0, sym))
     hptr = similar(sym, Tuple{Int32,Int32}, length(b))
-    map!((x,y)->(Int32(x),Int32(y[2])), hptr, @view(guide[b]), @view(sym[b]))
+    map!((x, y) -> (Int32(x), Int32(y[2])), hptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     b = convert(IV, findall(x->x[1] != -1 && x[1] != 0, sym))
     jptr = similar(sym, Tuple{Int32,eltype(sym)}, length(b))
-    map!((x,y)->(Int32(x),y), jptr, @view(guide[b]), @view(sym[b]))
+    map!((x, y) -> (Int32(x), y), jptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     ptr = convert(IV, findall(bitarray))
     rowval = similar(sym2, Int32, length(ptr))
-    map!(((row,col),)->Int32(row), rowval, @view(sym2[ptr]))
+    map!(((row, col),) -> Int32(row), rowval, @inbounds(view(sym2, ptr)))
 
     by2(x,y) = x[2] != y[2]
     bitarray[2:end] .= by2.(@view(sym2[1:end-1]),  @view(sym2[2:end]))
@@ -516,7 +516,7 @@ function build_kkt!(kkt::SparseCondensedKKTSystem{T}) where {T}
     else
         # D = Σs / (1 - Σd Σs) on the inequality rows and 1 / (δ - Σd) on the equality rows
         fill!(kkt.diag_buffer, zero(T))
-        view(kkt.diag_buffer, kkt.ind_ineq) .= Σs ./ (1 .- view(Σd, kkt.ind_ineq) .* Σs)
+        @inbounds(view(kkt.diag_buffer, kkt.ind_ineq)) .= Σs ./ (1 .- @inbounds(view(Σd, kkt.ind_ineq)) .* Σs)
         _set_eq_weights!(kkt, Σd)
     end
     build_condensed_aug_coord!(kkt)

@@ -169,7 +169,7 @@ function solve_kkt!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector) wher
     # folded right-hand side r = wz + ws / Σs of an inequality row, wz of an equality row; the
     # condensed rows add Jᵀ D r to the primal block
     kkt.buffer .= wz
-    view(kkt.buffer, kkt.ind_ineq) .+= ws ./ Σs
+    @inbounds(view(kkt.buffer, kkt.ind_ineq)) .+= ws ./ Σs
     kkt.buffer3 .= kkt.diag_buffer .* kkt.buffer
     mul!(wx, kkt.jt_csc, kkt.buffer3, one(T), one(T))
     solve_linear_system!(kkt.linear_solver, wx)
@@ -177,7 +177,7 @@ function solve_kkt!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector) wher
     # the multipliers of the condensed rows, then the slacks
     mul!(kkt.buffer2, kkt.jt_csc', wx)
     wz .= kkt.diag_buffer .* (kkt.buffer2 .- kkt.buffer)
-    ws .= (ws .+ view(wz, kkt.ind_ineq)) ./ Σs
+    ws .= (ws .+ @inbounds(view(wz, kkt.ind_ineq))) ./ Σs
 
     finish_aug_solve!(kkt, w)
     return w
@@ -206,8 +206,8 @@ function solve_kkt!(
     # Decompose rhs
     wx = view(full(w), 1:n)
     ws = view(full(w), n+1:n+ns)
-    wy = view(full(w), kkt.ind_eq_shifted)
-    wz = view(full(w), kkt.ind_ineq_shifted)
+    wy = @inbounds(view(full(w), kkt.ind_eq_shifted))
+    wz = @inbounds(view(full(w), kkt.ind_ineq_shifted))
 
     x = kkt.pd_buffer
     xx = view(x, 1:n)
@@ -301,8 +301,8 @@ function mul!(w::AbstractKKTVector{T}, kkt::SparseCondensedKKTSystem, x::Abstrac
 
     mul!(wx, kkt.jt_csc,  xz, alpha, one(T))
     mul!(wz, kkt.jt_csc', xx, alpha, beta)
-    ws .= beta .* ws .- alpha .* view(xz, kkt.ind_ineq)
-    view(wz, kkt.ind_ineq) .-= alpha .* xs
+    ws .= beta .* ws .- alpha .* @inbounds(view(xz, kkt.ind_ineq))
+    @inbounds(view(wz, kkt.ind_ineq)) .-= alpha .* xs
 
     kktmul!(w, x, kkt.reg, kkt.du_diag, kkt.l_lower, kkt.u_lower, kkt.l_diag, kkt.u_diag, alpha, beta)
     return w
@@ -313,12 +313,12 @@ function mul!(w::AbstractKKTVector{T}, kkt::AbstractDenseKKTSystem, x::AbstractK
     wx = @view(primal(w)[1:n])
     ws = @view(primal(w)[n+1:end])
     wy = dual(w)
-    wz = @view(dual(w)[kkt.ind_ineq])
+    wz = @inbounds(view(dual(w), kkt.ind_ineq))
 
     xx = @view(primal(x)[1:n])
     xs = @view(primal(x)[n+1:end])
     xy = dual(x)
-    xz = @view(dual(x)[kkt.ind_ineq])
+    xz = @inbounds(view(dual(x), kkt.ind_ineq))
 
     _symv!('L', alpha, kkt.hess, xx, beta, wx)
     if m > 0  # otherwise, CUDA causes an error
@@ -353,6 +353,6 @@ function mul_hess_blk!(wx, kkt::SparseUnreducedKKTSystem, t)
     mul!(@view(wx[1:n]), Symmetric(kkt.hess_com, :L), @view(t[1:n]))
     fill!(@view(wx[n+1:end]), 0)
     wx .+= t .* kkt.pr_diag
-    wx[ind_lb] .-= @view(t[ind_lb]) .* (kkt.l_lower ./ kkt.l_diag)
-    wx[ind_ub] .-= @view(t[ind_ub]) .* (kkt.u_lower ./ kkt.u_diag)
+    @inbounds(view(wx, ind_lb)) .-= @inbounds(view(t, ind_lb)) .* (kkt.l_lower ./ kkt.l_diag)
+    return @inbounds(view(wx, ind_ub)) .-= @inbounds(view(t, ind_ub)) .* (kkt.u_lower ./ kkt.u_diag)
 end
