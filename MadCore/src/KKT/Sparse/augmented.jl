@@ -4,7 +4,7 @@
 Implement the [`AbstractReducedKKTSystem`](@ref) in sparse COO format.
 
 """
-struct SparseKKTSystem{T, VT, MT, QN, LS, VI, VI32} <: AbstractReducedKKTSystem{T, VT, MT, QN}
+struct SparseKKTSystem{T, VT, MT, QN, LS, VI, VI32, OPS} <: AbstractReducedKKTSystem{T, VT, MT, QN}
     hess::VT
     jac_callback::VT
     jac::VT
@@ -34,6 +34,8 @@ struct SparseKKTSystem{T, VT, MT, QN, LS, VI, VI32} <: AbstractReducedKKTSystem{
     ind_ineq::VI
     ind_lb::VI
     ind_ub::VI
+    # operators for the products with hess_com and jac_com
+    ops::OPS
 end
 
 # The data shared by the sparse augmented KKT systems, built from a SparseCallback
@@ -142,6 +144,7 @@ function _sparse_augmented_data(
         jac_raw, jac_com, jac_csc_map,
         linear_solver = _linear_solver,
         ind_ineq, n_tot,
+        ops = KKTOperators(operator(hess_com, 'N'), operator(hess_com, 'T'), operator(jac_com, 'N'), operator(jac_com, 'T')),
     )
 end
 
@@ -156,6 +159,7 @@ function create_kkt_system(::Type{SparseKKTSystem}, cb::SparseCallback, linear_s
         d.jac_raw, d.jac_com, d.jac_csc_map,
         d.linear_solver,
         d.ind_ineq, cb.ind_lb, cb.ind_ub,
+        d.ops,
     )
 end
 
@@ -164,3 +168,4 @@ num_variables(kkt::SparseKKTSystem) = length(kkt.pr_diag)
 function build_kkt!(kkt::SparseKKTSystem)
     transfer!(kkt.aug_com, kkt.aug_raw, kkt.aug_csc_map)
 end
+

@@ -154,10 +154,10 @@ function solve_kkt!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector) wher
     if ns == m
         kkt.buffer .= kkt.diag_buffer .* (wz .+ ws ./ Σs)
 
-        mul!(wx, kkt.jt_csc, kkt.buffer, one(T), one(T))
+        mul!(wx, jac_op(kkt, 'T'), kkt.buffer, one(T), one(T))
         solve_linear_system!(kkt.linear_solver, wx)
 
-        mul!(kkt.buffer2, kkt.jt_csc', wx) # TODO: investigate why directly using wz here is causing an error
+        mul!(kkt.buffer2, jac_op(kkt, 'N'), wx) # TODO: investigate why directly using wz here is causing an error
 
         wz .= .- kkt.buffer .+ kkt.diag_buffer .* kkt.buffer2
         ws .= (ws .+ wz) ./ Σs
@@ -171,11 +171,11 @@ function solve_kkt!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector) wher
     kkt.buffer .= wz
     @inbounds(view(kkt.buffer, kkt.ind_ineq)) .+= ws ./ Σs
     kkt.buffer3 .= kkt.diag_buffer .* kkt.buffer
-    mul!(wx, kkt.jt_csc, kkt.buffer3, one(T), one(T))
+    mul!(wx, jac_op(kkt, 'T'), kkt.buffer3, one(T), one(T))
     solve_linear_system!(kkt.linear_solver, wx)
 
     # the multipliers of the condensed rows, then the slacks
-    mul!(kkt.buffer2, kkt.jt_csc', wx)
+    mul!(kkt.buffer2, jac_op(kkt, 'N'), wx)
     wz .= kkt.diag_buffer .* (kkt.buffer2 .- kkt.buffer)
     ws .= (ws .+ @inbounds(view(wz, kkt.ind_ineq))) ./ Σs
 

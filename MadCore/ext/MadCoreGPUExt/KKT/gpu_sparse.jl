@@ -102,9 +102,9 @@ function MadCore.mul!(
     ws = view(MadCore.full(w), (n + 1):(n + ns))
     wz = view(MadCore.full(w), (n + ns + 1):(n + ns + m))
 
-    MadCore.mul!(wx, kkt.hess_com, xx, alpha, beta)
-    MadCore.mul!(wx, kkt.hess_com', xx, alpha, one(T))
-    MadCore.mul!(wx, kkt.jt_csc, xz, alpha, one(T))
+    MadCore.mul!(wx, MadCore.hess_op(kkt), xx, alpha, beta)
+    MadCore.mul!(wx, MadCore.hess_op(kkt, 'T'), xx, alpha, one(T))
+    MadCore.mul!(wx, MadCore.jac_op(kkt, 'T'), xz, alpha, one(T))
     if !isempty(kkt.ext.diag_map_to)
         backend = get_backend(MadCore.full(w))
         _diag_operation_kernel!(backend)(
@@ -118,7 +118,7 @@ function MadCore.mul!(
         )
     end
 
-    MadCore.mul!(wz, kkt.jt_csc', xx, alpha, beta)
+    MadCore.mul!(wz, MadCore.jac_op(kkt), xx, alpha, beta)
     ws .= beta .* ws .- alpha .* @inbounds(view(xz, kkt.ind_ineq))
     @inbounds(view(wz, kkt.ind_ineq)) .-= alpha .* xs
     return MadCore.kktmul!(
@@ -156,8 +156,8 @@ function MadCore.mul!(
     xz = MadCore.dual(x)
 
     # symmetric Hessian block: Symmetric(hess_com, :L) * xx
-    MadCore.mul!(wx, kkt.hess_com, xx, alpha, beta)
-    MadCore.mul!(wx, kkt.hess_com', xx, alpha, one(T))
+    MadCore.mul!(wx, MadCore.hess_op(kkt), xx, alpha, beta)
+    MadCore.mul!(wx, MadCore.hess_op(kkt, 'T'), xx, alpha, one(T))
     backend = get_backend(wx)
     _sub_tril_diag_kernel!(backend)(
         wx,

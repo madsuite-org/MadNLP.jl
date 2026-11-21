@@ -9,6 +9,7 @@ import Adapt: adapt
 import GPUArraysCore: AbstractGPUVector, AbstractGPUMatrix, AbstractGPUArray, @allowscalar
 import GPUArrays: AbstractGPUSparseMatrixCSC
 # Kernels
+import AcceleratedKernels   # the merged reductions of IPM/kernels.jl
 import KernelAbstractions: @kernel, @index, synchronize, @Const, get_backend, @localmem, @synchronize
 
 import MadCore: NLPModels
