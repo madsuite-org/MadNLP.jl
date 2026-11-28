@@ -17,24 +17,24 @@ function MadNLPCore.MadNLPOptions{T}(
     return MadNLPCore.options_with_preset(T, preset, tol, callback, kkt_system, linear_solver)
 end
 
-# SparseDirectSolver.jl (AMD, Intel and Apple GPUs) under ShiftedPreset: LDLᵀ with diagonal pivoting
-# inside each front, on the fused pipeline where SparseDirectSolver has it (cuDSS pivots on the diagonal under this preset too), after
-# matching with scaling, with pivots below the bound perturbed to it, as cuDSS's pivot epsilon and
-# CHOLMOD's dbound do, and two steps of iterative refinement in the solver. Without matching the inertia
-# of some KKT matrices comes out wrong. The matching depends on the values, so the analysis waits for
-# the first matrix; later factorizations keep it, and the refinement recovers the accuracy lost as it
-# goes stale.
+# SparseDirectSolver.jl (AMD, Intel and Apple GPUs) under ShiftedPreset: LDLᵀ without pivoting, on the fused pipeline where
+# SparseDirectSolver has it, after matching with scaling, with pivots below the bound perturbed to it keeping their own
+# sign (CHOLMOD's dbound), so that the inertia still shows a pivot of the wrong sign, and no iterative refinement in the
+# solver. The matching depends on the values, so the analysis waits for the first matrix; later factorizations keep it.
+# Without matching, nested dissection bounds many more pivots and the solves lose accuracy (benchmark job 344: 1455 of
+# 1582 solved, against 1448 for CHOLMOD under the same preset).
 function MadNLPCore.default_options(
         ::MadNLPCore.AbstractNLPModel{T, <:AbstractGPUVector{T}}, ::Type{MadNLPCore.ShiftedPreset},
         ::Type{MadNLPCore.SparseKKTSystem}, ::Type{SDSSolver},
     ) where {T}
     opt = MadNLPCore.default_options(SDSSolver)
     opt.sds_factorization = :ldl
-    opt.sds_pivoting = :diagonal
+    opt.sds_pivoting = :none
     opt.sds_matching = "algo6"
     opt.sds_deferred_analysis = true
     opt.sds_pivot_epsilon = Float64(MadNLPCore.preset_perturbation(T))
-    opt.sds_ir = 2
+    opt.sds_pivot_sign = :keep
+    opt.sds_ir = 0
     return opt
 end
 
