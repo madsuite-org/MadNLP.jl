@@ -25,8 +25,10 @@ Options of [`MadCore.SDSSolver`](@ref), passed as keywords of `madnlp`.
 * `sds_deferred_analysis::Bool = false`: run the analysis at the first factorization, so that a
   value-dependent analysis (matching, 2×2 pivot pairs) sees the first KKT matrix.
 * `sds_pivot_threshold`: `:diagonal` and `:bk` only, the in-front acceptance threshold.
-* `sds_pivot_epsilon`: `:ldl` only, pivots below this magnitude are replaced by pivots of this
-  magnitude, with the sign `sds_pivot_sign` gives them.
+* `sds_pivot_epsilon`: `:ldl`: pivots below this magnitude are replaced by pivots of this magnitude,
+  with the sign `sds_pivot_sign` gives them. `:cholesky`: pivots in `[0, ε]` are raised to ε, and `0`
+  makes such a pivot fail the factorization (cuDSS's `pivot_epsilon = 0`, which the condensed systems
+  rely on). `nothing`: SparseDirectSolver's default (`1e-13` in `Float64`).
 * `sds_pivot_sign::Symbol = :block`: `:ldl` only, the sign of a replaced pivot. `:block`: the sign
   of its block, positive for the primal and negative for the dual rows. `:keep`: its own sign, zero
   becoming positive (CHOLMOD's `dbound`), so that the inertia still shows a pivot of the wrong sign.
@@ -99,7 +101,8 @@ function SDSState(csc; opt = SDSSolverOptions(), logger = MadCore.MadNLPLogger()
         pivot_threshold = pivots ? opt.sds_pivot_threshold : nothing,
         # LDLᵀ options, ignored for Cholesky so that a preset that sets them still allows it
         matching = ldl ? opt.sds_matching : "none",
-        pivot_epsilon = ldl ? opt.sds_pivot_epsilon : nothing,
+        # LDLᵀ: the static pivot bound; Cholesky: pivots in [0, ε] are raised to ε (0: such a pivot fails the factorization)
+        pivot_epsilon = opt.sds_pivot_epsilon,
         pivot_sign = ldl && opt.sds_pivot_sign === :block ? vcat(ones(Int8, n_primal), fill(Int8(-1), n - n_primal)) : nothing,
         ir_n_steps = opt.sds_ir,
         deferred_analysis = opt.sds_deferred_analysis,

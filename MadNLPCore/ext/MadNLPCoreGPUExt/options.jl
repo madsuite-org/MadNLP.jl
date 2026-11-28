@@ -39,7 +39,7 @@ function MadNLPCore.default_options(
 end
 
 # SparseDirectSolver.jl on the condensed system, under any preset: Cholesky of the positive definite
-# matrix, without pivoting or matching, on the pipeline SparseDirectSolver chooses (the fused one on
+# matrix, without pivoting, matching or pivot epsilon, on the pipeline SparseDirectSolver chooses (the fused one on
 # CUDA, AMDGPU and oneAPI), as cuDSS. A failed factorization reports a wrong inertia, on which the
 # solver retries with a larger equality shift.
 function MadNLPCore.default_options(
@@ -48,6 +48,9 @@ function MadNLPCore.default_options(
     opt = MadNLPCore.default_options(SDSSolver)
     opt.sds_factorization = :cholesky
     opt.sds_deferred_analysis = true
+    # no pivot raised to an epsilon: a pivot that is not positive fails the factorization, as cuDSS's
+    # (`cudss_pivot_epsilon = 0`), so that the solver retries with a larger shift
+    opt.sds_pivot_epsilon = 0.0
     return opt
 end
 
