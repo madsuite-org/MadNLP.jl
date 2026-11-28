@@ -18,8 +18,9 @@ function MadNLPCore.MadNLPOptions{T}(
 end
 
 # SparseDirectSolver.jl (AMD, Intel and Apple GPUs) under ShiftedPreset: LDLᵀ without pivoting, on the fused pipeline where
-# SparseDirectSolver has it, after matching with scaling, with pivots below the bound perturbed to it keeping their own
-# sign (CHOLMOD's dbound), so that the inertia still shows a pivot of the wrong sign, and no iterative refinement in the
+# SparseDirectSolver has it, after matching with scaling, with pivots below the bound perturbed to it: a nonzero pivot
+# keeps its own sign (CHOLMOD's dbound), so that the inertia still shows a pivot of the wrong sign, and a zero pivot takes
+# the sign of its block (positive for the primal rows, negative for the dual rows); no iterative refinement in the
 # solver. The matching depends on the values, so the analysis waits for the first matrix; later factorizations keep it.
 # Without matching, nested dissection bounds many more pivots and the solves lose accuracy (benchmark job 344: 1455 of
 # 1582 solved, against 1448 for CHOLMOD under the same preset).
@@ -33,7 +34,7 @@ function MadNLPCore.default_options(
     opt.sds_matching = "algo6"
     opt.sds_deferred_analysis = true
     opt.sds_pivot_epsilon = Float64(MadNLPCore.preset_perturbation(T))
-    opt.sds_pivot_sign = :keep
+    opt.sds_pivot_sign = :zero_block
     opt.sds_ir = 0
     return opt
 end

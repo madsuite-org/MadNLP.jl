@@ -32,6 +32,7 @@ Options of [`MadCore.SDSSolver`](@ref), passed as keywords of `madnlp`.
 * `sds_pivot_sign::Symbol = :block`: `:ldl` only, the sign of a replaced pivot. `:block`: the sign
   of its block, positive for the primal and negative for the dual rows. `:keep`: its own sign, zero
   becoming positive (CHOLMOD's `dbound`), so that the inertia still shows a pivot of the wrong sign.
+  `:zero_block`: the sign of its block for a pivot that is exactly zero, its own sign otherwise.
 * `sds_ir::Int = 0`: the steps of iterative refinement inside SparseDirectSolver after every
   solve (as `cudss_ir` for cuDSS).
 * `sds_reordering::String = "algo4"`: the `reordering_alg` of the analysis (`"algo4"` is nested
@@ -87,10 +88,15 @@ end
 _kkt_solver(csc::SparseMatrixCSC; kwargs...) = SDS.KKTSolver(SDS.csr_of_transpose(csc), 'L'; kwargs...)
 _kkt_solver(csc; kwargs...) = SDS.KKTSolver(csc.colPtr, csc.rowVal, csc.nzVal, 'U'; kwargs...)
 
+# SparseDirectSolver's `pivot_sign`: ±1 the block's sign for every replaced pivot, ±2 for a zero pivot only
+_pivot_sign(s::Symbol, n_primal, n) = s === :keep ? nothing :
+    (k = s === :block ? Int8(1) : Int8(2); vcat(fill(k, n_primal), fill(-k, n - n_primal)))
+
 function SDSState(csc; opt = SDSSolverOptions(), logger = MadCore.MadNLPLogger())
     n = size(csc, 1)
     ldl = opt.sds_factorization === :ldl
-    opt.sds_pivot_sign in (:block, :keep) || throw(ArgumentError("sds_pivot_sign is :block or :keep, not $(repr(opt.sds_pivot_sign))"))
+    opt.sds_pivot_sign in (:block, :keep, :zero_block) ||
+        throw(ArgumentError("sds_pivot_sign is :block, :keep or :zero_block, not $(repr(opt.sds_pivot_sign))"))
     pivots = opt.sds_pivoting === :diagonal || opt.sds_pivoting === :bk
     n_primal = opt.n_primal < 0 ? n : opt.n_primal
     inner = _kkt_solver(
@@ -103,7 +109,7 @@ function SDSState(csc; opt = SDSSolverOptions(), logger = MadCore.MadNLPLogger()
         matching = ldl ? opt.sds_matching : "none",
         # LDLᵀ: the static pivot bound; Cholesky: pivots in [0, ε] are raised to ε (0: such a pivot fails the factorization)
         pivot_epsilon = opt.sds_pivot_epsilon,
-        pivot_sign = ldl && opt.sds_pivot_sign === :block ? vcat(ones(Int8, n_primal), fill(Int8(-1), n - n_primal)) : nothing,
+        pivot_sign = ldl ? _pivot_sign(opt.sds_pivot_sign, n_primal, n) : nothing,
         ir_n_steps = opt.sds_ir,
         deferred_analysis = opt.sds_deferred_analysis,
         reordering = opt.sds_reordering,
