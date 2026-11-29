@@ -33,6 +33,12 @@ Options of [`MadCore.SDSSolver`](@ref), passed as keywords of `madnlp`.
   of its block, positive for the primal and negative for the dual rows. `:keep`: its own sign, zero
   becoming positive (CHOLMOD's `dbound`), so that the inertia still shows a pivot of the wrong sign.
   `:zero_block`: the sign of its block for a pivot that is exactly zero, its own sign otherwise.
+* `sds_matching_scaling::Bool = true`: with `sds_matching`, factor the values scaled by the
+  matching; `false`: the matching shapes the ordering and the 2×2 pairs only, and the values are
+  factored unscaled, so that `sds_pivot_epsilon` bounds the pivots in the units of the KKT matrix.
+* `sds_matching_shift::Float64 = 0.0`: with `sds_matching`, a shift of the diagonal seen by the
+  matching only (`+` on the primal rows, `−` on the dual rows); it bounds the matching's scale
+  factors on the structurally zero dual diagonal and never reaches the factorization.
 * `sds_ir::Int = 0`: the steps of iterative refinement inside SparseDirectSolver after every
   solve (as `cudss_ir` for cuDSS).
 * `sds_reordering::String = "algo4"`: the `reordering_alg` of the analysis (`"algo4"` is nested
@@ -62,6 +68,8 @@ MadCore.@kwdef mutable struct SDSSolverOptions <: MadCore.AbstractOptions
     sds_pivot_threshold::Union{Nothing, Float64} = nothing
     sds_pivot_epsilon::Union{Nothing, Float64} = nothing
     sds_pivot_sign::Symbol = :block
+    sds_matching_scaling::Bool = true
+    sds_matching_shift::Float64 = 0.0
     sds_ir::Int = 0
     sds_reordering::String = "algo4"
     sds_tuning::Union{Nothing, SDS.SDSTuning} = nothing
@@ -107,6 +115,8 @@ function SDSState(csc; opt = SDSSolverOptions(), logger = MadCore.MadNLPLogger()
         pivot_threshold = pivots ? opt.sds_pivot_threshold : nothing,
         # LDLᵀ options, ignored for Cholesky so that a preset that sets them still allows it
         matching = ldl ? opt.sds_matching : "none",
+        matching_scaling = opt.sds_matching_scaling,
+        matching_diagonal_shift = ldl ? opt.sds_matching_shift : 0.0,
         # LDLᵀ: the static pivot bound; Cholesky: pivots in [0, ε] are raised to ε (0: such a pivot fails the factorization)
         pivot_epsilon = opt.sds_pivot_epsilon,
         pivot_sign = ldl ? _pivot_sign(opt.sds_pivot_sign, n_primal, n) : nothing,
