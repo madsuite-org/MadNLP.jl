@@ -117,20 +117,20 @@ function create_kkt_system(
     J[offset+2nlb+1:offset+2nlb+nub] .= (1:nub).+(n_tot+m+nlb)
     J[offset+2nlb+nub+1:offset+2nlb+2nub] .= ind_ub
 
-    pr_diag = madnlp_unsafe_wrap(V, n_tot)
-    du_diag = madnlp_unsafe_wrap(V, m, n_jac + n_slack + n_hess + n_tot + 1)
+    pr_diag = _madnlp_unsafe_wrap(V, n_tot)
+    du_diag = _madnlp_unsafe_wrap(V, m, n_jac + n_slack + n_hess + n_tot + 1)
 
-    l_diag = madnlp_unsafe_wrap(V, nlb, offset + 1)
-    u_diag = madnlp_unsafe_wrap(V, nub, offset + 2nlb + 1)
-    l_lower_aug = madnlp_unsafe_wrap(V, nlb, offset + nlb + 1)
-    u_lower_aug = madnlp_unsafe_wrap(V, nub, offset + 2nlb + nub + 1)
+    l_diag = _madnlp_unsafe_wrap(V, nlb, offset + 1)
+    u_diag = _madnlp_unsafe_wrap(V, nub, offset + 2nlb + 1)
+    l_lower_aug = _madnlp_unsafe_wrap(V, nlb, offset + nlb + 1)
+    u_lower_aug = _madnlp_unsafe_wrap(V, nub, offset + 2nlb + nub + 1)
     reg = VT(undef, n_tot)
     l_lower = VT(undef, nlb)
     u_lower = VT(undef, nub)
 
-    hess = madnlp_unsafe_wrap(V, n_hess, n_tot + 1)
-    jac = madnlp_unsafe_wrap(V, n_jac + n_slack, n_hess + n_tot + 1)
-    jac_callback = madnlp_unsafe_wrap(V, n_jac, n_hess + n_tot + 1)
+    hess = _madnlp_unsafe_wrap(V, n_hess, n_tot + 1)
+    jac = _madnlp_unsafe_wrap(V, n_jac + n_slack, n_hess + n_tot + 1)
+    jac_callback = _madnlp_unsafe_wrap(V, n_jac, n_hess + n_tot + 1)
 
     hess_raw = SparseMatrixCOO(
         n_tot, n_tot,

@@ -98,7 +98,7 @@ function MadNLP.create_kkt_system(
     #=
         Diagonal matrices.
     =#
-    pr_diag = MadNLP.madnlp_unsafe_wrap(V, n_tot)
+    pr_diag = MadNLP._madnlp_unsafe_wrap(V, n_tot)
     du_diag = VT(undef, m)
     reg = VT(undef, n_tot)
     l_diag = VT(undef, nlb)
@@ -110,10 +110,10 @@ function MadNLP.create_kkt_system(
         Nonzeroes values for Hessian and Jacobian
     =#
     hess = VT(undef, cb.nnzh)
-    jac = MadNLP.madnlp_unsafe_wrap(V, n_jac + n_slack, n_hess + n_tot + 1)
-    jac_callback = MadNLP.madnlp_unsafe_wrap(V, n_jac, n_hess + n_tot + 1)
+    jac = MadNLP._madnlp_unsafe_wrap(V, n_jac + n_slack, n_hess + n_tot + 1)
+    jac_callback = MadNLP._madnlp_unsafe_wrap(V, n_jac, n_hess + n_tot + 1)
 
-    diag_hess = MadNLP.madnlp_unsafe_wrap(V, n_hess, n_tot + 1)
+    diag_hess = MadNLP._madnlp_unsafe_wrap(V, n_hess, n_tot + 1)
 
     #=
         Build condensed matrix and Jacobian in COO format

@@ -1018,7 +1018,7 @@ function solve_kkt!(
     n = num_variables(kkt)
     blk = kkt.blk_size
 
-    wx = madnlp_unsafe_wrap(full(w), n)
+    wx = _madnlp_unsafe_wrap(full(w), n)
     ws = view(full(w), n+1:n+kkt.n_ineq)
     wy = dual(w)
 

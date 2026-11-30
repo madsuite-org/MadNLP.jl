@@ -96,8 +96,8 @@ function _sparse_augmented_data(
     J[n_tot+n_hess+n_jac+1:n_tot+n_hess+n_jac+n_slack] .= (n+1:n+n_slack)
     J[n_tot+n_hess+n_jac+n_slack+1:offset] .= (n_tot+1:n_tot+m)
 
-    pr_diag = madnlp_unsafe_wrap(V, n_tot)
-    du_diag = madnlp_unsafe_wrap(V, m, n_jac + n_slack + n_hess + n_tot + 1)
+    pr_diag = _madnlp_unsafe_wrap(V, n_tot)
+    du_diag = _madnlp_unsafe_wrap(V, m, n_jac + n_slack + n_hess + n_tot + 1)
 
     reg = VT(undef, n_tot)
     l_diag = VT(undef, nlb)
@@ -105,9 +105,9 @@ function _sparse_augmented_data(
     l_lower = VT(undef, nlb)
     u_lower = VT(undef, nub)
 
-    hess = madnlp_unsafe_wrap(V, n_hess, n_tot + 1)
-    jac = madnlp_unsafe_wrap(V, n_jac + n_slack, n_hess + n_tot + 1)
-    jac_callback = madnlp_unsafe_wrap(V, n_jac, n_hess + n_tot + 1)
+    hess = _madnlp_unsafe_wrap(V, n_hess, n_tot + 1)
+    jac = _madnlp_unsafe_wrap(V, n_jac + n_slack, n_hess + n_tot + 1)
+    jac_callback = _madnlp_unsafe_wrap(V, n_jac, n_hess + n_tot + 1)
 
     aug_raw = SparseMatrixCOO(aug_vec_length,aug_vec_length,I,J,V)
     jac_raw = SparseMatrixCOO(

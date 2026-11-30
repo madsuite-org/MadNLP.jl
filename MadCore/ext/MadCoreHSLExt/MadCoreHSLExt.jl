@@ -27,7 +27,7 @@ import MadCore:
     get_tril_to_full,
     transfer!,
     input_type,
-    madnlp_unsafe_wrap,
+    _madnlp_unsafe_wrap,
     is_supported,
     default_options
 

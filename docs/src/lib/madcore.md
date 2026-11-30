@@ -25,7 +25,6 @@ build_hessian_structure
 build_condensed_aug_symbolic
 build_condensed_aug_coord!
 kktmul!
-madnlp_unsafe_wrap
 ```
 
 ## KKT vectors

@@ -144,7 +144,7 @@ function solve_kkt!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector) wher
     ns = length(kkt.ind_ineq)
 
     # Decompose buffers
-    wx = madnlp_unsafe_wrap(full(w), n)
+    wx = _madnlp_unsafe_wrap(full(w), n)
     ws = view(full(w), (n + 1):(n + ns))
     wz = view(full(w), (n + ns + 1):(n + ns + m))
     Σs = view(kkt.pr_diag, (n + 1):(n + ns))
@@ -293,7 +293,7 @@ function mul!(w::AbstractKKTVector{T}, kkt::SparseCondensedKKTSystem, x::Abstrac
     xz = view(full(x), (n + ns + 1):(n + ns + m))
 
     # Decompose buffers
-    wx = madnlp_unsafe_wrap(full(w), n)
+    wx = _madnlp_unsafe_wrap(full(w), n)
     ws = view(full(w), (n + 1):(n + ns))
     wz = view(full(w), (n + ns + 1):(n + ns + m))
 
