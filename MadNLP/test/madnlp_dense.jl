@@ -113,11 +113,11 @@ end
         _compare_dense_with_sparse(kkt, n, m, Int[], Int[1, 8])
         _compare_dense_with_sparse(kkt, n, m, Int[], Int[1, 8]; inertia=MadNLP.InertiaFree)
     end
-    # @testset "Fixed variables" begin
-    #     n, m = 10, 5
-    #     _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[])
-    #     _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[]; inertia=MadNLP.InertiaFree)
-    # end
+    @testset "Fixed variables" begin
+        n, m = 10, 5
+        _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[])
+        _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[]; inertia = MadNLP.InertiaFree)
+    end
     # Under MakeParameter the dense callback keeps the fixed variables, but scales the problem as the
     # sparse callback, which removes them, does.
     @testset "Fixed variables: scaling" begin
