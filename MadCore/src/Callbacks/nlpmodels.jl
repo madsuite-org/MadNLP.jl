@@ -760,9 +760,11 @@ function set_scaling!(
 
     # Set scaling
     NLPModels.jac_dense!(nlp, x0, jac_buffer)
+    _drop_fixed_columns!(cb.fixed_handler, jac_buffer)
     set_con_scale_dense!(con_scale, jac_buffer, nlp_scaling_max_gradient)
 
     NLPModels.grad!(nlp, x0, grad_buffer)
+    _drop_fixed_columns!(cb.fixed_handler, grad_buffer)
     set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
 
     con_scale_slk = @view(con_scale[ind_ineq])
@@ -773,6 +775,12 @@ function set_scaling!(
     slack(xu) .= _scale_bound.(slack(xu), con_scale_slk)
     return
 end
+
+# Under MakeParameter the fixed variables are kept but are not variables of the problem: the
+# scaling leaves out their derivatives, as SparseCallback, which removes them, does.
+_drop_fixed_columns!(fixed_handler::AbstractFixedVariableTreatment, A) = A
+_drop_fixed_columns!(fixed_handler::MakeParameter, g::AbstractVector) = (fill!(view(g, fixed_handler.fixed), zero(eltype(g))); g)
+_drop_fixed_columns!(fixed_handler::MakeParameter, J::AbstractMatrix) = (fill!(view(J, :, fixed_handler.fixed), zero(eltype(J))); J)
 
 #=
     Callbacks: default
