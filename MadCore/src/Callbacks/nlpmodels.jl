@@ -534,18 +534,12 @@ function create_callback(
     lcon = get_lcon(nlp)
     ucon = get_ucon(nlp)
 
-    indexes = _parse_indexes(lvar, uvar, lcon, ucon, equality_treatment)
+    # Under MakeParameter the fixed variables are kept, but not their bounds
+    kept_lvar, kept_uvar = _kept_bounds(fixed_handler, lvar, uvar)
+    indexes = _parse_indexes(kept_lvar, kept_uvar, lcon, ucon, equality_treatment)
 
     # Get fixed variables
     ind_fixed = findall(lvar .== uvar)
-    if length(ind_fixed) > 0 && fixed_variable_treatment == MakeParameter
-        # Keep fixed variables but remove them from lb/ub
-        ind_lb = findall((indexes.xl .!= -T(Inf)) .* (indexes.xl .!= indexes.xu))
-        ind_ub = findall((indexes.xu .!= T(Inf)) .* (indexes.xl .!= indexes.xu))
-    else
-        ind_lb = indexes.ind_lb
-        ind_ub = indexes.ind_ub
-    end
 
     return DenseCallback(
         nlp,
@@ -561,11 +555,17 @@ function create_callback(
         indexes.ind_eq,
         indexes.ind_ineq,
         ind_fixed,
-        ind_lb,
-        ind_ub,
+        indexes.ind_lb,
+        indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
     )
+end
+
+_kept_bounds(fixed_handler::AbstractFixedVariableTreatment, lvar, uvar) = (lvar, uvar)
+function _kept_bounds(fixed_handler::MakeParameter{<:Any, VT}, lvar, uvar) where {T, VT <: AbstractVector{T}}
+    fixed = lvar .== uvar
+    return ifelse.(fixed, -T(Inf), lvar), ifelse.(fixed, T(Inf), uvar)
 end
 
 #=

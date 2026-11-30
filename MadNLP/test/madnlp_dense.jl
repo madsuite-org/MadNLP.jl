@@ -118,6 +118,20 @@ end
     #     _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[])
     #     _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[]; inertia=MadNLP.InertiaFree)
     # end
+    # Under MakeParameter the fixed variables lose their bounds, but the slacks of relaxed
+    # equalities keep theirs.
+    @testset "Fixed variables and relaxed equalities" begin
+        nlp = MadNLPTests.DenseDummyQP(zeros(10); m = 5, fixed_variables = [1, 2], equality_cons = [1, 3])
+        options = (; print_level = MadNLP.ERROR, equality_treatment = MadNLP.RelaxEquality, linear_solver = MadNLP.LapackCPUSolver)
+        sparse = MadNLPSolver(nlp; options..., kkt_system = MadNLP.SparseKKTSystem, callback = MadNLP.SparseCallback)
+        dense = MadNLPSolver(nlp; options..., kkt_system = kkt, callback = MadNLP.DenseCallback)
+        @test length(MadNLP.get_cb(dense).ind_lb) == length(MadNLP.get_cb(sparse).ind_lb)
+        @test length(MadNLP.get_cb(dense).ind_ub) == length(MadNLP.get_cb(sparse).ind_ub)
+        result_sparse, result_dense = MadNLP.solve!(sparse), MadNLP.solve!(dense)
+        @test result_dense.status == MadNLP.SOLVE_SUCCEEDED
+        @test result_dense.objective ≈ result_sparse.objective rtol = 1.0e-6
+        @test result_dense.solution ≈ result_sparse.solution atol = 1.0e-6
+    end
 end
 
 # Now we do not support custom KKT constructor
