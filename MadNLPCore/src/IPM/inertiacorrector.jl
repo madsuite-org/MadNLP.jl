@@ -15,3 +15,6 @@ function build_inertia_corrector(::Type{InertiaFree}, ::Type{VT}, n, m, nlb, nub
         p0, d0, t, wx, g
     )
 end
+
+reset!(ic::AbstractInertiaCorrector) = ic
+reset!(ic::InertiaBased) = (ic.degen_iters = 0; ic.jac_degenerate = false; ic)

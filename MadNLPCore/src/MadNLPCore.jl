@@ -20,7 +20,8 @@ import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIt
     inertia_retry!, get_kkt, input_type, is_inertia, should_regularize_dual, get_iterator,
     # moved to MadCore with the merged reductions of each phase (#736)
     get_theta, get_varphi, get_varphi_d, get_rel_search_norm, get_barrier_term,
-    get_convergence_values, get_line_search_values, get_trial_values, get_quality_steps, get_quality_compl
+    get_convergence_values, get_line_search_values, get_trial_values, get_quality_steps, get_quality_compl,
+    _copy_meta!, _check_structure
 import NLPModels: AbstractNLPModel, get_x0, obj
 import Printf: @sprintf
 
