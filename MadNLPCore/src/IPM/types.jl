@@ -142,8 +142,10 @@ Find the barrier parameter using a quality function encoding the ℓ1-norm of th
 At each IPM iteration, the minimum of the quality function is found using a golden-section search algorithm.
 
 If no sufficient progress is made, the barrier falls back to a monotone rule. It returns to the
-free mode when the current point is acceptable to the line-search filter, once the line search
-has added an entry to the filter at the current barrier parameter.
+free mode when the current point is acceptable to the line-search filter and either the line
+search has added an entry to the filter at the current barrier parameter and the KKT error is
+below `kkt_reduction` times its value when the monotone mode began, or the constraint violation
+is at most `theta_min` and the barrier subproblem at the current barrier parameter is solved.
 
 The new barrier parameter is `σ μ_avg`, with `μ_avg` the average complementarity and `σ` at least
 `sigma_min`; it is also at least `μ / mu_decrease_max`, with `μ` the current barrier parameter
@@ -169,6 +171,10 @@ The algorithm is described in [Nocedal2009, Section 4].
     mu_linear_decrease_factor::T = .2
     free_mode::Bool = true
     globalization::Bool = true
+    # the monotone mode is left after a filter entry only once the KKT error is below this
+    # factor times kkt_ref, its value when the monotone mode began
+    kkt_reduction::T = 0.9
+    kkt_ref::T = Inf
     n_update::Int = 0
 end
 function QualityFunctionUpdate(tol::T, barrier_tol_factor) where T
@@ -182,8 +188,10 @@ Find the barrier parameter using the rule used in the LOQO solver.
 The rule is explicit in [Nocedal2009, Eq (3.6)].
 
 If no sufficient progress is made, the barrier falls back to a monotone rule. It returns to the
-free mode when the current point is acceptable to the line-search filter, once the line search
-has added an entry to the filter at the current barrier parameter.
+free mode when the current point is acceptable to the line-search filter and either the line
+search has added an entry to the filter at the current barrier parameter and the KKT error is
+below `kkt_reduction` times its value when the monotone mode began, or the constraint violation
+is at most `theta_min` and the barrier subproblem at the current barrier parameter is solved.
 
 ## References
 The algorithm is described in [Nocedal2009, Section 3].
@@ -199,6 +207,9 @@ The algorithm is described in [Nocedal2009, Section 3].
     mu_linear_decrease_factor::T = .2
     free_mode::Bool = true
     globalization::Bool = true
+    # see QualityFunctionUpdate
+    kkt_reduction::T = 0.9
+    kkt_ref::T = Inf
 end
 function LOQOUpdate(tol::T, barrier_tol_factor) where T
     return LOQOUpdate{T}(; mu_min=min(1e-4, tol ) / (barrier_tol_factor + 1))

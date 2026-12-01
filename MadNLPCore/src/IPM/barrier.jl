@@ -114,6 +114,8 @@ function get_fixed_mu(solver::AbstractMadNLPSolver{T}, barrier::AbstractAdaptive
     return clamp(mu, (barrier.mu_min::T), (barrier.mu_max::T))
 end
 
+_kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
+
 function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T
     if !barrier.globalization
         return true
@@ -139,13 +141,15 @@ function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
         # with theta < theta_max passes the test: leaving the monotone mode then would hand mu
         # back to the adaptive rule right after a monotone decrease, which can undo that
         # decrease at every iteration. So the monotone mode is left only once the line search
-        # has added an entry at the current mu. Once theta <= theta_min the steps are f-type and
-        # never add an entry; there the monotone mode is left once the barrier subproblem at the
-        # current mu is solved, so that leaving it does not undo a decrease of mu it has not used.
+        # has added an entry at the current mu and the KKT error has decreased since the
+        # monotone mode began (an entry alone lets it be left after a single h-type step). Once
+        # theta <= theta_min the steps are f-type and never add an entry; there the monotone mode
+        # is left once the barrier subproblem at the current mu is solved.
         set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
+        entry = length(get_filter(solver)) > 1 && _kkt_error(solver) <= barrier.kkt_reduction * barrier.kkt_ref
         subproblem_solved = get_theta(get_c(solver)) <= get_theta_min(solver) &&
             get_inf_barrier(solver) <= get_opt(solver).barrier_tol_factor * get_mu(solver)
-        if progress && (!barrier.globalization || length(get_filter(solver)) > 1 || subproblem_solved)
+        if progress && (!barrier.globalization || entry || subproblem_solved)
             @trace(get_logger(solver), "Moving adaptive barrier back to free mode.")
             barrier.free_mode = true
         else
@@ -155,6 +159,7 @@ function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
         if !progress
             @trace(get_logger(solver), "Moving adaptive barrier to monotone mode.")
             barrier.free_mode = false
+            barrier.kkt_ref = _kkt_error(solver)
             # Reset barrier parameter using current average complementarity
             set_mu!(solver, get_fixed_mu(solver, barrier))
         else
