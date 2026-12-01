@@ -32,13 +32,11 @@ function _madnlp(nlp::AbstractNLPModel; kwargs...)
     return Base.invokelatest(solve!, solver)
 end
 
-function initialize!(solver::AbstractMadNLPSolver{T}) where T
-
-    nlp = get_nlp(solver)
+# The callback's initialization from the model's current data: the starting point (with the slacks
+# and, under MakeParameter, the fixed values) and its bounds, the starting constraint multipliers and
+# the right-hand side.
+function _initialize_callback!(solver::AbstractMadNLPSolver)
     opt = get_opt(solver)
-
-    # Initializing variables
-    @trace(get_logger(solver),"Initializing variables.")
     initialize!(
         get_cb(solver),
         get_x(solver),
@@ -51,6 +49,17 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where T
         bound_push=opt.bound_push,
         bound_fac=opt.bound_fac,
     )
+    return
+end
+
+function initialize!(solver::AbstractMadNLPSolver{T}) where {T}
+
+    nlp = get_nlp(solver)
+    opt = get_opt(solver)
+
+    # Initializing variables
+    @trace(get_logger(solver), "Initializing variables.")
+    _initialize_callback!(solver)
     fill!(get_jacl(solver), zero(T))
     fill!(get_zl_r(solver), T(opt.bound_mult_init_val))
     fill!(get_zu_r(solver), T(opt.bound_mult_init_val))
@@ -167,8 +176,12 @@ function solve!(
         set_options!(get_opt(solver), kwargs)
     end
 
-    # If the problem has no free variable, do nothing
+    # If the solver has no variable (each of the model's variables fixed and removed, and no inequality
+    # constraint, whose slack would be one), only initialize the callback from the model's current data
+    # (for a wrapper model, its copy of its inner model's), at every call: there is no iteration state
+    # to keep
     if get_n(solver) == 0
+        _initialize_callback!(solver)
         update!(stats, solver)
         return stats
     end

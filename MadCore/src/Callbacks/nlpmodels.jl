@@ -178,6 +178,7 @@ struct SparseCallback{
     ind_ub::VI
     ind_llb::VI
     ind_uub::VI
+    bound_kinds::VI
 end
 
 """
@@ -215,6 +216,7 @@ struct DenseCallback{
     ind_ub::VI
     ind_llb::VI
     ind_uub::VI
+    bound_kinds::VI
 end
 
 """
@@ -287,6 +289,18 @@ function set_con_scale_dense!(
         )
 end
 
+# The entries of the free variables `free` (of `n` variables) in the Jacobian's and the Hessian's
+# coordinates: their positions, and their coordinates with the free variables numbered `1:length(free)`.
+function _free_entries(free, n, jac_I, jac_J, hess_I, hess_J)
+    map_full_to_free = similar(jac_I, n) ; fill!(map_full_to_free, -1)
+    map_full_to_free[free] .= 1:length(free)
+    isfree = map_full_to_free .> 0
+    ind_jac_free = findall(@view(isfree[jac_J]))
+    ind_hess_free = findall(@view(isfree[hess_I]) .&& @view(isfree[hess_J]))
+    return ind_jac_free, ind_hess_free, jac_I[ind_jac_free], map_full_to_free[jac_J[ind_jac_free]],
+        map_full_to_free[hess_I[ind_hess_free]], map_full_to_free[hess_J[ind_hess_free]]
+end
+
 """
     create_sparse_fixed_handler(fixed_variable_treatment, nlp, jac_I, jac_J, hess_I, hess_J, hess_buffer)
 
@@ -321,25 +335,15 @@ function create_sparse_fixed_handler(
 
     free = findall(isfree)
     nx = length(free)
-    map_full_to_free = similar(jac_I, n) ; fill!(map_full_to_free, -1)
-    map_full_to_free[free] .= 1:nx
-
-    ind_jac_free = findall(@view(isfree[jac_J]))
-    ind_hess_free = findall(@view(isfree[hess_I]) .&& @view(isfree[hess_J]))
+    ind_jac_free, ind_hess_free, Ji, Jj, Hi, Hj = _free_entries(free, n, jac_I, jac_J, hess_I, hess_J)
 
     nnzh = length(ind_hess_free)
-    Hi, Hj = similar(hess_I, nnzh), similar(hess_J, nnzh)
-    copyto!(Hi, map_full_to_free[hess_I[ind_hess_free]])
-    copyto!(Hj, map_full_to_free[hess_J[ind_hess_free]])
     resize!(hess_I, nnzh)
     resize!(hess_J, nnzh)
     copyto!(hess_I, Hi)
     copyto!(hess_J, Hj)
 
     nnzj = length(ind_jac_free)
-    Ji, Jj = similar(jac_I, nnzj), similar(jac_J, nnzj)
-    copyto!(Ji, jac_I[ind_jac_free])
-    copyto!(Jj, map_full_to_free[jac_J[ind_jac_free]])
     resize!(jac_I, nnzj)
     resize!(jac_J, nnzj)
     copyto!(jac_I, Ji)
@@ -535,6 +539,7 @@ function create_callback(
         indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
+        _bound_kinds(nlp),
     )
 end
 
@@ -590,6 +595,7 @@ function create_callback(
         indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
+        _bound_kinds(nlp),
     )
 end
 
@@ -628,6 +634,54 @@ function treat_fixed_variable_initialize!(
     return
 end
 
+function treat_fixed_variable_initialize!(
+        cb::SparseCallback{T, VT, VI, NLP, FH}, x0, lvar, uvar,
+    ) where {T, VT, VI, NLP, FH <: MakeParameter}
+    fixed = cb.fixed_handler.fixed
+    cb.fixed_handler.x_full[fixed] .= view(get_lvar(cb.nlp), fixed)
+    cb.fixed_handler.hash_x[] = T(NaN) # so that the next evaluation copies its point into `x_full`
+    return
+end
+
+# `l < u` tells a free variable from one that `MakeParameter` treats as neither free nor fixed
+_bound_kind(l::T, u::T) where {T} = (l != -T(Inf)) + 2 * (u != T(Inf)) + 4 * (l == u) + 8 * (l < u)
+# The kinds of the bounds of `nlp`, from its own data: at construction, those the solver was built from
+_bound_kinds(nlp) = [_bound_kind.(get_lvar(nlp), get_uvar(nlp)); _bound_kind.(get_lcon(nlp), get_ucon(nlp))]
+
+# The patterns are queried through `cb.nlp`, so that they come in the solver's array type
+_check_sparsity(cb::DenseCallback, nlp) = nothing
+function _check_sparsity(cb::SparseCallback, nlp)
+    get_nnzj(nlp) == length(cb.jac_buffer) && get_nnzh(nlp) == length(cb.hess_buffer) ||
+        throw(ArgumentError("the numbers of nonzeros of the Jacobian or the Hessian differ from those the solver was built for; build a new solver for the changed model"))
+    jac_I, jac_J = similar(cb.jac_I, length(cb.jac_buffer)), similar(cb.jac_J, length(cb.jac_buffer))
+    hess_I, hess_J = similar(cb.hess_I, length(cb.hess_buffer)), similar(cb.hess_J, length(cb.hess_buffer))
+    length(jac_I) > 0 && NLPModels.jac_structure!(cb.nlp, jac_I, jac_J)
+    length(hess_I) > 0 && NLPModels.hess_structure!(cb.nlp, hess_I, hess_J)
+    _same_pattern(cb.fixed_handler, cb, jac_I, jac_J, hess_I, hess_J) ||
+        throw(ArgumentError("the sparsity pattern of the Jacobian or the Hessian differs from the one the solver was built for; build a new solver for the changed model"))
+    return
+end
+function _same_pattern(fixed_handler::AbstractFixedVariableTreatment, cb, jac_I, jac_J, hess_I, hess_J)
+    return jac_I == cb.jac_I && jac_J == cb.jac_J && hess_I == cb.hess_I && hess_J == cb.hess_J
+end
+function _same_pattern(fixed_handler::MakeParameter, cb, jac_I, jac_J, hess_I, hess_J)
+    ind_jac, ind_hess, Ji, Jj, Hi, Hj = _free_entries(fixed_handler.free, get_nvar(cb.nlp), jac_I, jac_J, hess_I, hess_J)
+    return ind_jac == fixed_handler.ind_jac_free && ind_hess == fixed_handler.ind_hess_free &&
+        Ji == cb.jac_I && Jj == cb.jac_J && Hi == cb.hess_I && Hj == cb.hess_J
+end
+
+# Checks the user's model, inside any wrapper models. `bound_kinds` covers every variable (fixed ones
+# included) and every constraint, so its length also records the dimensions.
+function _check_structure(cb::AbstractCallback)
+    nlp = _user_model(cb.nlp)
+    get_nvar(nlp) + get_ncon(nlp) == length(cb.bound_kinds) && get_ncon(nlp) == cb.ncon ||
+        throw(ArgumentError("the numbers of variables or constraints differ from those the solver was built for; build a new solver for the changed model"))
+    copyto!(similar(cb.bound_kinds), _bound_kinds(nlp)) == cb.bound_kinds ||
+        throw(ArgumentError("which variables are fixed, which constraints are equalities, which bounds are finite or which bounds are inconsistent (a lower bound above its upper bound, or NaN) differ from what the solver was built for; build a new solver for the changed model"))
+    _check_sparsity(cb, nlp)
+    return
+end
+
 function initialize!(
     cb::AbstractCallback,
     x,
@@ -647,6 +701,11 @@ function initialize!(
     nlp = cb.nlp
     con_buffer = cb.con_buffer
     grad_buffer = cb.grad_buffer
+    # Start from unit scales, as a new callback does: the code below uses the scales, and
+    # `set_scaling!`, called next, would otherwise compute the new ones from already scaled values.
+    cb.obj_scale[] = one(cb.obj_scale[])
+    fill!(cb.con_scale, one(cb.obj_scale[]))
+    cb isa SparseCallback && fill!(cb.jac_scale, one(cb.obj_scale[]))
 
     x0 .= get_x0(cb)
     pack_y!(y0, cb, get_y0(cb))
