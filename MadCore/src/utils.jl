@@ -307,6 +307,10 @@ end
     restoration_fail_count::Int = 0
 end
 
+# In place, since the iterator (`RichardsonIterator`, `KrylovState`) and the `LinearSolverBarrier`
+# (`attach_counters!`) hold this object; the timer, chosen by array type at construction, is kept.
+reset!(cnt::MadNLPCounters; start_time = _now()) = _copyto_fields!(cnt, MadNLPCounters(; start_time, timer = cnt.timer))
+
 """
     timing_callbacks(solver::AbstractMadNLPSolver; ntrials=10)
 
