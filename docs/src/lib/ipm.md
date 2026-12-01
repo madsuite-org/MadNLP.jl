@@ -32,3 +32,9 @@ solver is in its regular, restoration or robust phase), and the solver stops wit
 ```julia
 madnlp(nlp; intermediate_callback = (solver, mode) -> solver.cnt.k < 10)
 ```
+
+A solver can be reused for a sequence of instances with the same structure (see
+[Reusing a solver](../tutorials/warmstart.md#Reusing-a-solver)):
+```@docs
+reset!(::MadNLPSolver)
+```
