@@ -139,8 +139,10 @@ function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
         # with theta < theta_max passes the test: leaving the monotone mode then would hand mu
         # back to the adaptive rule right after a monotone decrease, which can undo that
         # decrease at every iteration. So the monotone mode is left only once the line search
-        # has added an entry at the current mu; while every step is f-type, it continues.
-        if progress && (!barrier.globalization || length(get_filter(solver)) > 1)
+        # has added an entry at the current mu, or once theta <= theta_min: there the steps are
+        # f-type and never add an entry, and the monotone mode would otherwise never be left.
+        if progress && (!barrier.globalization || length(get_filter(solver)) > 1 ||
+                get_theta(get_c(solver)) <= get_theta_min(solver))
             @trace(get_logger(solver), "Moving adaptive barrier back to free mode.")
             barrier.free_mode = true
         else
