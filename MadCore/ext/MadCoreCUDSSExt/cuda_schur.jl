@@ -332,12 +332,9 @@ function MadCore.create_kkt_system(
     # If that breaks on a future cuDSS version (e.g. a strict shape check or
     # per-column IR state), the single-RHS path would need its own handle or
     # padding. The `schur_cudss_ir` test exercises `cudss_ir > 0` — the config
-    # most likely to surface such a regression — as a tripwire.
-    CUDSS.cudss(
-        "analysis", scenario_solver.inner,
-        scenario_x_multi, scenario_b_multi;
-        asynchronous = scenario_solver.opt.cudss_asynchronous,
-    )
+    # most likely to surface such a regression — as a tripwire. With `cudss_deferred_analysis`,
+    # `build_kkt!` does it instead.
+    scenario_solver.analyzed && _analyze_scenarios!(scenario_solver, scenario_x_multi, scenario_b_multi)
 
     return GPUSchurComplementKKTSystem(
         hess, jac,
@@ -375,6 +372,18 @@ function MadCore.get_slack_regularization(kkt::GPUSchurComplementKKTSystem)
     return view(kkt.pr_diag, (n + 1):(n + kkt.n_ineq))
 end
 
+function MadCore.initialize!(kkt::GPUSchurComplementKKTSystem{T}) where {T}
+    @invoke MadCore.initialize!(kkt::MadCore.AbstractKKTSystem)
+    fill!(nonzeros(kkt.hess_csc), zero(T)) # so that mul! in the initial primal-dual solve has no effect
+    return
+end
+
+function MadCore.reset!(kkt::GPUSchurComplementKKTSystem; reanalyze::Bool = false)
+    @invoke MadCore.reset!(kkt::MadCore.AbstractKKTSystem; reanalyze)
+    MadCore.reset!(kkt.scenario_solver; reanalyze)
+    return kkt
+end
+
 function MadCore.is_inertia_correct(kkt::GPUSchurComplementKKTSystem, num_pos, num_zero, num_neg)
     return (num_zero == 0) && (num_pos == size(kkt.aug_com, 1))
 end
@@ -404,6 +413,13 @@ function MadCore.compress_hessian!(kkt::GPUSchurComplementKKTSystem)
 end
 
 # --- build_kkt! ---
+# The analysis of the scenario blocks for the multi-RHS shape of the batched solves.
+function _analyze_scenarios!(scenario_solver, x_multi, b_multi)
+    CUDSS.cudss("analysis", scenario_solver.inner, x_multi, b_multi; asynchronous = scenario_solver.opt.cudss_asynchronous)
+    scenario_solver.analyzed = true
+    return
+end
+
 function MadCore.build_kkt!(kkt::GPUSchurComplementKKTSystem{T}) where {T}
     ns = kkt.ns
     nv = kkt.nv
@@ -534,6 +550,11 @@ function MadCore.build_kkt!(kkt::GPUSchurComplementKKTSystem{T}) where {T}
         )
     end
 
+    # A deferred analysis, or one requested by `reset!(kkt; reanalyze = true)`
+    if !kkt.scenario_solver.analyzed
+        CUDSS.cudss_update(kkt.scenario_solver.inner.matrix, nonzeros(kkt.scenario_solver.tril))
+        _analyze_scenarios!(kkt.scenario_solver, kkt.scenario_x_multi, kkt.scenario_b_multi)
+    end
     # Factorize all scenario blocks in one batched cuDSS call
     MadCore.factorize!(kkt.scenario_solver)
 

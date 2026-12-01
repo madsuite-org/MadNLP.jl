@@ -229,6 +229,25 @@ function initialize!(kkt::AbstractKKTSystem{T}) where T
     return
 end
 
+"""
+    reset!(kkt::AbstractKKTSystem; reanalyze = false) -> kkt
+
+Reset what `kkt` carries over between solves, as in a new KKT system: its linear solver, with
+`reset!(linear_solver; reanalyze)`, and its quasi-Newton approximation, with `reset!(qn)`. A KKT
+system with other such state extends this method, e.g. `SparseCondensedKKTSystem` for its equality
+shift.
+
+It assumes the structure the KKT system was built from (the dimensions and sparsity patterns of the
+Jacobian and Hessian, and the fixed variables, equality constraints and finite bounds of its
+callback) and does not check it.
+The KKT system's options keep the effect they had at construction.
+"""
+function reset!(kkt::AbstractKKTSystem; reanalyze::Bool = false)
+    reset!(kkt.linear_solver; reanalyze)
+    reset!(kkt.quasi_newton)
+    return kkt
+end
+
 function factorize_kkt!(kkt::AbstractKKTSystem)
     return factorize!(kkt.linear_solver)
 end
