@@ -104,6 +104,19 @@ function SparseWrapperModel(Arr, m::NLPModels.AbstractNLPModel)
     )
 end
 
+# The model the user builds and changes, inside any wrapper models.
+_user_model(nlp::NLPModels.AbstractNLPModel) = nlp
+_user_model(m::AbstractWrapperModel) = _user_model(m.inner)
+
+_copy_meta!(nlp::NLPModels.AbstractNLPModel) = nlp
+function _copy_meta!(m::AbstractWrapperModel)
+    _copy_meta!(m.inner)
+    for getter in (get_x0, get_y0, get_lvar, get_uvar, get_lcon, get_ucon)
+        copyto!(getter(m), getter(m.inner))
+    end
+    return m
+end
+
 function NLPModels.obj(
     m::M,
     x::V
@@ -246,6 +259,8 @@ ModelBarrier(@nospecialize(m::NLPModels.AbstractNLPModel)) =
 _model_barrier(@nospecialize(m), meta::NLPModels.NLPModelMeta{T,VT}) where {T,VT} =
     ModelBarrier{T,VT}(m, meta, NLPModels.Counters())
 ModelBarrier(m::ModelBarrier) = m
+_copy_meta!(m::ModelBarrier) = (_copy_meta!(m.inner); m) # its `meta` is its inner model's
+_user_model(m::ModelBarrier) = _user_model(m.inner)
 
 Base.getproperty(m::ModelBarrier, s::Symbol) =
     s === :inner || s === :meta || s === :counters ? getfield(m, s) :
