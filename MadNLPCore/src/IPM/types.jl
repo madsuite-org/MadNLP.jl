@@ -135,6 +135,15 @@ SIAM Journal on Optimization, 19(4), 1674-1693.
 """
 abstract type AbstractAdaptiveUpdate{T} <: AbstractBarrierUpdate{T} end
 
+# The state of an adaptive barrier update during a solve: in free mode it applies its rule, and it
+# falls back to the monotone rule when the iterates make no progress; `n_update` counts the updates
+# by the rule. It is kept in the solver, so that the update itself holds only options.
+mutable struct AdaptiveBarrierState
+    free_mode::Bool
+    n_update::Int
+end
+AdaptiveBarrierState() = AdaptiveBarrierState(true, 0)
+
 """
     QualityFunctionUpdate{T} <: AbstractAdaptiveUpdate{T}
 
@@ -164,10 +173,8 @@ The algorithm is described in [Nocedal2009, Section 4].
     mu_decrease_max::T = Inf
     # For non-free mode
     mu_superlinear_decrease_power::T = 1.5
-    mu_linear_decrease_factor::T = .2
-    free_mode::Bool = true
+    mu_linear_decrease_factor::T = 0.2
     globalization::Bool = true
-    n_update::Int = 0
 end
 function QualityFunctionUpdate(tol::T, barrier_tol_factor) where T
     return QualityFunctionUpdate{T}(; mu_min=min(1e-4, tol ) / (barrier_tol_factor + 1))
@@ -192,8 +199,7 @@ The algorithm is described in [Nocedal2009, Section 3].
     gamma::T = 0.1 # scale factor
     r::T = .95 # Steplength param
     mu_superlinear_decrease_power::T = 1.5
-    mu_linear_decrease_factor::T = .2
-    free_mode::Bool = true
+    mu_linear_decrease_factor::T = 0.2
     globalization::Bool = true
 end
 function LOQOUpdate(tol::T, barrier_tol_factor) where T

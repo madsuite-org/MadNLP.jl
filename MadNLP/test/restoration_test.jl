@@ -26,3 +26,17 @@ end
     @test res.iter < 100
     @test all(isfinite, res.solution)
 end
+
+@testset "Least-squares multipliers on the return from restoration" begin
+    solver = MadNLPSolver(
+        MadNLPTests.HS15Model(); print_level = MadNLP.ERROR, kkt_system = MadNLP.SparseKKTSystem,
+        callback = MadNLP.SparseCallback,
+    )
+    MadNLP.solve!(solver)
+    y = copy(MadNLP.get_y(solver))
+    MadNLP.return_to_regular!(solver)                  # at the solution: the solution's multipliers
+    @test MadNLP.get_y(solver) ≈ y rtol = 1.0e-6
+    fill!(MadNLP.full(MadNLP.get_f(solver)), NaN)       # a non-finite estimate is replaced by zero
+    MadNLP.return_to_regular!(solver)
+    @test all(iszero, MadNLP.get_y(solver))
+end
