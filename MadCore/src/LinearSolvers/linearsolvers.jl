@@ -101,6 +101,18 @@ function inertia end
 function improve! end
 
 """
+    reset!(linear_solver::AbstractLinearSolver; reanalyze = false) -> linear_solver
+
+Undo what earlier factorizations and `improve!` changed in `linear_solver`, restoring values from its
+options, so that its next factorization is done as by a new linear solver; enlarged workspace may be
+kept. The matrix must keep its dimension and sparsity pattern. The default does nothing.
+
+The symbolic analysis is kept unless `reanalyze = true`, with which the next factorization redoes it
+(solvers whose analysis reads only the sparsity pattern may ignore it).
+"""
+reset!(linear_solver::AbstractLinearSolver; reanalyze::Bool = false) = linear_solver
+
+"""
     analyze!(::AbstractLinearSolver)::Bool
 
 Run the reordering and symbolic factorization now, if the solver would otherwise run them at
@@ -198,6 +210,7 @@ is_factorized(s::LinearSolverBarrier) = Base.invokelatest(is_factorized, s.wrapp
 is_inertia(s::LinearSolverBarrier) = Base.invokelatest(is_inertia, s.wrapped)::Bool
 inertia(s::LinearSolverBarrier) = Base.invokelatest(inertia, s.wrapped)
 improve!(s::LinearSolverBarrier) = Base.invokelatest(improve!, s.wrapped)::Bool
+reset!(s::LinearSolverBarrier; reanalyze::Bool = false) = (Base.invokelatest(reset!, s.wrapped; reanalyze); s)
 analyze!(s::LinearSolverBarrier) = Base.invokelatest(analyze!, s.wrapped)::Bool
 is_async(s::LinearSolverBarrier) = Base.invokelatest(is_async, s.wrapped)::Bool
 
@@ -220,6 +233,14 @@ has been factorized previously.
 
 """
 function solve_refine! end
+
+"""
+    reset!(iterator::AbstractIterator) -> iterator
+
+Reset what `iterator` carries over between solves, as in a new iterator. The default does nothing
+(e.g. `RichardsonIterator`, which keeps no state between solves).
+"""
+reset!(iterator::AbstractIterator) = iterator
 
 # LinearSolverExceptions
 struct SymbolicException <: Exception end

@@ -253,6 +253,13 @@ function MadCore.improve!(M::CUDSSState)
     CUDSS.cudss("factorization", M.inner, M.x_gpu, M.b_gpu, asynchronous = M.opt.cudss_asynchronous)
     return true
 end
+# A refactorization would reuse the pivot sequence of an earlier factorization, so the next
+# factorization is a full one; `reanalyze` also makes it redo the analysis.
+function MadCore.reset!(M::CUDSSState; reanalyze::Bool = false)
+    M.inner.fresh_factorization = true
+    M.analyzed &= !reanalyze
+    return M
+end
 MadCore.is_supported(::Type{CUDSSState}, ::Type{Float32}) = true
 MadCore.is_supported(::Type{CUDSSState}, ::Type{Float64}) = true
 MadCore.introduce(M::CUDSSState) = "cuDSS v$(CUDSS.version())"
