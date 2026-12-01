@@ -131,6 +131,9 @@ abstract type AbstractTimer end
 # seconds on the monotonic clock
 _now() = 1.0e-9 * time_ns()
 
+# Copy every field of `src` into `dst`, of the same mutable type: `dst` takes `src`'s state in place.
+_copyto_fields!(dst::T, src::T) where {T} = (foreach(f -> setfield!(dst, f, getfield(src, f)), fieldnames(T)); dst)
+
 """
     WallTimer <: AbstractTimer
 
