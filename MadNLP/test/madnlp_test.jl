@@ -760,3 +760,37 @@ end
     MadNLP.augment_filter!(filter, 2.0, 3.0, 0.1, 0.25)
     @test filter[1] == (1.8, 2.5)
 end
+
+@testset "pack and unpack: model space and the solver's ($name)" for (name, options) in [
+        ("sparse, MakeParameter", (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem)),
+        (
+            "sparse, RelaxBound",
+            (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem, fixed_variable_treatment = MadNLP.RelaxBound),
+        ),
+        ("dense, MakeParameter", (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseKKTSystem, linear_solver = MadNLP.LapackCPUSolver)),
+    ]
+    nlp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8])
+    solver = MadNLPSolver(nlp; print_level = MadNLP.ERROR, nlp_scaling_max_gradient = 0.1, options...)
+    MadNLP.solve!(solver)
+    cb = MadNLP.get_cb(solver)
+    @test cb.obj_scale[] != 1 && any(!=(1), cb.con_scale)
+    n, m = NLPModels.get_nvar(nlp), NLPModels.get_ncon(nlp)
+    fixed, lvar = [7, 8], NLPModels.get_lvar(nlp)
+    xf = sin.(1:n)
+    xf[fixed] .= lvar[fixed]
+    zf, yf, cf = cos.(1:n), sin.(2:2:2m), cos.(3:3:3m)
+    x, z = similar(MadNLP.variable(MadNLP.get_x(solver))), similar(MadNLP.variable(MadNLP.get_x(solver)))
+    y, c = zeros(m), zeros(m)
+    back = zeros(n)
+    # unpack inverts pack; under MakeParameter the given values of fixed variables are ignored
+    xg = copy(xf)
+    xg[fixed] .+= 1
+    MadNLP.unpack_x!(back, cb, MadNLP.pack_x!(x, cb, xg))
+    @test back ≈ (cb.fixed_handler isa MadNLP.MakeParameter ? xf : xg)
+    back .= 0
+    MadNLP.unpack_z!(back, cb, MadNLP.pack_z!(z, cb, zf))
+    free = setdiff(1:n, length(x) < n ? fixed : Int[])
+    @test back[free] ≈ zf[free]
+    @test MadNLP.unpack_y!(zeros(m), cb, MadNLP.pack_y!(y, cb, yf)) ≈ yf
+    @test MadNLP.unpack_cons!(zeros(m), cb, MadNLP.pack_cons!(c, cb, cf)) ≈ cf
+end

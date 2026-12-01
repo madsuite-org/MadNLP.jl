@@ -666,6 +666,21 @@ function unpack_y!(y_full, cb::AbstractCallback, y)
     y_full .= (y .* cb.con_scale) .* (cb.obj_sign / cb.obj_scale[])
 end
 
+function pack_cons!(c, cb::AbstractCallback, c_full)
+    return c .= c_full .* cb.con_scale
+end
+function pack_x!(x, cb::AbstractCallback, x_full)
+    return _set_fixed_values!(cb.fixed_handler, x .= x_full, get_lvar(cb.nlp))
+end
+function pack_z!(z, cb::AbstractCallback, z_full)
+    return z .= z_full .* (cb.obj_scale[] * cb.obj_sign)
+end
+function pack_y!(y, cb::AbstractCallback, y_full)
+    return y .= y_full .* (cb.obj_scale[] * cb.obj_sign) ./ cb.con_scale
+end
+_set_fixed_values!(fixed_handler::AbstractFixedVariableTreatment, x, lvar) = x
+_set_fixed_values!(fixed_handler::MakeParameter, x, lvar) = (x[fixed_handler.fixed] .= view(lvar, fixed_handler.fixed); x)
+
 # N.B.: Special getters if we use SparseCallback with a MakeParameter fixed_handler,
 # as the dimension of the problem is reduced.
 function n_variables(cb::SparseCallback{T, VT, VI, NLP, FH}) where {T, VT, VI, NLP, FH<:MakeParameter}
@@ -693,6 +708,12 @@ end
 function unpack_z!(z_full, cb::SparseCallback{T, VT, VI, NLP, FH}, z) where {T, VT, VI, NLP, FH<:MakeParameter}
     free = cb.fixed_handler.free
     z_full[free] .= z .* (cb.obj_sign / cb.obj_scale[])
+end
+function pack_x!(x, cb::SparseCallback{T, VT, VI, NLP, FH}, x_full) where {T, VT, VI, NLP, FH <: MakeParameter}
+    return x .= view(x_full, cb.fixed_handler.free)
+end
+function pack_z!(z, cb::SparseCallback{T, VT, VI, NLP, FH}, z_full) where {T, VT, VI, NLP, FH <: MakeParameter}
+    return z .= view(z_full, cb.fixed_handler.free) .* (cb.obj_scale[] * cb.obj_sign)
 end
 
 
