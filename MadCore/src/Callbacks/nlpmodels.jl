@@ -618,7 +618,7 @@ function initialize!(
     grad_buffer = cb.grad_buffer
 
     x0 .= get_x0(cb)
-    y0 .= get_y0(cb)
+    pack_y!(y0, cb, get_y0(cb))
     lvar .= get_lvar(cb)
     uvar .= get_uvar(cb)
     lcon = get_lcon(nlp)
@@ -750,8 +750,8 @@ function set_scaling!(
     set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
 
     con_scale_slk = @view(con_scale[ind_ineq])
-    y0 ./= con_scale
-    rhs .*= con_scale
+    y0 .*= obj_scale[] ./ con_scale
+    pack_cons!(rhs, cb, rhs)
     slack(x) .*= con_scale_slk
     slack(xl) .= _scale_bound.(slack(xl), con_scale_slk)
     slack(xu) .= _scale_bound.(slack(xu), con_scale_slk)
@@ -789,8 +789,8 @@ function set_scaling!(
     set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
 
     con_scale_slk = @view(con_scale[ind_ineq])
-    y0 ./= con_scale
-    rhs .*= con_scale
+    y0 .*= obj_scale[] ./ con_scale
+    pack_cons!(rhs, cb, rhs)
     slack(x) .*= con_scale_slk
     slack(xl) .= _scale_bound.(slack(xl), con_scale_slk)
     slack(xu) .= _scale_bound.(slack(xu), con_scale_slk)

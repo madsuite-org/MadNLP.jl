@@ -794,3 +794,17 @@ end
     @test MadNLP.unpack_y!(zeros(m), cb, MadNLP.pack_y!(y, cb, yf)) ≈ yf
     @test MadNLP.unpack_cons!(zeros(m), cb, MadNLP.pack_cons!(c, cb, cf)) ≈ cf
 end
+
+@testset "dual_initialized: the given y0 with objective scaling and maximization ($name)" for (name, model, options) in [
+        ("minimization, scaled", MadNLPTests.HS15Model, (; nlp_scaling_max_gradient = 0.1)),
+        ("maximization, unscaled", () -> NegatedModel(MadNLPTests.HS15Model()), (; nlp_scaling = false)),
+        ("maximization, scaled", () -> NegatedModel(MadNLPTests.HS15Model()), (; nlp_scaling_max_gradient = 0.1)),
+    ]
+    nlp = model()
+    sol = madnlp(nlp; print_level = MadNLP.ERROR, options...)
+    nlp.meta.y0 .= sol.multipliers
+    solver = MadNLPSolver(nlp; print_level = MadNLP.ERROR, dual_initialized = true, options...)
+    MadNLP.initialize!(solver)
+    y = MadNLP.unpack_y!(zeros(NLPModels.get_ncon(nlp)), MadNLP.get_cb(solver), MadNLP.get_y(solver))
+    @test y ≈ sol.multipliers
+end
