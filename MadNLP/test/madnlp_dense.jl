@@ -173,3 +173,23 @@ end
     @test solver.status == MadNLP.SOLVE_SUCCEEDED
 end
 
+@testset "MadNLP: least-squares multipliers, $(kkt)" for kkt in [MadNLP.DenseKKTSystem, MadNLP.DenseCondensedKKTSystem]
+    function ls_multipliers(solver)
+        MadNLP.set_initial_rhs!(solver, MadNLP.get_kkt(solver))
+        MadNLP.initialize!(MadNLP.get_kkt(solver))
+        MadNLP.factorize_wrapper!(solver)
+        solved = MadNLP.solve_refine_wrapper!(MadNLP.get_d(solver), solver, MadNLP.get_p(solver), MadNLP.get__w4(solver))
+        return solved, MadNLP.dual(MadNLP.get_d(solver))
+    end
+    nlp = MadNLPTests.DenseDummyQP(zeros(10); m = 5)
+    options = (; print_level = MadNLP.ERROR, linear_solver = MadNLP.LapackCPUSolver)
+    dense = MadNLPSolver(nlp; options..., kkt_system = kkt, callback = MadNLP.DenseCallback)
+    sparse = MadNLPSolver(nlp; options..., kkt_system = MadNLP.SparseKKTSystem, callback = MadNLP.SparseCallback)
+    MadNLP.solve!(dense)
+    MadNLP.solve!(sparse)
+    # at the solution, where active bounds make the bound diagonals large
+    dense_solved, dense_y = ls_multipliers(dense)
+    sparse_solved, sparse_y = ls_multipliers(sparse)
+    @test dense_solved && sparse_solved
+    @test dense_y ≈ sparse_y rtol = 1.0e-10
+end

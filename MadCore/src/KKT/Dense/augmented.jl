@@ -147,6 +147,19 @@ function _build_dense_kkt_system!(dest::VT, hess, jac, pr_diag, du_diag, diag_he
     end
 end
 
+function initialize!(kkt::DenseKKTSystem{T}) where {T}
+    fill!(kkt.reg, one(T))
+    fill!(kkt.pr_diag, one(T))
+    fill!(kkt.du_diag, zero(T))
+    fill!(kkt.hess, zero(T))
+    fill!(kkt.l_lower, zero(T))
+    fill!(kkt.u_lower, zero(T))
+    fill!(kkt.l_diag, one(T))
+    fill!(kkt.u_diag, one(T))
+    fill!(kkt.diag_hess, zero(T))
+    return
+end
+
 function build_kkt!(kkt::DenseKKTSystem{T, VT, MT}) where {T, VT, MT}
     n = size(kkt.hess, 1)
     m = size(kkt.jac, 1)
