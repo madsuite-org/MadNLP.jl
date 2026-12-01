@@ -10,7 +10,7 @@ function _compare_dense_with_sparse(
     inertia=MadNLP.InertiaBased,
 )
 
-    for (T,tol,atol) in [(Float32,Float32(1e-4),Float32(1e1)), (Float64,1e-8,1e-6)]
+    for (T, tol, atol) in [(Float32, Float32(1.0e-4), Float32(1.0e-3)), (Float64, 1.0e-8, 1.0e-6)]
 
         sparse_options = Dict{Symbol, Any}(
             :kkt_system=>MadNLP.SparseKKTSystem,
@@ -141,8 +141,13 @@ end
         options = (; print_level = MadNLP.ERROR, equality_treatment = MadNLP.RelaxEquality, linear_solver = MadNLP.LapackCPUSolver)
         sparse = MadNLPSolver(nlp; options..., kkt_system = MadNLP.SparseKKTSystem, callback = MadNLP.SparseCallback)
         dense = MadNLPSolver(nlp; options..., kkt_system = kkt, callback = MadNLP.DenseCallback)
-        @test length(MadNLP.get_cb(dense).ind_lb) == length(MadNLP.get_cb(sparse).ind_lb)
-        @test length(MadNLP.get_cb(dense).ind_ub) == length(MadNLP.get_cb(sparse).ind_ub)
+        # the same bounded components: a dense index (the variables, then the slacks) mapped to the sparse
+        # one (the free variables, then the slacks)
+        free = findall(NLPModels.get_lvar(nlp) .< NLPModels.get_uvar(nlp))
+        n = NLPModels.get_nvar(nlp)
+        to_sparse(i) = i <= n ? findfirst(==(i), free) : i - n + length(free)
+        @test to_sparse.(MadNLP.get_cb(dense).ind_lb) == MadNLP.get_cb(sparse).ind_lb
+        @test to_sparse.(MadNLP.get_cb(dense).ind_ub) == MadNLP.get_cb(sparse).ind_ub
         result_sparse, result_dense = MadNLP.solve!(sparse), MadNLP.solve!(dense)
         @test result_dense.status == MadNLP.SOLVE_SUCCEEDED
         @test result_dense.objective ≈ result_sparse.objective rtol = 1.0e-6
