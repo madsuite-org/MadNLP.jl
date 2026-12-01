@@ -14,7 +14,7 @@ const SOLVER_FIELDS = (
     :ind_fixed, :ind_llb, :ind_uub, :x_lr, :x_ur, :xl_r, :xu_r, :zl_r,
     :zu_r, :dx_lr, :dx_ur, :x_trial_lr, :x_trial_ur, :iterator, :inf_pr, :inf_du,
     :inf_compl, :inf_compl_mu, :mu, :tau, :alpha, :alpha_z,
-    :del_w, :del_w_last, :del_c, :inertia_corrector, :intermediate_callback,
+    :del_w, :del_w_last, :del_c, :inertia_corrector, :barrier_state, :intermediate_callback,
     :status, :output,
 )
 

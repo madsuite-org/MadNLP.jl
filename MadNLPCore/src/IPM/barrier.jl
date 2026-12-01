@@ -130,26 +130,27 @@ end
 
 function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
     old_mu = get_mu(solver)
+    state = get_barrier_state(solver)
     progress = _check_progress(barrier, solver)
     # Update state of barrier algorithm
-    if !barrier.free_mode
+    if !state.free_mode
         if progress
             @trace(get_logger(solver), "Moving adaptive barrier back to free mode.")
-            barrier.free_mode = true
+            state.free_mode = true
         else
             _update_monotone!(barrier, solver, sc)
         end
     else
         if !progress
             @trace(get_logger(solver), "Moving adaptive barrier to monotone mode.")
-            barrier.free_mode = false
+            state.free_mode = false
             # Reset barrier parameter using current average complementarity
             set_mu!(solver, get_fixed_mu(solver, barrier))
         else
             @trace(get_logger(solver), "Keeping adaptive barrier in free mode.")
         end
     end
-    if barrier.free_mode
+    if state.free_mode
         set_mu!(solver, get_adaptive_mu(solver, barrier))
     end
     # Update tau and reset filter if barrier has been updated
@@ -318,7 +319,7 @@ function get_adaptive_mu(solver::AbstractMadNLPSolver{T}, barrier::QualityFuncti
     # Run Golden-section search (assume the quality function is unimodal)
     sigma_opt = _run_golden_search!(solver, barrier, sigma_min, sigma_max, step_aff, step_cen, res_primal, res_dual)
     # Increment counter
-    barrier.n_update += 1
+    get_barrier_state(solver).n_update += 1
     return clamp(sigma_opt * mu, barrier.mu_min, barrier.mu_max)
 end
 
