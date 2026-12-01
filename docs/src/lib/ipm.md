@@ -26,3 +26,9 @@ solve!
 
 Users can also define a termination criteria by using the `intermediate_callback` solver option.
 Besides termination, this is also useful for accessing the internal state of the solver and custom logging.
+
+A solver can be reused for a sequence of instances with the same structure (see
+[Reusing a solver](../tutorials/warmstart.md#Reusing-a-solver)):
+```@docs
+reset!(::MadNLPSolver)
+```

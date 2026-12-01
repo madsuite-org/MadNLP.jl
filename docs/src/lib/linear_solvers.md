@@ -16,6 +16,7 @@ solve_linear_system!
 is_factorized
 is_inertia
 inertia
+reset!(::AbstractLinearSolver)
 ```
 
 A new linear solver also implements [`create_linear_solver`](@ref), `default_options`,
@@ -67,6 +68,7 @@ accuracy of the solution returned by the linear solver.
 
 ```@docs
 solve_refine!
+reset!(::AbstractIterator)
 KrylovIterator
 
 ```
