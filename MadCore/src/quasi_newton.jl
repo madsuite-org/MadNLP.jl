@@ -387,7 +387,11 @@ function update!(qn::CompactLBFGS{T}, Bk, sk, yk) where {T}
 
     # Compute compact representation Bₖ = σₖI -UₖUₖᵀ + VₖVₖᵀ
     # Step 1: σₖ I
-    sigma = curvature(Val(qn.init_strategy), sk, yk)    # σₖ
+    sigma = if qn.init_strategy == CONSTANT             # σₖ
+        qn.init_value
+    else
+        curvature(Val(qn.init_strategy), sk, yk)
+    end
     sigma = clamp(sigma, qn.sigma_min, qn.sigma_max)
     Bk .= sigma                                         # Hₖ .= σₖI (diagonal Hessian approx.)
 

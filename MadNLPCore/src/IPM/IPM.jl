@@ -96,6 +96,7 @@ mutable struct MadNLPSolver{
     inertia_corrector::IC
     RR::Union{Nothing,RobustRestorer{T,VT}}
     watchdog::Union{Nothing, WatchdogState{T, VT}}
+    barrier_state::AdaptiveBarrierState
     intermediate_callback::ICB
     status::Status
     output::Dict
@@ -105,6 +106,7 @@ end
 const NLP_SOLVER_FIELDS = (
     :_w3, :_w4, :x_trial, :c_trial, :obj_val_trial, :c_slk, :x_trial_lr, :x_trial_ur,
     :iterator, :inf_compl_mu, :tau, :alpha, :alpha_z, :del_w_last, :inertia_corrector,
+    :barrier_state,
     :intermediate_callback, :output,
 )
 
@@ -246,7 +248,7 @@ function build_solver(nlp::AbstractNLPModel{T,VT}, options::NamedTuple) where {T
         " ",
         zero(T), zero(T), zero(T),
         Tuple{T, T}[],
-        inertia_corrector, nothing, nothing,
+        inertia_corrector, nothing, nothing, AdaptiveBarrierState(),
         options.intermediate_callback,
         INITIAL, Dict(),
     )

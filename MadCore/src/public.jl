@@ -34,7 +34,7 @@ const PUBLIC_NAMES = (
     :RichardsonIterator, :set_block_structure!, :solve_linear_system!, :SolveException,
     # Quasi-Newton
     :AbstractHessian, :AbstractQuasiNewton, :BFGS, :BFGSInitStrategy, :create_quasi_newton,
-    :DampedBFGS, :ExactHessian, :QuasiNewtonOptions, :SCALAR1, :SCALAR2, :SCALAR3, :SCALAR4,
+    :DampedBFGS, :ExactHessian, :QuasiNewtonOptions, :SCALAR1, :SCALAR2, :SCALAR3, :SCALAR4, :CONSTANT,
     :update!,
     # Sparse matrix tools
     :coo_to_csc, :force_lower_triangular!, :SparseMatrixCOO, :transfer!,

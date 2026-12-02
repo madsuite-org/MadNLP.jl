@@ -10,7 +10,7 @@ function _compare_dense_with_sparse(
     inertia=MadNLP.InertiaBased,
 )
 
-    for (T,tol,atol) in [(Float32,Float32(1e-4),Float32(1e1)), (Float64,1e-8,1e-6)]
+    for (T, tol, atol) in [(Float32, Float32(1.0e-4), Float32(1.0e-3)), (Float64, 1.0e-8, 1.0e-6)]
 
         sparse_options = Dict{Symbol, Any}(
             :kkt_system=>MadNLP.SparseKKTSystem,
@@ -113,11 +113,46 @@ end
         _compare_dense_with_sparse(kkt, n, m, Int[], Int[1, 8])
         _compare_dense_with_sparse(kkt, n, m, Int[], Int[1, 8]; inertia=MadNLP.InertiaFree)
     end
-    # @testset "Fixed variables" begin
-    #     n, m = 10, 5
-    #     _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[])
-    #     _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[]; inertia=MadNLP.InertiaFree)
-    # end
+    @testset "Fixed variables" begin
+        n, m = 10, 5
+        _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[])
+        _compare_dense_with_sparse(kkt, n, m, Int[1, 2], Int[]; inertia = MadNLP.InertiaFree)
+    end
+    # Under MakeParameter the dense callback keeps the fixed variables, but scales the problem as the
+    # sparse callback, which removes them, does.
+    @testset "Fixed variables: scaling" begin
+        nlp = MadNLPTests.DenseDummyQP(zeros(10); m = 5, fixed_variables = [1, 2])
+        options = (; print_level = MadNLP.ERROR, linear_solver = MadNLP.LapackCPUSolver)
+        sparse = MadNLPSolver(nlp; options..., kkt_system = MadNLP.SparseKKTSystem, callback = MadNLP.SparseCallback)
+        dense = MadNLPSolver(nlp; options..., kkt_system = kkt, callback = MadNLP.DenseCallback)
+        MadNLP.initialize!(sparse)
+        MadNLP.initialize!(dense)
+        # at the initial point, the fixed variables' derivatives would set the objective's scale
+        g = zeros(10)
+        NLPModels.grad!(nlp, MadNLP.variable(MadNLP.get_x(dense)), g)
+        @test maximum(abs, g[1:2]) > 100 > maximum(abs, g[3:end])
+        @test MadNLP.get_cb(dense).obj_scale[] == MadNLP.get_cb(sparse).obj_scale[] == 1
+        @test MadNLP.get_cb(dense).con_scale ≈ MadNLP.get_cb(sparse).con_scale
+    end
+    # Under MakeParameter the fixed variables lose their bounds, but the slacks of relaxed
+    # equalities keep theirs.
+    @testset "Fixed variables and relaxed equalities" begin
+        nlp = MadNLPTests.DenseDummyQP(zeros(10); m = 5, fixed_variables = [1, 2], equality_cons = [1, 3])
+        options = (; print_level = MadNLP.ERROR, equality_treatment = MadNLP.RelaxEquality, linear_solver = MadNLP.LapackCPUSolver)
+        sparse = MadNLPSolver(nlp; options..., kkt_system = MadNLP.SparseKKTSystem, callback = MadNLP.SparseCallback)
+        dense = MadNLPSolver(nlp; options..., kkt_system = kkt, callback = MadNLP.DenseCallback)
+        # the same bounded components: a dense index (the variables, then the slacks) mapped to the sparse
+        # one (the free variables, then the slacks)
+        free = findall(NLPModels.get_lvar(nlp) .< NLPModels.get_uvar(nlp))
+        n = NLPModels.get_nvar(nlp)
+        to_sparse(i) = i <= n ? findfirst(==(i), free) : i - n + length(free)
+        @test to_sparse.(MadNLP.get_cb(dense).ind_lb) == MadNLP.get_cb(sparse).ind_lb
+        @test to_sparse.(MadNLP.get_cb(dense).ind_ub) == MadNLP.get_cb(sparse).ind_ub
+        result_sparse, result_dense = MadNLP.solve!(sparse), MadNLP.solve!(dense)
+        @test result_dense.status == MadNLP.SOLVE_SUCCEEDED
+        @test result_dense.objective ≈ result_sparse.objective rtol = 1.0e-6
+        @test result_dense.solution ≈ result_sparse.solution atol = 1.0e-6
+    end
 end
 
 # Now we do not support custom KKT constructor
@@ -143,3 +178,23 @@ end
     @test solver.status == MadNLP.SOLVE_SUCCEEDED
 end
 
+@testset "MadNLP: least-squares multipliers, $(kkt)" for kkt in [MadNLP.DenseKKTSystem, MadNLP.DenseCondensedKKTSystem]
+    function ls_multipliers(solver)
+        MadNLP.set_initial_rhs!(solver, MadNLP.get_kkt(solver))
+        MadNLP.initialize!(MadNLP.get_kkt(solver))
+        MadNLP.factorize_wrapper!(solver)
+        solved = MadNLP.solve_refine_wrapper!(MadNLP.get_d(solver), solver, MadNLP.get_p(solver), MadNLP.get__w4(solver))
+        return solved, MadNLP.dual(MadNLP.get_d(solver))
+    end
+    nlp = MadNLPTests.DenseDummyQP(zeros(10); m = 5)
+    options = (; print_level = MadNLP.ERROR, linear_solver = MadNLP.LapackCPUSolver)
+    dense = MadNLPSolver(nlp; options..., kkt_system = kkt, callback = MadNLP.DenseCallback)
+    sparse = MadNLPSolver(nlp; options..., kkt_system = MadNLP.SparseKKTSystem, callback = MadNLP.SparseCallback)
+    MadNLP.solve!(dense)
+    MadNLP.solve!(sparse)
+    # at the solution, where active bounds make the bound diagonals large
+    dense_solved, dense_y = ls_multipliers(dense)
+    sparse_solved, sparse_y = ls_multipliers(sparse)
+    @test dense_solved && sparse_solved
+    @test dense_y ≈ sparse_y rtol = 1.0e-10
+end

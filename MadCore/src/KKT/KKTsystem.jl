@@ -222,6 +222,10 @@ function initialize!(kkt::AbstractKKTSystem{T}) where T
     fill!(kkt.pr_diag, one(T))
     fill!(kkt.du_diag, zero(T))
     fill!(kkt.hess, zero(T))
+    fill!(kkt.l_lower, zero(T))
+    fill!(kkt.u_lower, zero(T))
+    fill!(kkt.l_diag, one(T))
+    fill!(kkt.u_diag, one(T))
     return
 end
 

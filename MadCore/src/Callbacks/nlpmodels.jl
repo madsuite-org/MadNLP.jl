@@ -565,18 +565,12 @@ function create_callback(
     lcon = get_lcon(nlp)
     ucon = get_ucon(nlp)
 
-    indexes = parse_indexes(lvar, uvar, lcon, ucon, equality_treatment)
+    # Under MakeParameter the fixed variables are kept, but not their bounds
+    kept_lvar, kept_uvar = _kept_bounds(fixed_handler, lvar, uvar)
+    indexes = parse_indexes(kept_lvar, kept_uvar, lcon, ucon, equality_treatment)
 
     # Get fixed variables
     ind_fixed = findall(lvar .== uvar)
-    if length(ind_fixed) > 0 && fixed_variable_treatment == MakeParameter
-        # Keep fixed variables but remove them from lb/ub
-        ind_lb = findall((indexes.xl .!= -T(Inf)) .* (indexes.xl .!= indexes.xu))
-        ind_ub = findall((indexes.xu .!= T(Inf)) .* (indexes.xl .!= indexes.xu))
-    else
-        ind_lb = indexes.ind_lb
-        ind_ub = indexes.ind_ub
-    end
 
     return DenseCallback(
         nlp,
@@ -592,11 +586,17 @@ function create_callback(
         indexes.ind_eq,
         indexes.ind_ineq,
         ind_fixed,
-        ind_lb,
-        ind_ub,
+        indexes.ind_lb,
+        indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
     )
+end
+
+_kept_bounds(fixed_handler::AbstractFixedVariableTreatment, lvar, uvar) = (lvar, uvar)
+function _kept_bounds(fixed_handler::MakeParameter{<:Any, VT}, lvar, uvar) where {T, VT <: AbstractVector{T}}
+    fixed = lvar .== uvar
+    return ifelse.(fixed, -T(Inf), lvar), ifelse.(fixed, T(Inf), uvar)
 end
 
 #=
@@ -828,9 +828,11 @@ function set_scaling!(
 
     # Set scaling
     NLPModels.jac_dense!(nlp, x0, jac_buffer)
+    _drop_fixed_columns!(cb.fixed_handler, jac_buffer)
     set_con_scale_dense!(con_scale, jac_buffer, nlp_scaling_max_gradient)
 
     NLPModels.grad!(nlp, x0, grad_buffer)
+    _drop_fixed_columns!(cb.fixed_handler, grad_buffer)
     set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
 
     con_scale_slk = @view(con_scale[ind_ineq])
@@ -841,6 +843,12 @@ function set_scaling!(
     slack(xu) .= _scale_bound.(slack(xu), con_scale_slk)
     return
 end
+
+# Under MakeParameter the fixed variables are kept but are not variables of the problem: the
+# scaling leaves out their derivatives, as SparseCallback, which removes them, does.
+_drop_fixed_columns!(fixed_handler::AbstractFixedVariableTreatment, A) = A
+_drop_fixed_columns!(fixed_handler::MakeParameter, g::AbstractVector) = (fill!(view(g, fixed_handler.fixed), zero(eltype(g))); g)
+_drop_fixed_columns!(fixed_handler::MakeParameter, J::AbstractMatrix) = (fill!(view(J, :, fixed_handler.fixed), zero(eltype(J))); J)
 
 #=
     Callbacks: default

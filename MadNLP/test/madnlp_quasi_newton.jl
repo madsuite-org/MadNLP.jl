@@ -51,6 +51,25 @@ end
         @test results_qn.status == MadNLP.SOLVE_SUCCEEDED
 
     end
+    @testset "init_strategy = CONSTANT" begin
+        nlp = MadNLPTests.HS15NoHessianModel()
+        solver_qn = MadNLP.MadNLPSolver(
+            nlp;
+            callback = MadNLP.SparseCallback,
+            kkt_system = MadNLP.SparseKKTSystem,
+            hessian_approximation = MadNLP.CompactLBFGS,
+            quasi_newton_options = MadNLP.QuasiNewtonOptions(; init_strategy = MadNLP.CONSTANT, init_value = 2.0),
+            print_level = MadNLP.ERROR,
+        )
+        results_qn = MadNLP.solve!(solver_qn)
+        @test results_qn.status == MadNLP.SOLVE_SUCCEEDED
+
+        # σₖ stays at init_value instead of following the curvature of (sₖ, yₖ)
+        qn = solver_qn.kkt.quasi_newton
+        Bk = zeros(2)
+        @test MadNLP.MadCore.update!(qn, Bk, [1.0, 0.0], [3.0, 0.0])
+        @test Bk == [2.0, 2.0]
+    end
     @testset "Size: ($n, $m)" for (n, m) in [(10, 0), (10, 5), (50, 10)]
         @testset "Precision = $T" for T in (Float32, Float64, Float128)
             x0 = zeros(T, n)
