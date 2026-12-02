@@ -173,7 +173,7 @@ The algorithm is described in [Nocedal2009, Section 4].
     globalization::Bool = true
     # the monotone mode is left after a filter entry only once the KKT error is below this
     # factor times kkt_ref, its value when the monotone mode began
-    kkt_reduction::T = 0.9
+    kkt_reduction::T = 0.99
     kkt_ref::T = Inf
     n_update::Int = 0
 end
@@ -208,7 +208,7 @@ The algorithm is described in [Nocedal2009, Section 3].
     free_mode::Bool = true
     globalization::Bool = true
     # see QualityFunctionUpdate
-    kkt_reduction::T = 0.9
+    kkt_reduction::T = 0.99
     kkt_ref::T = Inf
 end
 function LOQOUpdate(tol::T, barrier_tol_factor) where T
