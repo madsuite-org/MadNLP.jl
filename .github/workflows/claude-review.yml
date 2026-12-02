@@ -110,7 +110,7 @@ jobs:
             CUDA, cuDSS and AMDGPU extensions), MadNLPCore/ (the
             interior-point method), MadNLP/ (CPU entry point; MathOptInterface wrapper in
             MadNLP/ext/MadNLPMOI), cuMadNLP/ and rocMadNLP/ (GPU entry points),
-            MadNLPTests/, and MadNLPGPU/ (deprecated shim). Read the diff
+            and MadNLPTests/. Read the diff
             (`git diff origin/master...HEAD`, `gh pr diff ${{ env.PR }}`), the source and
             tests it touches, and the docs pages it affects. CUDA and AMDGPU legs run in
             CI on this PR.

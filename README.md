@@ -57,7 +57,6 @@ version number and are released together.
 | `oneMadNLP` | Intel entry point, with SparseDirectSolver.jl as default linear solver |
 | `mtlMadNLP` | Apple entry point, with SparseDirectSolver.jl as linear solver; `Float32` only |
 | `MadNLPTests` | Test instances shared by the packages |
-| `MadNLPGPU` | Deprecated; loads `cuMadNLP` |
 
 ## Citing MadNLP.jl
 
