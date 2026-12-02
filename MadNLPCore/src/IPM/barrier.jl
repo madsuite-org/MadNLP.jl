@@ -12,7 +12,8 @@ function update_barrier! end
 function _update_monotone!(
     barrier::AbstractBarrierUpdate{T},
     solver::AbstractMadNLPSolver{T},
-    sc::T
+    sc::T;
+    mu_floor::T = zero(T),
 ) where T
     set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
     # After a tiny step, μ decreases once even if the barrier sub-problem is not solved. This is
@@ -30,6 +31,8 @@ function _update_monotone!(
             get_opt(solver).tol,
             get_opt(solver).barrier_tol_factor,
         )
+        # no lower than mu_floor within one iteration
+        mu_new = max(mu_new, mu_floor)
         # At the floor, μ cannot decrease further
         mu_new == get_mu(solver) && break
         set_mu!(solver, mu_new)
@@ -114,6 +117,7 @@ function get_fixed_mu(solver::AbstractMadNLPSolver{T}, barrier::AbstractAdaptive
     return clamp(mu, (barrier.mu_min::T), (barrier.mu_max::T))
 end
 
+_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where T = hasproperty(barrier, :mu_decrease_max) ? T(barrier.mu_decrease_max) : T(Inf)
 _kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
 
 function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T
@@ -153,7 +157,11 @@ function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
             @trace(get_logger(solver), "Moving adaptive barrier back to free mode.")
             barrier.free_mode = true
         else
-            _update_monotone!(barrier, solver, sc)
+            # The monotone rule may decrease mu several times in one iteration. Now that the
+            # monotone mode is no longer left right after a decrease, a long run of decreases can
+            # leave mu orders of magnitude below the infeasibility still to be removed, so mu
+            # decreases at most by mu_decrease_max per iteration here, as in the free mode.
+            _update_monotone!(barrier, solver, sc; mu_floor = old_mu / _mu_decrease_max(barrier))
         end
     else
         if !progress

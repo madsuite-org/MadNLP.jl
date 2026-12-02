@@ -145,7 +145,8 @@ If no sufficient progress is made, the barrier falls back to a monotone rule. It
 free mode when the current point is acceptable to the line-search filter and either the line
 search has added an entry to the filter at the current barrier parameter and the KKT error is
 below `kkt_reduction` times its value when the monotone mode began, or the constraint violation
-is at most `theta_min` and the barrier subproblem at the current barrier parameter is solved.
+is at most `theta_min` and the barrier subproblem at the current barrier parameter is solved. In the
+monotone mode the barrier parameter also decreases at most by `mu_decrease_max` per iteration.
 
 The new barrier parameter is `σ μ_avg`, with `μ_avg` the average complementarity and `σ` at least
 `sigma_min`; it is also at least `μ / mu_decrease_max`, with `μ` the current barrier parameter
@@ -173,7 +174,7 @@ The algorithm is described in [Nocedal2009, Section 4].
     globalization::Bool = true
     # the monotone mode is left after a filter entry only once the KKT error is below this
     # factor times kkt_ref, its value when the monotone mode began
-    kkt_reduction::T = 0.99
+    kkt_reduction::T = 0.9
     kkt_ref::T = Inf
     n_update::Int = 0
 end
@@ -208,7 +209,7 @@ The algorithm is described in [Nocedal2009, Section 3].
     free_mode::Bool = true
     globalization::Bool = true
     # see QualityFunctionUpdate
-    kkt_reduction::T = 0.99
+    kkt_reduction::T = 0.9
     kkt_ref::T = Inf
 end
 function LOQOUpdate(tol::T, barrier_tol_factor) where T
