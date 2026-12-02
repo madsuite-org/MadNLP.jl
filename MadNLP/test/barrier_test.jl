@@ -33,23 +33,24 @@ end
         solver = MadNLP.MadNLPSolver(MadNLPTests.HS15Model(); barrier, print_level = MadNLP.ERROR)
         MadNLP.initialize!(solver)
         b = solver.opt.barrier
-        b.free_mode = false
+        st = solver.barrier_state
+        st.free_mode = false
         mu0 = solver.mu
         @test length(solver.filter) == 1
         @test MadNLP._check_progress(b, solver)
         MadNLP.update_barrier!(b, solver, 1.0)
         # still monotone: mu kept or decreased, not set by the adaptive rule
-        @test !b.free_mode
+        @test !st.free_mode
         @test solver.mu <= mu0
         @test length(solver.filter) == 1
         # an entry that the current point improves on: back to the free mode, mu from the adaptive rule
         push!(solver.filter, (MadNLP.get_theta(solver) + 1, MadNLP.get_varphi(solver) + 1))
         @test MadNLP._check_progress(b, solver)
-        n_update = b isa MadNLP.QualityFunctionUpdate ? b.n_update : 0
+        n_update = b isa MadNLP.QualityFunctionUpdate ? st.n_update : 0
         MadNLP.update_barrier!(b, solver, 1.0)
-        @test b.free_mode
+        @test st.free_mode
         if b isa MadNLP.QualityFunctionUpdate
-            @test b.n_update == n_update + 1
+            @test st.n_update == n_update + 1
         else
             @test solver.mu == MadNLP.get_adaptive_mu(solver, b)
         end

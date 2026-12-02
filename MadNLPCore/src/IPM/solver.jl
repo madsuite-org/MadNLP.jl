@@ -110,7 +110,8 @@ function initialize_dual(solver::AbstractMadNLPSolver{T}, ::Type{DualInitializeL
     is_solved = solve_refine_wrapper!(
         get_d(solver), solver, get_p(solver), get__w4(solver)
     )
-    if !is_solved || (norm(dual(get_d(solver)), T(Inf)) > get_opt(solver).constr_mult_init_max)
+    ny = norm(dual(get_d(solver)), T(Inf))
+    return if !is_solved || !isfinite(ny) || ny > get_opt(solver).constr_mult_init_max
         fill!(get_y(solver), zero(T))
     else
         copyto!(get_y(solver), dual(get_d(solver)))
@@ -552,10 +553,11 @@ function return_to_regular!(solver::AbstractMadNLPSolver{T}) where {T}
     initialize!(get_kkt(solver))
 
     factorize_wrapper!(solver)
-    solve_refine_wrapper!(
+    is_solved = solve_refine_wrapper!(
         get_d(solver), solver, get_p(solver), get__w4(solver)
     )
-    if norm(dual(get_d(solver)), Inf) > get_opt(solver).constr_mult_init_max
+    ny = norm(dual(get_d(solver)), Inf)
+    if !is_solved || !isfinite(ny) || ny > get_opt(solver).constr_mult_init_max
         fill!(get_y(solver), zero(T))
     else
         copyto!(get_y(solver), dual(get_d(solver)))
