@@ -12,8 +12,8 @@ function update_barrier! end
 function _update_monotone!(
     barrier::AbstractBarrierUpdate{T},
     solver::AbstractMadNLPSolver{T},
-    sc::T;
-    mu_floor::T = zero(T),
+        sc::T;
+        mu_floor::T = zero(T),
 ) where T
     set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
     # After a tiny step, μ decreases once even if the barrier sub-problem is not solved. This is
@@ -117,7 +117,7 @@ function get_fixed_mu(solver::AbstractMadNLPSolver{T}, barrier::AbstractAdaptive
     return clamp(mu, (barrier.mu_min::T), (barrier.mu_max::T))
 end
 
-_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where T = hasproperty(barrier, :monotone_mu_decrease_max) ? T(barrier.monotone_mu_decrease_max) : T(Inf)
+_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where {T} = hasproperty(barrier, :monotone_mu_decrease_max) ? T(barrier.monotone_mu_decrease_max) : T(Inf)
 _kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
 
 function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T
