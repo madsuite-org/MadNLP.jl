@@ -117,7 +117,7 @@ function get_fixed_mu(solver::AbstractMadNLPSolver{T}, barrier::AbstractAdaptive
     return clamp(mu, (barrier.mu_min::T), (barrier.mu_max::T))
 end
 
-_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where T = hasproperty(barrier, :mu_decrease_max) ? T(barrier.mu_decrease_max) : T(Inf)
+_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where T = hasproperty(barrier, :monotone_mu_decrease_max) ? T(barrier.monotone_mu_decrease_max) : T(Inf)
 _kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
 
 function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T
@@ -160,7 +160,7 @@ function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
             # The monotone rule may decrease mu several times in one iteration. Now that the
             # monotone mode is no longer left right after a decrease, a long run of decreases can
             # leave mu orders of magnitude below the infeasibility still to be removed, so mu
-            # decreases at most by mu_decrease_max per iteration here, as in the free mode.
+            # decreases at most by monotone_mu_decrease_max per iteration here.
             _update_monotone!(barrier, solver, sc; mu_floor = old_mu / _mu_decrease_max(barrier))
         end
     else
