@@ -8,8 +8,25 @@ jobs:
   TagBot:
     if: github.event_name == 'workflow_dispatch' || github.actor == 'JuliaTagBot'
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # MadNLP keeps the unprefixed tags (v0.12.0) it had before the split.
+          - package: MadNLP
+            tag_prefix: NO_PREFIX
+          - package: MadCore
+          - package: MadNLPCore
+          - package: MadNLPGPU
+          - package: MadNLPTests
+          - package: cuMadNLP
+          - package: rocMadNLP
+          - package: oneMadNLP
+          - package: mtlMadNLP
     steps:
       - uses: JuliaRegistries/TagBot@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           ssh: ${{ secrets.DOCUMENTER_KEY }}
+          subdir: ${{ matrix.package }}
+          tag_prefix: ${{ matrix.tag_prefix }}
