@@ -17,7 +17,6 @@ jobs:
             tag_prefix: NO_PREFIX
           - package: MadCore
           - package: MadNLPCore
-          - package: MadNLPGPU
           - package: MadNLPTests
           - package: cuMadNLP
           - package: rocMadNLP

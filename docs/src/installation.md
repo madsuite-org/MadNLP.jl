@@ -34,7 +34,6 @@ models factorize on the host. See [Running MadNLP on Apple silicon](@ref).
 All of them load MadNLPCore and set the default options for models whose data live on the GPU.
 They do not load MadNLP, so they bring no CPU linear solver: load MadNLP as well to solve
 a model on the CPU or to use `MadNLP.Optimizer` with JuMP.
-MadNLPGPU is deprecated and loads cuMadNLP.
 
 ## HSL linear solvers
 Obtain a license and download [HSL_jll.jl](https://licences.stfc.ac.uk/products/Software/HSL/LibHSL).
