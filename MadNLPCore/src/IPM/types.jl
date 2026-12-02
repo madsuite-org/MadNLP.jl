@@ -145,10 +145,7 @@ If no sufficient progress is made, the barrier falls back to a monotone rule. It
 free mode when the current point is acceptable to the line-search filter and either the line
 search has added an entry to the filter at the current barrier parameter and the KKT error is
 below `kkt_reduction` times its value when the monotone mode began, or the constraint violation
-is at most `theta_min` and the barrier subproblem at the current barrier parameter is solved. It also
-returns to the free mode after `stall_iter` monotone iterations in a row in which the barrier
-parameter has not decreased and the KKT error has not fallen below `kkt_reduction` times its
-value at the start of that run.
+is at most `theta_min` and the barrier subproblem at the current barrier parameter is solved.
 
 The new barrier parameter is `σ μ_avg`, with `μ_avg` the average complementarity and `σ` at least
 `sigma_min`; it is also at least `μ / mu_decrease_max`, with `μ` the current barrier parameter
@@ -178,12 +175,6 @@ The algorithm is described in [Nocedal2009, Section 4].
     # factor times kkt_ref, its value when the monotone mode began
     kkt_reduction::T = 0.9
     kkt_ref::T = Inf
-    # the monotone mode is also left after stall_iter iterations in a row in which mu has not
-    # decreased and the KKT error has not fallen below kkt_reduction times its value at the
-    # start of that run
-    stall_iter::Int = 15
-    stall_count::Int = 0
-    stall_kkt::T = Inf
     n_update::Int = 0
 end
 function QualityFunctionUpdate(tol::T, barrier_tol_factor) where T
@@ -200,10 +191,7 @@ If no sufficient progress is made, the barrier falls back to a monotone rule. It
 free mode when the current point is acceptable to the line-search filter and either the line
 search has added an entry to the filter at the current barrier parameter and the KKT error is
 below `kkt_reduction` times its value when the monotone mode began, or the constraint violation
-is at most `theta_min` and the barrier subproblem at the current barrier parameter is solved. It also
-returns to the free mode after `stall_iter` monotone iterations in a row in which the barrier
-parameter has not decreased and the KKT error has not fallen below `kkt_reduction` times its
-value at the start of that run.
+is at most `theta_min` and the barrier subproblem at the current barrier parameter is solved.
 
 ## References
 The algorithm is described in [Nocedal2009, Section 3].
@@ -222,9 +210,6 @@ The algorithm is described in [Nocedal2009, Section 3].
     # see QualityFunctionUpdate
     kkt_reduction::T = 0.9
     kkt_ref::T = Inf
-    stall_iter::Int = 15
-    stall_count::Int = 0
-    stall_kkt::T = Inf
 end
 function LOQOUpdate(tol::T, barrier_tol_factor) where T
     return LOQOUpdate{T}(; mu_min=min(1e-4, tol ) / (barrier_tol_factor + 1))

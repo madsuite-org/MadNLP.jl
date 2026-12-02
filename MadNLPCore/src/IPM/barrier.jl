@@ -12,16 +12,14 @@ function update_barrier! end
 function _update_monotone!(
     barrier::AbstractBarrierUpdate{T},
     solver::AbstractMadNLPSolver{T},
-    sc::T;
-    max_decreases::Int = typemax(Int),
+    sc::T
 ) where T
     set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
     # After a tiny step, μ decreases once even if the barrier sub-problem is not solved. This is
     # a simplified form of Ipopt's tiny_step_flag, which waits for a second consecutive tiny step.
     tiny = get_cnt(solver).tiny_step
     get_cnt(solver).tiny_step = false
-    decreases = 0
-    while decreases < max_decreases && (get_mu(solver) > max((barrier.mu_min::T), get_opt(solver).tol/10)) &&
+    while (get_mu(solver) > max((barrier.mu_min::T), get_opt(solver).tol/10)) &&
             (tiny || get_inf_barrier(solver) <= get_opt(solver).barrier_tol_factor * get_mu(solver))
         tiny = false
         mu_new = get_mu(
@@ -34,7 +32,6 @@ function _update_monotone!(
         )
         # At the floor, μ cannot decrease further
         mu_new == get_mu(solver) && break
-        decreases += 1
         set_mu!(solver, mu_new)
         set_tau!(solver, get_tau(mu_new, get_opt(solver).tau_min))
         # Re-evaluate the barrier error with the new barrier parameter
@@ -152,33 +149,17 @@ function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
         entry = length(get_filter(solver)) > 1 && _kkt_error(solver) <= barrier.kkt_reduction * barrier.kkt_ref
         subproblem_solved = get_theta(get_c(solver)) <= get_theta_min(solver) &&
             get_inf_barrier(solver) <= get_opt(solver).barrier_tol_factor * get_mu(solver)
-        stalled = barrier.stall_count >= barrier.stall_iter
-        if (progress && (!barrier.globalization || entry || subproblem_solved)) || stalled
-            @trace(get_logger(solver), stalled ? "Monotone mode stalled: moving adaptive barrier back to free mode." :
-                "Moving adaptive barrier back to free mode.")
+        if progress && (!barrier.globalization || entry || subproblem_solved)
+            @trace(get_logger(solver), "Moving adaptive barrier back to free mode.")
             barrier.free_mode = true
         else
-            # One decrease per iteration: the barrier subproblem test can pass at several values of
-            # mu in a row (by the scaled infeasibility), and the monotone mode is no longer left
-            # right after a decrease, so a run of decreases would leave mu orders of magnitude
-            # below the infeasibility the iterate still has to remove.
-            _update_monotone!(barrier, solver, sc; max_decreases = 1)
-            # a run of monotone iterations without a decrease of mu or of the KKT error
-            kkt = _kkt_error(solver)
-            if get_mu(solver) < old_mu || kkt <= barrier.kkt_reduction * barrier.stall_kkt
-                barrier.stall_count = 0
-                barrier.stall_kkt = kkt
-            else
-                barrier.stall_count += 1
-            end
+            _update_monotone!(barrier, solver, sc)
         end
     else
         if !progress
             @trace(get_logger(solver), "Moving adaptive barrier to monotone mode.")
             barrier.free_mode = false
             barrier.kkt_ref = _kkt_error(solver)
-            barrier.stall_kkt = barrier.kkt_ref
-            barrier.stall_count = 0
             # Reset barrier parameter using current average complementarity
             set_mu!(solver, get_fixed_mu(solver, barrier))
         else
