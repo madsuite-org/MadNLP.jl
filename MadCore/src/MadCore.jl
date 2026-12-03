@@ -13,7 +13,7 @@ import SolverCore: getStatus, AbstractOptimizationSolver, AbstractExecutionStats
 export CUDSSSolver, LapackCUDASolver, LapackROCmSolver, LapackOneMKLSolver, SDSSolver
 export LapackCPUSolver, MumpsSolver, LDLSolver, UmfpackSolver, CHOLMODSolver, AccelerateSolver, DummySolver
 export Ma27Solver, Ma57Solver, Ma77Solver, Ma86Solver, Ma97Solver, PardisoMKLSolver, PanuaPardisoSolver
-export KrylovIterator, MinaresIterator, SymMinaresIterator
+export KrylovIterator, MinaresIterator, SymMinaresIterator, MinresIterator, SymMinresIterator
 export AbstractScaler, NoScaler, JacobiScaler, MaxNormScaler, RuizScaler
 export AbstractOrdering, DefaultOrdering, MetisOrdering, AMDOrdering
 export MadNLPExecutionStats, SchurComplementKKTSystem, solve!, madsuite

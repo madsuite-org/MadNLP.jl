@@ -129,7 +129,9 @@ function ldiv!(y::AbstractVector, P::AbsLDLPreconditioner, x::AbstractVector)
     return y
 end
 
+# `method` is `:minares` or `:minres`; both run on the same operator and preconditioner.
 struct MinaresState{T, KKT <: AbstractKKTSystem{T}, Op, Prec, W, VT} <: AbstractIterator{T}
+    method::Symbol
     kkt::KKT
     op::Op
     prec::Prec
@@ -145,12 +147,13 @@ function MinaresState(
     opt = default_options(MinaresState, sqrt(eps(T))),
     logger = MadNLPLogger(),
     cnt = MadNLPCounters(),
+    method::Symbol = :minares,
 ) where {T}
     op = AugmentedOperator(kkt)
     prec = AbsLDLPreconditioner(kkt.linear_solver)
     VT = typeof(kkt.pr_diag)
-    workspace = Krylov.MinaresWorkspace(op.n, op.n, VT)
-    return MinaresState(kkt, op, prec, workspace, VT(undef, op.n), convert(KrylovOptions{T}, opt), cnt, logger)
+    workspace = method === :minres ? Krylov.MinresWorkspace(op.n, op.n, VT) : Krylov.MinaresWorkspace(op.n, op.n, VT)
+    return MinaresState(method, kkt, op, prec, workspace, VT(undef, op.n), convert(KrylovOptions{T}, opt), cnt, logger)
 end
 
 default_options(::Type{MinaresState}, tol) = default_options(KrylovState, tol)
@@ -170,12 +173,7 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
     for _ in 1:it.opt.krylov_max_cycles
         reduce_rhs!(it.kkt, w)
         copyto!(it.rhs, primal_dual(w))
-        Krylov.minares!(
-            it.workspace, it.op, it.rhs;
-            M = it.prec, ldiv = true,
-            atol = zero(T), rtol = T(it.opt.krylov_tol), Artol = zero(T),
-            itmax = max_iter_factor * it.opt.krylov_max_iter,
-        )
+        _symsolve!(it.method, it.workspace, it.op, it.rhs, it.prec, T(it.opt.krylov_tol), max_iter_factor * it.opt.krylov_max_iter)
         copyto!(primal_dual(w), Krylov.solution(it.workspace))
         finish_aug_solve!(it.kkt, w)
         full(x) .+= full(w)
@@ -195,3 +193,7 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
     )
     return residual_ratio < it.opt.krylov_acceptable_tol
 end
+
+_symsolve!(method, ws, A, b, M, rtol::T, itmax) where {T} = method === :minres ?
+    Krylov.minres!(ws, A, b; M, ldiv = true, atol = zero(T), rtol, itmax) :
+    Krylov.minares!(ws, A, b; M, ldiv = true, atol = zero(T), rtol, Artol = zero(T), itmax)

@@ -164,6 +164,16 @@ bound columns. Bounds with zero multipliers are solved directly and left out of 
 struct SymMinaresIterator end
 backend_package(::Type{SymMinaresIterator}) = "Krylov"
 
+"""
+    MinresIterator / SymMinresIterator
+
+As [`MinaresIterator`](@ref) and [`SymMinaresIterator`](@ref), with MINRES in place of MinAres.
+"""
+struct MinresIterator end
+struct SymMinresIterator end
+backend_package(::Type{MinresIterator}) = "Krylov"
+backend_package(::Type{SymMinresIterator}) = "Krylov"
+
 # HSL solvers, implemented in the extension loaded by `HSL`.
 
 @enum(HSLOrdering::Int, AMD = 1, METIS = 3,)

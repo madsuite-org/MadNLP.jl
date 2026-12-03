@@ -65,6 +65,7 @@ function ldiv!(y::AbstractVector, P::SymMinPreconditioner, x::AbstractVector)
 end
 
 struct SymMinaresState{T, KKT <: AbstractKKTSystem{T}, VT, Op, Prec, W} <: AbstractIterator{T}
+    method::Symbol      # :minares or :minres
     kkt::KKT
     s::SymMinScaling{VT}
     rhs::VT
@@ -81,6 +82,7 @@ function SymMinaresState(
         opt = default_options(KrylovState, sqrt(eps(T))),
         logger = MadNLPLogger(),
         cnt = MadNLPCounters(),
+        method::Symbol = :minares,
     ) where {T}
     u = UnreducedKKTVector(kkt)
     VT = typeof(full(u))
@@ -89,8 +91,8 @@ function SymMinaresState(
     s = SymMinScaling(similar(full(u)), similar(full(u)), (VT(undef, k) for k in (nlb, nub, nlb, nub, nlb, nub))...)
     op = SymMinOperator(kkt, u, UnreducedKKTVector(kkt), s)
     prec = SymMinPreconditioner(kkt, UnreducedKKTVector(kkt), s)
-    workspace = Krylov.MinaresWorkspace(n, n, VT)
-    return SymMinaresState(kkt, s, similar(full(u)), op, prec, workspace, convert(KrylovOptions{T}, opt), cnt, logger)
+    workspace = method === :minres ? Krylov.MinresWorkspace(n, n, VT) : Krylov.MinaresWorkspace(n, n, VT)
+    return SymMinaresState(method, kkt, s, similar(full(u)), op, prec, workspace, convert(KrylovOptions{T}, opt), cnt, logger)
 end
 
 _inv_or_zero(a) = ifelse(iszero(a), zero(a), inv(a))
@@ -137,12 +139,7 @@ function solve_refine!(x::VT, it::SymMinaresState{T}, b::VT, w::VT; max_iter_fac
     residual_ratio = T(Inf)
     for _ in 1:it.opt.krylov_max_cycles
         it.rhs .= it.s.r .* full(w)
-        Krylov.minares!(
-            it.workspace, it.op, it.rhs;
-            M = it.prec, ldiv = true,
-            atol = zero(T), rtol = T(it.opt.krylov_tol), Artol = zero(T),
-            itmax = max_iter_factor * it.opt.krylov_max_iter,
-        )
+        _symsolve!(it.method, it.workspace, it.op, it.rhs, it.prec, T(it.opt.krylov_tol), max_iter_factor * it.opt.krylov_max_iter)
         full(x) .+= it.s.c .* Krylov.solution(it.workspace)
         it.cnt.ir += Krylov.iteration_count(it.workspace)
 

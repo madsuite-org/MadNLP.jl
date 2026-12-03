@@ -19,5 +19,9 @@ MadCore.default_options(::Type{MadCore.KrylovIterator}, tol) = MadCore.default_o
 MadCore.default_options(::Type{MadCore.MinaresIterator}, tol) = MadCore.default_options(MinaresState, tol)
 (::Type{MadCore.SymMinaresIterator})(kkt; kwargs...) = SymMinaresState(kkt; kwargs...)
 MadCore.default_options(::Type{MadCore.SymMinaresIterator}, tol) = MadCore.default_options(KrylovState, tol)
+(::Type{MadCore.MinresIterator})(kkt; kwargs...) = MinaresState(kkt; method = :minres, kwargs...)
+MadCore.default_options(::Type{MadCore.MinresIterator}, tol) = MadCore.default_options(KrylovState, tol)
+(::Type{MadCore.SymMinresIterator})(kkt; kwargs...) = SymMinaresState(kkt; method = :minres, kwargs...)
+MadCore.default_options(::Type{MadCore.SymMinresIterator}, tol) = MadCore.default_options(KrylovState, tol)
 
 end # module
