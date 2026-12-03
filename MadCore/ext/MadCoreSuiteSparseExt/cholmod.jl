@@ -36,9 +36,15 @@ mutable struct CHOLMODState{T, Ti} <: AbstractLinearSolver{T}
     E::Base.RefValue{Ptr{cholmod_dense}}
 
     d::Vector{Float64}
-    # 1 / |D| of the current LDL factorization, for `solve_abs_linear_system!`, read from the
-    # factor on the first such solve after each factorization
+    # |D|⁻¹ of the current LDL factorization, for `solve_abs_linear_system!`, read from the
+    # factor on the first such solve after each factorization. A pivot smaller than
+    # `ABS_PAIR_TOL` in magnitude forms a 2×2 block with the next pivot: pair[k] = 1 marks the
+    # first pivot of a block, pl[k] its multiplier L[k+1, k], and (invabsd[k], pa12[k],
+    # invabsd[k+1]) the entries of |B|⁻¹.
     invabsd::Vector{Float64}
+    pair::Vector{UInt8}
+    pl::Vector{Float64}
+    pa12::Vector{Float64}
     invabsd_valid::Bool
 
     opt::CHOLMODOptions
@@ -111,7 +117,8 @@ function CHOLMODState(
     d = Vector{Float64}(undef, csc.n)
     M = CHOLMODState{T, Ti}(
         inner, csc, perm, A, Ax, view(csc.nzval, tril_to_permuted),
-        B, Bx, null(), null(), null(), d, Vector{Float64}(undef, csc.n), false, opt, logger,
+        B, Bx, null(), null(), null(), d, Vector{Float64}(undef, csc.n), zeros(UInt8, csc.n),
+        zeros(Float64, csc.n), zeros(Float64, csc.n), false, opt, logger,
     )
     return finalizer(_free_solve_buffers!, M)
 end
@@ -184,12 +191,8 @@ function solve_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where 
     M.opt.cholmod_algorithm == LDL || return solve_linear_system!(M, rhs)
     issuccess(M.inner) || return rhs
     perm, Bx = M.perm, M.Bx
-    invabsd = M.invabsd
-    if !M.invabsd_valid
-        _get_diagonal!(M.inner, invabsd)
-        invabsd .= inv.(abs.(invabsd))
-        M.invabsd_valid = true
-    end
+    invabsd, pair, pl, pa12 = M.invabsd, M.pair, M.pl, M.pa12
+    M.invabsd_valid || _set_abs_blocks!(M)
     @inbounds for i in eachindex(perm)
         Bx[i] = rhs[perm[i]]
     end
@@ -200,8 +203,25 @@ function solve_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where 
     )
     status == 1 || error("[CHOLMOD] cholmod_solve2 failed")
     x = Ptr{Float64}(unsafe_load(M.X[]).x)
-    @inbounds for i in eachindex(perm)
-        Bx[i] = unsafe_load(x, i) * invabsd[i]
+    n = length(perm)
+    @inbounds for i in 1:n
+        Bx[i] = unsafe_load(x, i)
+    end
+    # y = E L⁻¹ x, |B|⁻¹ y, then Eᵀ, with E = [1 0; l 1] on each block
+    @inbounds i = 1
+    @inbounds while i <= n
+        if pair[i] == 1
+            y1 = Bx[i]
+            y2 = Bx[i + 1] + pl[i] * y1
+            z1 = invabsd[i] * y1 + pa12[i] * y2
+            z2 = pa12[i] * y1 + invabsd[i + 1] * y2
+            Bx[i] = z1 + pl[i] * z2
+            Bx[i + 1] = z2
+            i += 2
+        else
+            Bx[i] *= invabsd[i]
+            i += 1
+        end
     end
     status = _cholmod_solve2(
         Ti, CHOLMOD.CHOLMOD_Lt, CHOLMOD.typedpointer(M.inner), pointer(M.B), C_NULL,
@@ -213,6 +233,51 @@ function solve_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where 
         rhs[perm[i]] = unsafe_load(x, i)
     end
     return rhs
+end
+
+const ABS_PAIR_TOL = 1.0e-8
+
+# The blocks of |D| (see the fields of CHOLMODState). A 1×1 pivot dᵢ smaller than ABS_PAIR_TOL
+# and the next pivot d₊ form B = [1 0; l 1] diag(dᵢ, d₊) [1 l; 0 1] with l = L[i+1, i], so
+# L D Lᵀ = L' B L'ᵀ with L'⁻¹ = E L⁻¹, E = [1 0; l 1] on the block; |B| = V |Λ| Vᵀ.
+function _set_abs_blocks!(M::CHOLMODState{T, Ti}) where {T, Ti}
+    d = _get_diagonal!(M.inner, M.invabsd)
+    s = unsafe_load(CHOLMOD.typedpointer(M.inner))
+    n = Int(s.n)
+    colp = unsafe_wrap(Array, Ptr{Ti}(s.p), n + 1, own = false)
+    rows = unsafe_wrap(Array, Ptr{Ti}(s.i), s.nzmax, own = false)
+    vals = unsafe_wrap(Array, Ptr{Float64}(s.x), s.nzmax, own = false)
+    cnt = unsafe_wrap(Array, Ptr{Ti}(s.nz), n, own = false)
+    fill!(M.pair, 0x00)
+    i = 1
+    while i <= n
+        if i < n && abs(d[i]) < ABS_PAIR_TOL
+            l = 0.0
+            for k in (colp[i] + 1):(colp[i] + cnt[i] - 1)    # 0-based, the diagonal first
+                rows[k + 1] == i && (l = vals[k + 1]; break)  # row i (0-based) is pivot i+1
+            end
+            if l != 0.0
+                d1, d2 = d[i], d[i + 1]
+                a, b, c = d1, l * d1, l * l * d1 + d2        # B = [a b; b c]
+                m, r = (a + c) / 2, hypot((a - c) / 2, b)
+                λ1, λ2 = m + r, m - r
+                θ = atan(2b, a - c) / 2                       # eigenvector of λ1: (cos θ, sin θ)
+                cθ, sθ = cos(θ), sin(θ)
+                w1, w2 = inv(abs(λ1)), inv(abs(λ2))
+                M.pair[i] = 0x01
+                M.pl[i] = l
+                M.invabsd[i] = w1 * cθ^2 + w2 * sθ^2
+                M.pa12[i] = (w1 - w2) * cθ * sθ
+                M.invabsd[i + 1] = w1 * sθ^2 + w2 * cθ^2
+                i += 2
+                continue
+            end
+        end
+        M.invabsd[i] = inv(abs(d[i]))
+        i += 1
+    end
+    M.invabsd_valid = true
+    return M
 end
 
 # Copy the diagonal of D from CHOLMOD's simplicial LDL factor, where the diagonal is the
@@ -274,3 +339,20 @@ introduce(::CHOLMODState) = "cholmod v$(CHOLMOD.BUILD_VERSION)"
 is_supported(::Type{CHOLMODState},::Type{Float32}) = true
 is_supported(::Type{CHOLMODState},::Type{Float64}) = true
 is_factorized(M::CHOLMODState) = issuccess(M.inner)
+
+# CAMD with the primal rows in the first constraint set and the constraint rows in the second.
+function MadCore.ordering_permutation(o::MadCore.PrimalFirstOrdering, A::SparseMatrixCSC)
+    n = size(A, 1)
+    o.n_primal >= 0 || throw(ArgumentError("PrimalFirstOrdering needs the number of primal rows"))
+    Ap = Vector{Int64}(A.colptr) .- 1
+    Ai = Vector{Int64}(A.rowval) .- 1
+    P = Vector{Int64}(undef, n)
+    C = Int64[i <= o.n_primal ? 0 : 1 for i in 1:n]
+    status = ccall(
+        (:camd_l_order, SparseArrays.LibSuiteSparse.libcamd), Int64,
+        (Int64, Ptr{Int64}, Ptr{Int64}, Ptr{Int64}, Ptr{Float64}, Ptr{Float64}, Ptr{Int64}),
+        n, Ap, Ai, P, C_NULL, C_NULL, C,
+    )
+    status >= 0 || error("[CAMD] camd_l_order failed with status $status")
+    return P .+ 1
+end

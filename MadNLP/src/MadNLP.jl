@@ -20,7 +20,7 @@ export AbstractPreset, ShiftedPreset, AugmentedPreset, CondensedPreset
 Base.USE_GPL_LIBS && export UmfpackSolver, CHOLMODSolver
 export Ma27Solver, Ma57Solver, Ma77Solver, Ma86Solver, Ma97Solver, PardisoMKLSolver, PanuaPardisoSolver, KrylovIterator, MinaresIterator, SymMinaresIterator, MinresIterator, SymMinresIterator
 export AbstractScaler, NoScaler, JacobiScaler, MaxNormScaler, RuizScaler
-export AbstractOrdering, DefaultOrdering, MetisOrdering, AMDOrdering
+export AbstractOrdering, DefaultOrdering, MetisOrdering, AMDOrdering, PrimalFirstOrdering
 
 # The public names of MadCore and MadNLPCore are public in MadNLP too, so that
 # `MadNLP.name` raises no warning in the REPL. The keyword `public` does not parse on Julia 1.10.

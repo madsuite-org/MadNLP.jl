@@ -77,6 +77,7 @@ function ScaledShiftedSolver(
     Ti = eltype(rowvals(A))
     dv(v) = device_array(A, v)
     fac = copy(A)
+    kkt_ordering isa PrimalFirstOrdering && kkt_ordering.n_primal < 0 && (kkt_ordering = PrimalFirstOrdering(n_primal))
     inner = _create_ordered_solver(linear_solver, fac, kkt_ordering; opt, logger)
     return ScaledShiftedSolver(
         A, fac, inner, kkt_scaler, T(primal_shift), T(dual_shift), n_primal,

@@ -38,6 +38,22 @@ Approximate minimum degree ordering of AMD. Implemented in the extension loaded 
 """
 struct AMDOrdering <: AbstractOrdering end
 
+"""
+    PrimalFirstOrdering()
+
+Constrained approximate minimum degree ordering (CAMD) that eliminates every primal row and
+column of the augmented system before any constraint row. An `LDLᵀ` factorization in this order
+has no pivot of the size of the dual shift (a constraint row eliminated before its variables has
+the pivot `-δ`), so `L|D|Lᵀ` is a good positive definite preconditioner for MINRES-type
+refinement. The KKT system fills in the number of primal rows. Implemented in the extension
+loaded by `SuiteSparse`.
+"""
+struct PrimalFirstOrdering <: AbstractOrdering
+    n_primal::Int
+end
+PrimalFirstOrdering() = PrimalFirstOrdering(-1)
+backend_package(::Type{PrimalFirstOrdering}) = "SuiteSparse"
+
 backend_package(::Type{MetisOrdering}) = "Metis"
 backend_package(::Type{AMDOrdering}) = "AMD"
 
