@@ -103,3 +103,95 @@ function solve_refine!(x::VT, it::KrylovState{T}, b::VT, w::VT; max_iter_factor:
     )
     return residual_ratio < it.opt.krylov_acceptable_tol
 end
+
+# MinAres refinement on the augmented (reduced) system, which is symmetric, preconditioned by the
+# positive definite L|D|Lᵀ built from the factors of the shifted factorization.
+
+# The augmented matrix the linear solver factorizes, before its scaling and shifts.
+struct AugmentedOperator{T, MT}
+    A::MT
+    n::Int
+end
+AugmentedOperator(kkt::AbstractKKTSystem{T}) where {T} =
+    AugmentedOperator{T, typeof(kkt.aug_com)}(kkt.aug_com, size(kkt.aug_com, 1))
+Base.size(A::AugmentedOperator) = (A.n, A.n)
+Base.size(A::AugmentedOperator, i::Integer) = size(A)[i]
+Base.eltype(::AugmentedOperator{T}) where {T} = T
+mul!(y::AbstractVector, A::AugmentedOperator, x::AbstractVector) = mul!(y, Symmetric(A.A, :L), x)
+
+# (L|D|Lᵀ)⁻¹, symmetric positive definite.
+struct AbsLDLPreconditioner{LS}
+    linear_solver::LS
+end
+function ldiv!(y::AbstractVector, P::AbsLDLPreconditioner, x::AbstractVector)
+    copyto!(y, x)
+    MadCore.solve_abs_linear_system!(P.linear_solver, y)
+    return y
+end
+
+struct MinaresState{T, KKT <: AbstractKKTSystem{T}, Op, Prec, W, VT} <: AbstractIterator{T}
+    kkt::KKT
+    op::Op
+    prec::Prec
+    workspace::W
+    rhs::VT
+    opt::KrylovOptions{T}
+    cnt::MadNLPCounters
+    logger::MadNLPLogger
+end
+
+function MinaresState(
+    kkt::AbstractKKTSystem{T};
+    opt = default_options(MinaresState, sqrt(eps(T))),
+    logger = MadNLPLogger(),
+    cnt = MadNLPCounters(),
+) where {T}
+    op = AugmentedOperator(kkt)
+    prec = AbsLDLPreconditioner(kkt.linear_solver)
+    VT = typeof(kkt.pr_diag)
+    workspace = Krylov.MinaresWorkspace(op.n, op.n, VT)
+    return MinaresState(kkt, op, prec, workspace, VT(undef, op.n), convert(KrylovOptions{T}, opt), cnt, logger)
+end
+
+default_options(::Type{MinaresState}, tol) = default_options(KrylovState, tol)
+
+# Each cycle eliminates the bound multipliers from the true residual of the unreduced system,
+# solves the augmented system by MinAres, and recovers the bound multipliers, as `solve_kkt!`
+# does with a direct solve.
+function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor::Integer = 1) where {T, VT <: AbstractKKTVector{T}}
+    @debug(it.logger, "Iterative solver initiated")
+    norm_b = norm(full(b), Inf)
+    fill!(full(x), zero(T))
+    norm_b == zero(T) && return true
+
+    copyto!(full(w), full(b))
+    it.cnt.ir = 0
+    residual_ratio = T(Inf)
+    for _ in 1:it.opt.krylov_max_cycles
+        reduce_rhs!(it.kkt, w)
+        copyto!(it.rhs, primal_dual(w))
+        Krylov.minares!(
+            it.workspace, it.op, it.rhs;
+            M = it.prec, ldiv = true,
+            atol = zero(T), rtol = T(it.opt.krylov_tol), Artol = zero(T),
+            itmax = max_iter_factor * it.opt.krylov_max_iter,
+        )
+        copyto!(primal_dual(w), Krylov.solution(it.workspace))
+        finish_aug_solve!(it.kkt, w)
+        full(x) .+= full(w)
+        it.cnt.ir += Krylov.iteration_count(it.workspace)
+
+        copyto!(full(w), full(b))
+        mul!(w, it.kkt, x, -one(T), one(T))
+        residual_ratio = norm(full(w), Inf) / (min(norm(full(x), Inf), 1.0e6 * norm_b) + norm_b)
+        (residual_ratio < it.opt.krylov_tol || !isfinite(residual_ratio)) && break
+    end
+    @debug(
+        it.logger,
+        @sprintf(
+            "Iterative solver terminated with %4i refinement steps and residual = %6.2e",
+            it.cnt.ir, residual_ratio,
+        ),
+    )
+    return residual_ratio < it.opt.krylov_acceptable_tol
+end

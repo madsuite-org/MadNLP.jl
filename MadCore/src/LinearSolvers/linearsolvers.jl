@@ -182,11 +182,11 @@ Count and time the triangular solves of `linear_solver` in `cnt`. Only a
 attach_counters!(s::LinearSolverBarrier, cnt::MadNLPCounters) = (getfield(s, :counters)[] = cnt; nothing)
 attach_counters!(s, cnt) = nothing
 
-function _timed_triangular_solve!(s::LinearSolverBarrier, x)
+function _timed_triangular_solve!(s::LinearSolverBarrier, x, f = solve_linear_system!)
     cnt = getfield(s, :counters)[]
-    cnt === nothing && return Base.invokelatest(solve_linear_system!, s.wrapped, x)
+    cnt === nothing && return Base.invokelatest(f, s.wrapped, x)
     cnt.triangular_solve_cnt += 1
-    return @timed_region cnt :triangular_solve_time Base.invokelatest(solve_linear_system!, s.wrapped, x)
+    return @timed_region cnt :triangular_solve_time Base.invokelatest(f, s.wrapped, x)
 end
 
 introduce(s::LinearSolverBarrier) = Base.invokelatest(introduce, s.wrapped)
@@ -198,8 +198,22 @@ is_factorized(s::LinearSolverBarrier) = Base.invokelatest(is_factorized, s.wrapp
 is_inertia(s::LinearSolverBarrier) = Base.invokelatest(is_inertia, s.wrapped)::Bool
 inertia(s::LinearSolverBarrier) = Base.invokelatest(inertia, s.wrapped)
 improve!(s::LinearSolverBarrier) = Base.invokelatest(improve!, s.wrapped)::Bool
+solve_abs_linear_system!(s::LinearSolverBarrier, x::AbstractVector) =
+    _timed_triangular_solve!(s, x, solve_abs_linear_system!)
 analyze!(s::LinearSolverBarrier) = Base.invokelatest(analyze!, s.wrapped)::Bool
 is_async(s::LinearSolverBarrier) = Base.invokelatest(is_async, s.wrapped)::Bool
+
+"""
+    solve_abs_linear_system!(linear_solver, x::AbstractVector)
+
+Overwrite `x` with `(L|D|Lᵀ)⁻¹ x`, where `LDLᵀ` is the factorization held by `linear_solver`
+and `|D|` takes the absolute value of each pivot. `L|D|Lᵀ` is symmetric positive definite even
+when the factorized matrix is indefinite, which makes it a preconditioner for MINRES-type
+methods ([`MinaresIterator`](@ref)). Implemented by the solvers that expose their factors.
+"""
+function solve_abs_linear_system!(linear_solver::AbstractLinearSolver, x::AbstractVector)
+    error("solve_abs_linear_system! is not implemented for $(typeof(linear_solver))")
+end
 
 #=
     Iterator's interface

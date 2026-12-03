@@ -139,6 +139,19 @@ and defines its `default_options`.
 struct KrylovIterator end
 backend_package(::Type{KrylovIterator}) = "Krylov"
 
+"""
+    MinaresIterator
+
+Select MinAres iterative refinement of the augmented KKT system with the option `iterator =
+MinaresIterator`. MinAres runs on the reduced (augmented) system, which is symmetric, and is
+preconditioned by `L|D|Lᵀ`, the symmetric positive definite matrix built from the `LDLᵀ`
+factors of the factorized system (see [`solve_abs_linear_system!`](@ref)); the bound
+multipliers are recovered from its solution. The extension loaded by `Krylov` makes
+`MinaresIterator(kkt; opt, cnt, logger)` build the iterator and defines its `default_options`.
+"""
+struct MinaresIterator end
+backend_package(::Type{MinaresIterator}) = "Krylov"
+
 # HSL solvers, implemented in the extension loaded by `HSL`.
 
 @enum(HSLOrdering::Int, AMD = 1, METIS = 3,)

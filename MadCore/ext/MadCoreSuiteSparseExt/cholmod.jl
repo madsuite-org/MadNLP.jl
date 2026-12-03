@@ -36,6 +36,10 @@ mutable struct CHOLMODState{T, Ti} <: AbstractLinearSolver{T}
     E::Base.RefValue{Ptr{cholmod_dense}}
 
     d::Vector{Float64}
+    # 1 / |D| of the current LDL factorization, for `solve_abs_linear_system!`, read from the
+    # factor on the first such solve after each factorization
+    invabsd::Vector{Float64}
+    invabsd_valid::Bool
 
     opt::CHOLMODOptions
     logger::MadNLPLogger
@@ -107,7 +111,7 @@ function CHOLMODState(
     d = Vector{Float64}(undef, csc.n)
     M = CHOLMODState{T, Ti}(
         inner, csc, perm, A, Ax, view(csc.nzval, tril_to_permuted),
-        B, Bx, null(), null(), null(), d, opt, logger,
+        B, Bx, null(), null(), null(), d, Vector{Float64}(undef, csc.n), false, opt, logger,
     )
     return finalizer(_free_solve_buffers!, M)
 end
@@ -134,6 +138,7 @@ end
 
 function factorize!(M::CHOLMODState{T, Ti}) where {T, Ti}
     M.Ax .= M.tril_to_permuted_view
+    M.invabsd_valid = false
     # We check the factorization succeeded later in the backsolve
     if M.opt.cholmod_algorithm == LDL
         # `CHOLMOD.ldlt!` converts the symbolic factor first, which makes CHOLMOD allocate
@@ -170,6 +175,43 @@ function solve_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where {T, 
     end
     # If the factorization failed, we return the same
     # rhs to enter into a primal-dual regularization phase.
+    return rhs
+end
+
+# x = (L|D|Lᵀ)⁻¹ b with the factors of A(perm, perm): with `LDL`, solve with the unit lower
+# triangle L, divide by |D|, then solve with Lᵀ. A Cholesky factor is already positive definite.
+function solve_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where {T, Ti}
+    M.opt.cholmod_algorithm == LDL || return solve_linear_system!(M, rhs)
+    issuccess(M.inner) || return rhs
+    perm, Bx = M.perm, M.Bx
+    invabsd = M.invabsd
+    if !M.invabsd_valid
+        _get_diagonal!(M.inner, invabsd)
+        invabsd .= inv.(abs.(invabsd))
+        M.invabsd_valid = true
+    end
+    @inbounds for i in eachindex(perm)
+        Bx[i] = rhs[perm[i]]
+    end
+    common = CHOLMOD.getcommon(Ti)
+    status = _cholmod_solve2(
+        Ti, CHOLMOD.CHOLMOD_L, CHOLMOD.typedpointer(M.inner), pointer(M.B), C_NULL,
+        M.X, C_NULL, M.Y, M.E, common,
+    )
+    status == 1 || error("[CHOLMOD] cholmod_solve2 failed")
+    x = Ptr{Float64}(unsafe_load(M.X[]).x)
+    @inbounds for i in eachindex(perm)
+        Bx[i] = unsafe_load(x, i) * invabsd[i]
+    end
+    status = _cholmod_solve2(
+        Ti, CHOLMOD.CHOLMOD_Lt, CHOLMOD.typedpointer(M.inner), pointer(M.B), C_NULL,
+        M.X, C_NULL, M.Y, M.E, common,
+    )
+    status == 1 || error("[CHOLMOD] cholmod_solve2 failed")
+    x = Ptr{Float64}(unsafe_load(M.X[]).x)
+    @inbounds for i in eachindex(perm)
+        rhs[perm[i]] = unsafe_load(x, i)
+    end
     return rhs
 end
 

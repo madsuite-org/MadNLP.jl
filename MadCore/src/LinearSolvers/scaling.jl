@@ -139,6 +139,14 @@ function solve_linear_system!(M::ScaledShiftedSolver, b::AbstractVector)
     return b
 end
 
+# x = W (L|D|Lᵀ)⁻¹ W b, where LDLᵀ factorizes W A W + shifts
+function solve_abs_linear_system!(M::ScaledShiftedSolver, b::AbstractVector)
+    b .*= M.d
+    solve_abs_linear_system!(M.inner, b)
+    b .*= M.d
+    return b
+end
+
 is_inertia(M::ScaledShiftedSolver) = is_inertia(M.inner)
 inertia(M::ScaledShiftedSolver) = inertia(M.inner)
 improve!(M::ScaledShiftedSolver) = improve!(M.inner)
