@@ -37,12 +37,12 @@ mutable struct CHOLMODState{T, Ti} <: AbstractLinearSolver{T}
 
     d::Vector{Float64}
     # |D|⁻¹ of the current LDL factorization, for `solve_abs_linear_system!`, read from the
-    # factor on the first such solve after each factorization. A pivot smaller than
-    # `ABS_PAIR_TOL` in magnitude forms a 2×2 block with the next pivot: pair[k] = 1 marks the
-    # first pivot of a block, pl[k] its multiplier L[k+1, k], and (invabsd[k], pa12[k],
-    # invabsd[k+1]) the entries of |B|⁻¹.
+    # factor on the first such solve after each factorization. A pivot k smaller than
+    # `ABS_PAIR_TOL` in magnitude forms a 2×2 block with the later pivot j of its largest
+    # multiplier: pair[k] = j (0 for a 1×1 pivot, -1 for the second pivot of a block), pl[k] the
+    # multiplier L[j, k], and (invabsd[k], pa12[k], invabsd[j]) the entries of |B|⁻¹.
     invabsd::Vector{Float64}
-    pair::Vector{UInt8}
+    pair::Vector{Int}
     pl::Vector{Float64}
     pa12::Vector{Float64}
     invabsd_valid::Bool
@@ -117,7 +117,7 @@ function CHOLMODState(
     d = Vector{Float64}(undef, csc.n)
     M = CHOLMODState{T, Ti}(
         inner, csc, perm, A, Ax, view(csc.nzval, tril_to_permuted),
-        B, Bx, null(), null(), null(), d, Vector{Float64}(undef, csc.n), zeros(UInt8, csc.n),
+        B, Bx, null(), null(), null(), d, Vector{Float64}(undef, csc.n), zeros(Int, csc.n),
         zeros(Float64, csc.n), zeros(Float64, csc.n), false, opt, logger,
     )
     return finalizer(_free_solve_buffers!, M)
@@ -207,20 +207,18 @@ function solve_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where 
     @inbounds for i in 1:n
         Bx[i] = unsafe_load(x, i)
     end
-    # y = E L⁻¹ x, |B|⁻¹ y, then Eᵀ, with E = [1 0; l 1] on each block
-    @inbounds i = 1
-    @inbounds while i <= n
-        if pair[i] == 1
+    # y = G L⁻¹ x, |B|⁻¹ y, then Gᵀ, with G = I + l e_j e_iᵀ for each block (i, j)
+    @inbounds for i in 1:n
+        j = pair[i]
+        if j > 0
             y1 = Bx[i]
-            y2 = Bx[i + 1] + pl[i] * y1
+            y2 = Bx[j] + pl[i] * y1
             z1 = invabsd[i] * y1 + pa12[i] * y2
-            z2 = pa12[i] * y1 + invabsd[i + 1] * y2
+            z2 = pa12[i] * y1 + invabsd[j] * y2
             Bx[i] = z1 + pl[i] * z2
-            Bx[i + 1] = z2
-            i += 2
-        else
+            Bx[j] = z2
+        elseif j == 0
             Bx[i] *= invabsd[i]
-            i += 1
         end
     end
     status = _cholmod_solve2(
@@ -238,43 +236,47 @@ end
 const ABS_PAIR_TOL = 1.0e-8
 
 # The blocks of |D| (see the fields of CHOLMODState). A 1×1 pivot dᵢ smaller than ABS_PAIR_TOL
-# and the next pivot d₊ form B = [1 0; l 1] diag(dᵢ, d₊) [1 l; 0 1] with l = L[i+1, i], so
-# L D Lᵀ = L' B L'ᵀ with L'⁻¹ = E L⁻¹, E = [1 0; l 1] on the block; |B| = V |Λ| Vᵀ.
+# and the later pivot dⱼ of its largest multiplier l = L[j, i] form
+# B = [dᵢ l dᵢ; l dᵢ l² dᵢ + dⱼ]: with L' = L (I - l e_j e_iᵀ), still unit lower triangular,
+# L D Lᵀ = L' B̃ L'ᵀ exactly, B̃ the block diagonal with B on (i, j). |B| = V |Λ| Vᵀ, with |λ| at
+# least the pivot bound so that a nearly singular block stays finite.
 function _set_abs_blocks!(M::CHOLMODState{T, Ti}) where {T, Ti}
-    d = _get_diagonal!(M.inner, M.invabsd)
+    n = length(M.perm)
+    d = _get_diagonal!(M.inner, similar(M.invabsd))
     s = unsafe_load(CHOLMOD.typedpointer(M.inner))
-    n = Int(s.n)
     colp = unsafe_wrap(Array, Ptr{Ti}(s.p), n + 1, own = false)
     rows = unsafe_wrap(Array, Ptr{Ti}(s.i), s.nzmax, own = false)
     vals = unsafe_wrap(Array, Ptr{Float64}(s.x), s.nzmax, own = false)
     cnt = unsafe_wrap(Array, Ptr{Ti}(s.nz), n, own = false)
-    fill!(M.pair, 0x00)
-    i = 1
-    while i <= n
-        if i < n && abs(d[i]) < ABS_PAIR_TOL
-            l = 0.0
-            for k in (colp[i] + 1):(colp[i] + cnt[i] - 1)    # 0-based, the diagonal first
-                rows[k + 1] == i && (l = vals[k + 1]; break)  # row i (0-based) is pivot i+1
+    floor = max(M.opt.cholmod_dbound, eps(Float64))
+    pair = M.pair
+    fill!(pair, 0)
+    for i in 1:n
+        pair[i] == 0 || continue                       # already the second pivot of a block
+        if abs(d[i]) < ABS_PAIR_TOL
+            j, l = 0, 0.0
+            for k in (colp[i] + 1):(colp[i] + cnt[i] - 1)    # 0-based; the diagonal is first
+                r = Int(rows[k + 1]) + 1
+                if pair[r] == 0 && abs(vals[k + 1]) > abs(l)
+                    j, l = r, vals[k + 1]
+                end
             end
-            if l != 0.0
-                d1, d2 = d[i], d[i + 1]
+            if j > 0
+                d1, d2 = d[i], d[j]
                 a, b, c = d1, l * d1, l * l * d1 + d2        # B = [a b; b c]
                 m, r = (a + c) / 2, hypot((a - c) / 2, b)
-                λ1, λ2 = m + r, m - r
-                θ = atan(2b, a - c) / 2                       # eigenvector of λ1: (cos θ, sin θ)
+                θ = atan(2b, a - c) / 2                       # eigenvector of m + r: (cos θ, sin θ)
                 cθ, sθ = cos(θ), sin(θ)
-                w1, w2 = inv(abs(λ1)), inv(abs(λ2))
-                M.pair[i] = 0x01
+                w1, w2 = inv(max(abs(m + r), floor)), inv(max(abs(m - r), floor))
+                pair[i], pair[j] = j, -1
                 M.pl[i] = l
                 M.invabsd[i] = w1 * cθ^2 + w2 * sθ^2
                 M.pa12[i] = (w1 - w2) * cθ * sθ
-                M.invabsd[i + 1] = w1 * sθ^2 + w2 * cθ^2
-                i += 2
+                M.invabsd[j] = w1 * sθ^2 + w2 * cθ^2
                 continue
             end
         end
-        M.invabsd[i] = inv(abs(d[i]))
-        i += 1
+        M.invabsd[i] = inv(max(abs(d[i]), floor))
     end
     M.invabsd_valid = true
     return M
