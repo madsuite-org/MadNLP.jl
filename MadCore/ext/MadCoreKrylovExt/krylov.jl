@@ -152,7 +152,8 @@ function MinaresState(
     op = AugmentedOperator(kkt)
     prec = AbsLDLPreconditioner(kkt.linear_solver)
     VT = typeof(kkt.pr_diag)
-    workspace = method === :minres ? Krylov.MinresWorkspace(op.n, op.n, VT) : Krylov.MinaresWorkspace(op.n, op.n, VT)
+    workspace = method === :minres ? Krylov.MinresWorkspace(op.n, op.n, VT) :
+        method === :gmres ? Krylov.GmresWorkspace(op.n, op.n, VT; memory = opt.krylov_memory) : Krylov.MinaresWorkspace(op.n, op.n, VT)
     return MinaresState(method, kkt, op, prec, workspace, VT(undef, op.n), convert(KrylovOptions{T}, opt), cnt, logger)
 end
 
@@ -194,6 +195,8 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
     return residual_ratio < it.opt.krylov_acceptable_tol
 end
 
-_symsolve!(method, ws, A, b, M, rtol::T, itmax) where {T} = method === :minres ?
-    Krylov.minres!(ws, A, b; M, ldiv = true, atol = zero(T), rtol, itmax) :
+# `:gmres` (for comparison) uses the same SPD preconditioner, applied on the right.
+_symsolve!(method, ws, A, b, M, rtol::T, itmax) where {T} =
+    method === :minres ? Krylov.minres!(ws, A, b; M, ldiv = true, atol = zero(T), rtol, itmax) :
+    method === :gmres ? Krylov.gmres!(ws, A, b; N = M, ldiv = true, atol = zero(T), rtol, itmax) :
     Krylov.minares!(ws, A, b; M, ldiv = true, atol = zero(T), rtol, Artol = zero(T), itmax)

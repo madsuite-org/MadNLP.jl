@@ -91,7 +91,8 @@ function SymMinaresState(
     s = SymMinScaling(similar(full(u)), similar(full(u)), (VT(undef, k) for k in (nlb, nub, nlb, nub, nlb, nub))...)
     op = SymMinOperator(kkt, u, UnreducedKKTVector(kkt), s)
     prec = SymMinPreconditioner(kkt, UnreducedKKTVector(kkt), s)
-    workspace = method === :minres ? Krylov.MinresWorkspace(n, n, VT) : Krylov.MinaresWorkspace(n, n, VT)
+    workspace = method === :minres ? Krylov.MinresWorkspace(n, n, VT) :
+        method === :gmres ? Krylov.GmresWorkspace(n, n, VT; memory = opt.krylov_memory) : Krylov.MinaresWorkspace(n, n, VT)
     return SymMinaresState(method, kkt, s, similar(full(u)), op, prec, workspace, convert(KrylovOptions{T}, opt), cnt, logger)
 end
 
