@@ -116,6 +116,8 @@ function _copy_meta!(m::AbstractWrapperModel)
     end
     return m
 end
+# The objective sense of the inner model, which may change after the wrapper's `meta` was built
+NLPModels.get_minimize(m::AbstractWrapperModel) = get_minimize(m.inner)
 
 function NLPModels.obj(
     m::M,
@@ -261,6 +263,7 @@ _model_barrier(@nospecialize(m), meta::NLPModels.NLPModelMeta{T,VT}) where {T,VT
 ModelBarrier(m::ModelBarrier) = m
 _copy_meta!(m::ModelBarrier) = (_copy_meta!(m.inner); m) # its `meta` is its inner model's
 _user_model(m::ModelBarrier) = _user_model(m.inner)
+NLPModels.get_minimize(m::ModelBarrier) = Base.invokelatest(get_minimize, m.inner)::Bool
 
 Base.getproperty(m::ModelBarrier, s::Symbol) =
     s === :inner || s === :meta || s === :counters ? getfield(m, s) :

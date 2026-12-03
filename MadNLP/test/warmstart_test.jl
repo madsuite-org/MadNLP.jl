@@ -319,10 +319,19 @@ end
         # the whole state, except the constraint values, which a new solver holds uninitialized
         @test _state_diff(solver, new_solver; skip = (_ITERATION_SCRATCH..., :c, :c_slk)) == String[]
     end
-    # Each case: the model, its options, the status of its solve, a check that the solve took the path
-    # the case is for, and a change to a new instance of the same structure.
+    @testset "reset!: without reset!, a second solve keeps the objective sense of the first" begin
+        nlp = CircQP(1.0)
+        solver = _solved(nlp)
+        nlp.meta = _circ_meta(1.0; minimize = false)
+        stats = MadNLP.solve!(solver)
+        @test stats.objective ≈ NLPModels.obj(nlp, stats.solution) < 2    # the minimum, about 1.88, with its sign
+    end
+    # Each case: the model, options, expected status, a check that the solve took the intended path,
+    # a change to a new instance, and a check of its solve.
     sparse_kkt = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem)
     new_θ!(nlp) = (nlp.θ .= [4.8, 1.2])
+    # a maximum (about 11.3; the minimum is about 1.88), reported with its sign
+    maximized(nlp, stats) = stats.objective ≈ NLPModels.obj(nlp, stats.solution) && stats.objective >= 2
     @testset "reset!: a reused solver repeats a new solver's solve ($(case.name))" for case in [
             (; name = "Pirnay", nlp = WarmPirnayModel([4.5, 1.0]), change! = new_θ!),
             (;
@@ -377,6 +386,10 @@ end
                 status = MadNLP.INFEASIBLE_PROBLEM_DETECTED, ran = solver -> MadNLP.get_RR(solver).n_rescues > 0,
                 change! = nlp -> (nlp.meta.ucon[1] = 1.0),
             ),
+            (;
+                name = "a new objective sense, through a wrapper model and a model barrier", nlp = MadNLP.ModelBarrier(MadNLP.SparseWrapperModel(Array, CircQP(1.0))),
+                change! = nlp -> (nlp.inner.inner.meta = _circ_meta(1.0; minimize = false)), solved = maximized,
+            ),
         ]
         nlp, options = case.nlp, get(case, :options, (;))
         reference = _solver(nlp; options...)
@@ -394,6 +407,8 @@ end
         @test _state_diff(solver, reference) == String[]
         # after solving another instance, the new instance's solve
         case.change!(nlp)
-        @test _same_solve(MadNLP.solve!(MadNLP.reset!(solver)), MadNLP.solve!(_solver(nlp; options...)))
+        again = MadNLP.solve!(MadNLP.reset!(solver))
+        @test _same_solve(again, MadNLP.solve!(_solver(nlp; options...)))
+        @test get(case, :solved, Returns(true))(nlp, again)
     end
 end
