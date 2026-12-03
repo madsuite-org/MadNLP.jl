@@ -11,10 +11,13 @@ import MadCore: AbstractIterator, solve_refine!
 import Printf: @sprintf
 
 include("krylov.jl")
+include("symminares.jl")
 
 (::Type{MadCore.KrylovIterator})(kkt; kwargs...) = KrylovState(kkt; kwargs...)
 MadCore.default_options(::Type{MadCore.KrylovIterator}, tol) = MadCore.default_options(KrylovState, tol)
 (::Type{MadCore.MinaresIterator})(kkt; kwargs...) = MinaresState(kkt; kwargs...)
 MadCore.default_options(::Type{MadCore.MinaresIterator}, tol) = MadCore.default_options(MinaresState, tol)
+(::Type{MadCore.SymMinaresIterator})(kkt; kwargs...) = SymMinaresState(kkt; kwargs...)
+MadCore.default_options(::Type{MadCore.SymMinaresIterator}, tol) = MadCore.default_options(KrylovState, tol)
 
 end # module

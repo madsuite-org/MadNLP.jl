@@ -152,6 +152,18 @@ multipliers are recovered from its solution. The extension loaded by `Krylov` ma
 struct MinaresIterator end
 backend_package(::Type{MinaresIterator}) = "Krylov"
 
+"""
+    SymMinaresIterator
+
+Select MinAres iterative refinement of the unreduced KKT system, made symmetric by scaling the
+bound-multiplier columns by `Z^1/2` and their rows by `-/+Z^-1/2`, with the option `iterator =
+SymMinaresIterator`. The preconditioner is `L̂ diag(L|D|Lᵀ, S) L̂ᵀ`, symmetric positive definite,
+where `LDLᵀ` factorizes the augmented system, `S` holds the bound slacks and `L̂` eliminates the
+bound columns. Bounds with zero multipliers are solved directly and left out of the system.
+"""
+struct SymMinaresIterator end
+backend_package(::Type{SymMinaresIterator}) = "Krylov"
+
 # HSL solvers, implemented in the extension loaded by `HSL`.
 
 @enum(HSLOrdering::Int, AMD = 1, METIS = 3,)
