@@ -164,7 +164,7 @@ struct SparseCallback{
     hess_J::VI
 
     obj_scale::Base.RefValue{T}
-    obj_sign::T
+    obj_sign::Base.RefValue{T} # constant during a solve: read at construction and by `initialize!`
     con_scale::VT
     jac_scale::VT
 
@@ -203,7 +203,7 @@ struct DenseCallback{
     grad_buffer::VT
 
     obj_scale::Base.RefValue{T}
-    obj_sign::T
+    obj_sign::Base.RefValue{T} # constant during a solve: read at construction and by `initialize!`
     con_scale::VT
 
     fixed_handler::FH
@@ -527,7 +527,7 @@ function create_callback(
         hess_I,
         hess_J,
         obj_scale,
-        get_minimize(nlp) ? one(T) : -one(T),
+        Ref(_obj_sign(T, nlp)),
         con_scale,
         jac_scale,
         fixed_handler,
@@ -584,7 +584,7 @@ function create_callback(
         con_buffer,
         grad_buffer,
         obj_scale,
-        get_minimize(nlp) ? one(T) : -one(T),
+        Ref(_obj_sign(T, nlp)),
         con_scale,
         fixed_handler,
         equality_handler,
@@ -706,6 +706,7 @@ function initialize!(
     cb.obj_scale[] = one(cb.obj_scale[])
     fill!(cb.con_scale, one(cb.obj_scale[]))
     cb isa SparseCallback && fill!(cb.jac_scale, one(cb.obj_scale[]))
+    cb.obj_sign[] = _obj_sign(eltype(cb.con_scale), nlp)
 
     x0 .= get_x0(cb)
     pack_y!(y0, cb, get_y0(cb))
@@ -752,8 +753,9 @@ get_x0(cb::AbstractCallback) = get_x0(cb.nlp)
 get_y0(cb::AbstractCallback) = get_y0(cb.nlp)
 get_lvar(cb::AbstractCallback) = get_lvar(cb.nlp)
 get_uvar(cb::AbstractCallback) = get_uvar(cb.nlp)
+_obj_sign(::Type{T}, nlp) where {T} = get_minimize(nlp) ? one(T) : -one(T)
 # Getters to unpack solution
-unpack_obj(cb::AbstractCallback, obj_val) = cb.obj_sign * obj_val ./ cb.obj_scale[]
+unpack_obj(cb::AbstractCallback, obj_val) = cb.obj_sign[] * obj_val ./ cb.obj_scale[]
 """
     unpack_cons!(c_full, cb::AbstractCallback, c)
 
@@ -776,7 +778,7 @@ end
 Store in `z_full` the bound multipliers `z` in the sign and scale of the original model.
 """
 function unpack_z!(z_full, cb::AbstractCallback, z)
-    z_full .= z .* (cb.obj_sign / cb.obj_scale[])
+    return z_full .= z .* (cb.obj_sign[] / cb.obj_scale[])
 end
 """
     unpack_y!(y_full, cb::AbstractCallback, y)
@@ -784,7 +786,7 @@ end
 Store in `y_full` the constraint multipliers `y` in the sign and scale of the original model.
 """
 function unpack_y!(y_full, cb::AbstractCallback, y)
-    y_full .= (y .* cb.con_scale) .* (cb.obj_sign / cb.obj_scale[])
+    return y_full .= (y .* cb.con_scale) .* (cb.obj_sign[] / cb.obj_scale[])
 end
 
 function pack_cons!(c, cb::AbstractCallback, c_full)
@@ -794,10 +796,10 @@ function pack_x!(x, cb::AbstractCallback, x_full)
     return _set_fixed_values!(cb.fixed_handler, x .= x_full, get_lvar(cb.nlp))
 end
 function pack_z!(z, cb::AbstractCallback, z_full)
-    return z .= z_full .* (cb.obj_scale[] * cb.obj_sign)
+    return z .= z_full .* (cb.obj_scale[] * cb.obj_sign[])
 end
 function pack_y!(y, cb::AbstractCallback, y_full)
-    return y .= y_full .* (cb.obj_scale[] * cb.obj_sign) ./ cb.con_scale
+    return y .= y_full .* (cb.obj_scale[] * cb.obj_sign[]) ./ cb.con_scale
 end
 _set_fixed_values!(fixed_handler::AbstractFixedVariableTreatment, x, lvar) = x
 _set_fixed_values!(fixed_handler::MakeParameter, x, lvar) = (x[fixed_handler.fixed] .= view(lvar, fixed_handler.fixed); x)
@@ -828,13 +830,13 @@ function unpack_x!(x_full, cb::SparseCallback{T, VT, VI, NLP, FH}, x) where {T, 
 end
 function unpack_z!(z_full, cb::SparseCallback{T, VT, VI, NLP, FH}, z) where {T, VT, VI, NLP, FH<:MakeParameter}
     free = cb.fixed_handler.free
-    z_full[free] .= z .* (cb.obj_sign / cb.obj_scale[])
+    return z_full[free] .= z .* (cb.obj_sign[] / cb.obj_scale[])
 end
 function pack_x!(x, cb::SparseCallback{T, VT, VI, NLP, FH}, x_full) where {T, VT, VI, NLP, FH <: MakeParameter}
     return x .= view(x_full, cb.fixed_handler.free)
 end
 function pack_z!(z, cb::SparseCallback{T, VT, VI, NLP, FH}, z_full) where {T, VT, VI, NLP, FH <: MakeParameter}
-    return z .= view(z_full, cb.fixed_handler.free) .* (cb.obj_scale[] * cb.obj_sign)
+    return z .= view(z_full, cb.fixed_handler.free) .* (cb.obj_scale[] * cb.obj_sign[])
 end
 
 
@@ -1290,8 +1292,8 @@ function update_z!(cb::AbstractCallback{T, VT, FH}, x, y, zl, zu, jacl) where {T
     NLPModels.jtprod!(cb.nlp, x, y, jtv)     # ∇cᵀ y
     g_full .+= jtv                           # ∇f + ∇cᵀ y
     g_fixed = view(g_full, ind_fixed)
-    zl[ind_fixed] .= cb.obj_sign .* max.(zero(T), cb.obj_sign .* g_fixed)
-    zu[ind_fixed] .= cb.obj_sign .* max.(zero(T), .-cb.obj_sign .* g_fixed)
+    zl[ind_fixed] .= cb.obj_sign[] .* max.(zero(T), cb.obj_sign[] .* g_fixed)
+    zu[ind_fixed] .= cb.obj_sign[] .* max.(zero(T), .-cb.obj_sign[] .* g_fixed)
     return
 end
 
