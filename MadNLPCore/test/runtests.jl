@@ -130,6 +130,13 @@ struct MyLDL end
         @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
     end
 
+    # HS15 has sparse callbacks: without `linear_solver`, a dense KKT system still needs a dense solver
+    @testset "Dense KKT system without linear_solver: $kkt" for kkt in (MadNLPCore.DenseKKTSystem, MadNLPCore.DenseCondensedKKTSystem)
+        @test MadNLPOptions{Float64}(nlp; kkt_system = kkt).linear_solver === LapackCPUSolver
+        stats = madnlp(nlp; kkt_system = kkt, print_level = MadNLPCore.ERROR)
+        @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
+    end
+
     @testset "Differentiate the solve with ForwardDiff" begin
         D = ForwardDiff.Dual{Nothing, Float64, 1}
         # LDLFactorizations is generic, but `is_supported` only lists `AbstractFloat`s.
