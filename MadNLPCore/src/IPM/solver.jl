@@ -930,6 +930,7 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
     kkt = get_kkt(solver)
     ok = inertia_correction!(ic.base, solver)
     (ok && kkt isa SparseCondensedKKTSystem && get_del_w(solver) > zero(T)) || return ok
+    ic.composite && return _npc_composite!(ic, solver, kkt)
 
     # the regularized factorization stays as the preconditioner; the matrix goes back to δ_w = 0
     del_w = get_del_w(solver)
@@ -1011,6 +1012,112 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
     else
         ic.newton_steps += 1
     end
+    return true
+end
+
+# CG on the unregularized condensed matrix K from rhs b, preconditioned by the regularized
+# factorization: (:npc, p) for a direction with pᵀKp ≤ -NPC_CURVATURE_TOL pᵀMp, (:newton, x) when
+# CG converges, (:fallback, nothing) otherwise (weak nonpositive curvature, or no convergence).
+function _npc_cg(ic, K, Kreg, uplo, ls, b::AbstractVector{T}) where {T}
+    x, r, z, q = zero(b), copy(b), copy(b), similar(b)
+    solve_linear_system!(ls, z)
+    dir = copy(z)
+    rz = dot(r, z)
+    nb = norm(b)
+    for _ in 1:NPC_CG_MAX_ITER
+        ic.cg_iters += 1
+        mul!(q, Symmetric(K, uplo), dir)
+        κ = dot(dir, q)
+        if κ <= eps(T) * dot(dir, dir)
+            mul!(r, Symmetric(Kreg, uplo), dir)
+            return κ <= -NPC_CURVATURE_TOL * dot(dir, r) ? (:npc, dir) : (:fallback, nothing)
+        end
+        α = rz / κ
+        x .+= α .* dir
+        r .-= α .* q
+        norm(r) <= NPC_CG_TOL * nb && return (:newton, x)
+        copyto!(z, r)
+        solve_linear_system!(ls, z)
+        rz_new = dot(r, z)
+        dir .= z .+ (rz_new / rz) .* dir
+        rz = rz_new
+    end
+    return (:fallback, nothing)
+end
+
+# v ← v - J_eqᵀ (J_eq J_eqᵀ + εI)⁻¹ J_eq v, by CG on J_eq J_eqᵀ + εI
+function _project_eq!(v::AbstractVector{T}, kkt) where {T}
+    ieq = kkt.ind_eq
+    isempty(ieq) && return v
+    Jt = kkt.jt_csc
+    m = size(Jt, 2)
+    full_m = zeros(T, m)
+    Jv() = (mul!(full_m, Jt', v); full_m[ieq])
+    Jty(y) = (fill!(full_m, zero(T)); full_m[ieq] .= y; Jt * full_m)
+    G(y) = (fill!(full_m, zero(T)); full_m[ieq] .= y; t = Jt * full_m; mul!(full_m, Jt', t); full_m[ieq] .+ T(1e-12) .* y)
+    rhs = Jv()
+    y = zero(rhs); r = copy(rhs); dir = copy(r); rr = dot(r, r)
+    nr = sqrt(rr)
+    for _ in 1:500
+        sqrt(rr) <= 1e-12 * max(nr, eps(T)) && break
+        q = G(dir)
+        α = rr / dot(dir, q)
+        y .+= α .* dir
+        r .-= α .* q
+        rr_new = dot(r, r)
+        dir .= r .+ (rr_new / rr) .* dir
+        rr = rr_new
+    end
+    v .-= Jty(y)
+    return v
+end
+
+# d = d_reg + τ Z p (see InertiaNegativeCurvatureComposite)
+function _npc_composite!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
+    del_w = get_del_w(solver)
+    d, p = get_d(solver), get_p(solver)
+    n = size(kkt.aug_com, 1)
+    dreg = copy(full(d))
+    Kreg = copy(kkt.aug_com)
+    regularize_diagonal!(kkt, -del_w, zero(T))
+    build_kkt!(kkt)
+    K = kkt.aug_com
+    uplo = istril(K) ? :L : :U
+    # the condensed right-hand side b of the unregularized system
+    w = get__w3(solver)
+    copyto!(full(w), full(p))
+    bref = Ref{Any}(nothing)
+    MadCore.solve_kkt_with!(kkt, w, wx -> (bref[] = copy(wx); wx))
+    b = bref[]
+    status, dir = _npc_cg(ic, K, Kreg, uplo, kkt.linear_solver, b)
+    restore() = (regularize_diagonal!(kkt, del_w, zero(T)); build_kkt!(kkt))
+    if status !== :npc
+        restore(); ic.fallback_steps += 1
+        return true
+    end
+    v = _project_eq!(copy(dir), kkt)
+    Kv = similar(v); Mv = similar(v)
+    mul!(Kv, Symmetric(K, uplo), v); mul!(Mv, Symmetric(Kreg, uplo), v)
+    vMv = dot(v, Mv)
+    if !(dot(v, Kv) <= -NPC_CURVATURE_TOL * vMv)    # no clear negative curvature left in the null space
+        restore(); ic.fallback_steps += 1
+        return true
+    end
+    dxreg = view(dreg, 1:n)
+    g = similar(v); mul!(g, Symmetric(K, uplo), dxreg); g .-= b      # model gradient at d_reg
+    gv = dot(g, v)
+    gv > zero(T) && (v .*= -one(T); gv = -gv)
+    len = abs(gv) / vMv * norm(v)
+    dx_reg_norm = norm(dxreg)
+    len < NPC_MIN_LENGTH_FRACTION * dx_reg_norm && (len = dx_reg_norm)
+    v .*= len / norm(v)
+    copyto!(full(d), dreg)
+    view(full(d), 1:n) .+= v
+    mul!(kkt.buffer2, kkt.jt_csc', v)
+    ns = length(kkt.ind_ineq)
+    view(full(d), (n + 1):(n + ns)) .+= view(kkt.buffer2, kkt.ind_ineq)
+    restore()
+    ic.npc_steps += 1
     return true
 end
 

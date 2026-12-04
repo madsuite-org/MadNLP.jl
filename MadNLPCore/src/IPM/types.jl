@@ -100,12 +100,24 @@ other steps being recovered from it (`solve_kkt_with!`). CG that does neither wi
 mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     base::InertiaBased
     dual_step::Bool         # false: a negative-curvature step moves the primal variables only
+    composite::Bool         # true: the step is d_reg + τ Z p, Z p in the null space of the equality rows
     npc_steps::Int          # iterations that took a direction of negative curvature
     newton_steps::Int       # iterations where CG converged on the unregularized matrix
     fallback_steps::Int     # iterations that kept the regularized step
     cg_iters::Int
 end
-InertiaNegativeCurvature(dual_step = true) = InertiaNegativeCurvature(InertiaBased(), dual_step, 0, 0, 0, 0)
+InertiaNegativeCurvature(dual_step = true, composite = false) = InertiaNegativeCurvature(InertiaBased(), dual_step, composite, 0, 0, 0, 0)
+
+"""
+    InertiaNegativeCurvatureComposite
+
+[`InertiaNegativeCurvature`](@ref) whose step keeps the regularized step and adds the curvature
+only in the null space of the equality rows: d = d_reg + τ Z p, Z p = p - J_eqᵀ (J_eq J_eqᵀ)⁻¹ J_eq p,
+so that the linearized constraints move as with d_reg; the slacks of the inequality rows follow
+J Z p and the multipliers those of d_reg. The sign of Z p makes it a descent direction for the
+condensed model at d_reg and τ minimizes the regularized model along it.
+"""
+struct InertiaNegativeCurvatureComposite <: AbstractInertiaCorrector end
 
 """
     InertiaNegativeCurvaturePrimal
