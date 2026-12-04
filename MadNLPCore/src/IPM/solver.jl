@@ -921,6 +921,9 @@ end
 
 const NPC_CG_MAX_ITER = 50
 const NPC_CG_TOL = 1.0e-10
+# a direction counts as negative curvature only when pᵀ K p ≤ -NPC_CURVATURE_TOL pᵀ M p, M the
+# regularized (preconditioner) matrix; weaker nonpositive curvature keeps the regularized step
+const NPC_CURVATURE_TOL = 1.0e-2
 
 function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolver{T}) where {T}
     kkt = get_kkt(solver)
@@ -929,6 +932,7 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
 
     # the regularized factorization stays as the preconditioner; the matrix goes back to δ_w = 0
     del_w = get_del_w(solver)
+    Kreg = copy(kkt.aug_com)        # the regularized matrix M, for the curvature test
     regularize_diagonal!(kkt, -del_w, zero(T))
     build_kkt!(kkt)
     K = kkt.aug_com
@@ -951,7 +955,10 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
             mul!(q, Symmetric(K, uplo), dir)
             κ = dot(dir, q)
             if κ <= eps(T) * dot(dir, dir)
-                # negative (or zero) curvature: the direction, a descent direction for
+                # weak nonpositive curvature: keep the regularized step
+                mul!(r, Symmetric(Kreg, uplo), dir)
+                κ <= -NPC_CURVATURE_TOL * dot(dir, r) || return wx
+                # clearly negative curvature: the direction, a descent direction for
                 # q(dx) = ½ dxᵀ K dx - bᵀ dx, of the length of the regularized step
                 s = dot(dir, b) >= zero(T) ? one(T) : -one(T)
                 wx .= (s * dx_reg_norm / norm(dir)) .* dir
