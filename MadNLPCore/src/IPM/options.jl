@@ -362,6 +362,10 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     npc_fallback_streak::Int = 3       # after this many boundary/curvature stops in a row, one δ_w step
     npc_max_neg_fraction::T = 0.05     # more negative pivots than max(npc_max_neg, this fraction of n): δ_w step
     npc_max_neg::Int = 10
+    # InertiaLDLSteihaug, the duals of a truncated step (boundary, curvature, iteration limit):
+    # :recover (the condensed back-substitution), :fixed (multipliers and bound duals unchanged, the
+    # slacks along J dx) or :lsq (multipliers by least squares on the first block row)
+    npc_dual_rule::Symbol = :recover
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

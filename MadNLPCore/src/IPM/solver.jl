@@ -1170,6 +1170,45 @@ function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol,
     return (x, :maxiter)
 end
 
+# The duals of a truncated Steihaug step (see the option npc_dual_rule); d holds the step with the
+# recovered duals, p the right-hand side.
+function _truncated_duals!(rule, solver::AbstractMadNLPSolver{T}, kkt, d, p) where {T}
+    rule === :recover && return
+    n = size(kkt.aug_com, 1)
+    ns = length(kkt.ind_ineq)
+    if rule === :fixed
+        dx = view(full(d), 1:n)
+        mul!(kkt.buffer2, kkt.jt_csc', dx)
+        view(full(d), (n + 1):(n + ns)) .= view(kkt.buffer2, kkt.ind_ineq)
+        fill!(dual(d), zero(T)); fill!(dual_lb(d), zero(T)); fill!(dual_ub(d), zero(T))
+    elseif rule === :lsq
+        # the residual of the first block row with the recovered multipliers, then the correction
+        # δy minimizing ‖r_x - Jᵀ δy‖ (CG on J Jᵀ + εI)
+        w = get__w3(solver)
+        copyto!(full(w), full(p))
+        mul!(w, kkt, d, -one(T), one(T))
+        rx = full(w)[1:n]
+        Jt = kkt.jt_csc
+        m = size(Jt, 2)
+        rhs = Jt' * rx
+        y = zeros(T, m); r = copy(rhs); dirn = copy(r); rr = dot(r, r); nr = sqrt(rr)
+        for _ in 1:200
+            sqrt(rr) <= 1e-10 * max(nr, eps(T)) && break
+            q = Jt' * (Jt * dirn) .+ T(1e-12) .* dirn
+            α = rr / dot(dirn, q)
+            y .+= α .* dirn
+            r .-= α .* q
+            rr_new = dot(r, r)
+            dirn .= r .+ (rr_new / rr) .* dirn
+            rr = rr_new
+        end
+        dual(d) .+= y
+    else
+        error("npc_dual_rule: unknown rule $rule (use :recover, :fixed or :lsq)")
+    end
+    return
+end
+
 function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) where {T}
     opt = get_opt(solver)
     (get_mu(solver) < opt.npc_mu_min || (ic.in_restoration && !opt.npc_in_restoration)) && return inertia_correction!(ic.base, solver; factorized = true)
@@ -1196,6 +1235,7 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) 
         copyto!(wx, x)
     end)
     s = st[]
+    s === :newton || _truncated_duals!(opt.npc_dual_rule, solver, kkt, d, p)
     s === :newton ? (ic.newton_steps += 1) : s === :npc ? (ic.npc_steps += 1) : (ic.fallback_steps += 1)
     s === :boundary && (ic.boundary_steps += 1)
     s === :maxiter && (ic.maxiter_steps += 1)
