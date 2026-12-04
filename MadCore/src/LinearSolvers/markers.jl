@@ -207,6 +207,15 @@ struct LsqrIterator end
 struct LsmrIterator end
 backend_package(::Type{LsqrIterator}) = "Krylov"
 backend_package(::Type{LsmrIterator}) = "Krylov"
+
+"""
+    CglsIterator
+
+CG on `N K K N z = N K b`, `x = N z` (CGLS on `K N`, mathematically the same iterates as
+[`LsqrIterator`](@ref)), stopped when the true residual `‖b - K x‖₂ ≤ tol ‖b‖₂`.
+"""
+struct CglsIterator end
+backend_package(::Type{CglsIterator}) = "Krylov"
 backend_package(::Type{SplitMinaresAResidualIterator}) = "Krylov"
 
 # HSL solvers, implemented in the extension loaded by `HSL`.

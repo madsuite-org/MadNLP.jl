@@ -25,6 +25,8 @@ MadCore.default_options(::Type{MadCore.SymMinaresIterator}, tol) = MadCore.defau
 (::Type{MadCore.SplitMinaresIterator})(kkt; kwargs...) = MinaresState(kkt; method = :split_minares, kwargs...)
 (::Type{MadCore.LsqrIterator})(kkt; kwargs...) = MinaresState(kkt; method = :lsqr, kwargs...)
 (::Type{MadCore.LsmrIterator})(kkt; kwargs...) = MinaresState(kkt; method = :lsmr, kwargs...)
+(::Type{MadCore.CglsIterator})(kkt; kwargs...) = MinaresState(kkt; method = :cgls, kwargs...)
+MadCore.default_options(::Type{MadCore.CglsIterator}, tol) = MadCore.default_options(KrylovState, tol)
 MadCore.default_options(::Type{MadCore.LsqrIterator}, tol) = MadCore.default_options(KrylovState, tol)
 MadCore.default_options(::Type{MadCore.LsmrIterator}, tol) = MadCore.default_options(KrylovState, tol)
 (::Type{MadCore.SplitMinaresAResidualIterator})(kkt; kwargs...) = MinaresState(kkt; method = :split_minares_ar, kwargs...)

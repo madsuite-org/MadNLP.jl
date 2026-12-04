@@ -156,10 +156,10 @@ function MinaresState(
     if method in (:split_minres, :split_minares, :split_minares_ar)
         op = SplitOperator{T, typeof(op), typeof(kkt.linear_solver), VT}(op, kkt.linear_solver, VT(undef, n), VT(undef, n), VT(undef, n))
     end
-    if method in (:lsqr, :lsmr)
+    if method in (:lsqr, :lsmr, :cgls)
         op = KNOperator{T, typeof(op), typeof(kkt.linear_solver), VT}(op, kkt.linear_solver, VT(undef, n))
     end
-    workspace = method === :lsqr ? Krylov.LsqrWorkspace(n, n, VT) : method === :lsmr ? Krylov.LsmrWorkspace(n, n, VT) :
+    workspace = method === :lsqr ? Krylov.LsqrWorkspace(n, n, VT) : method === :cgls ? Krylov.CglsWorkspace(n, n, VT) : method === :lsmr ? Krylov.LsmrWorkspace(n, n, VT) :
         method in (:minres, :split_minres) ? Krylov.MinresWorkspace(n, n, VT) :
         method === :gmres ? Krylov.GmresWorkspace(n, n, VT; memory = opt.krylov_memory) : Krylov.MinaresWorkspace(n, n, VT)
     return MinaresState(method, kkt, op, prec, workspace, VT(undef, n), convert(KrylovOptions{T}, opt), cnt, logger)
@@ -365,8 +365,14 @@ Base.adjoint(C::KNOperator) = Adjoint(C)
 
 # Solve A x = b by LSQR/LSMR on K N, stopped when ‖r‖ ≤ rtol ‖b‖; x overwrites b.
 function _kn_solve!(method, ws, C::KNOperator, b, rtol::T, itmax) where {T}
-    kw = (; atol = zero(T), rtol = zero(T), btol = rtol, axtol = zero(T), etol = zero(T), conlim = T(Inf), itmax)
-    method === :lsqr ? Krylov.lsqr!(ws, C, b; kw...) : Krylov.lsmr!(ws, C, b; kw...)
+    if method === :cgls
+        # CG on (K N)ᵀ K N = N K K N; its residual r = b - K N z is the true residual
+        nb = norm(b)
+        Krylov.cgls!(ws, C, b; atol = zero(T), rtol = zero(T), itmax, callback = w -> norm(w.r) <= rtol * nb)
+    else
+        kw = (; atol = zero(T), rtol = zero(T), btol = rtol, axtol = zero(T), etol = zero(T), conlim = T(Inf), itmax)
+        method === :lsqr ? Krylov.lsqr!(ws, C, b; kw...) : Krylov.lsmr!(ws, C, b; kw...)
+    end
     copyto!(b, Krylov.solution(ws))
     MadCore.solve_linear_system!(C.ls, b)
     return b
