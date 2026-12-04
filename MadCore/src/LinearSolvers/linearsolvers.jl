@@ -200,6 +200,8 @@ inertia(s::LinearSolverBarrier) = Base.invokelatest(inertia, s.wrapped)
 improve!(s::LinearSolverBarrier) = Base.invokelatest(improve!, s.wrapped)::Bool
 solve_abs_linear_system!(s::LinearSolverBarrier, x::AbstractVector) =
     _timed_triangular_solve!(s, x, solve_abs_linear_system!)
+solve_half_abs_linear_system!(s::LinearSolverBarrier, x::AbstractVector, forward::Bool) =
+    _timed_triangular_solve!(s, x, (ls, y) -> solve_half_abs_linear_system!(ls, y, forward))
 analyze!(s::LinearSolverBarrier) = Base.invokelatest(analyze!, s.wrapped)::Bool
 is_async(s::LinearSolverBarrier) = Base.invokelatest(is_async, s.wrapped)::Bool
 
@@ -213,6 +215,18 @@ methods ([`MinaresIterator`](@ref)). Implemented by the solvers that expose thei
 """
 function solve_abs_linear_system!(linear_solver::AbstractLinearSolver, x::AbstractVector)
     error("solve_abs_linear_system! is not implemented for $(typeof(linear_solver))")
+end
+
+"""
+    solve_half_abs_linear_system!(linear_solver, x::AbstractVector, forward::Bool)
+
+The split solves of `M = L̂ L̂ᵀ = L|D|Lᵀ` (see [`solve_abs_linear_system!`](@ref)): with `forward`,
+`x ← L̂⁻¹ x`; otherwise `x ← L̂⁻ᵀ x`. The vector between the two is in the linear solver's own
+(pivot) order. `L̂⁻¹ K L̂⁻ᵀ` is the symmetrically preconditioned matrix, formed without the
+`M⁻¹` inner products of centered preconditioning.
+"""
+function solve_half_abs_linear_system!(linear_solver::AbstractLinearSolver, x::AbstractVector, forward::Bool)
+    error("solve_half_abs_linear_system! is not implemented for $(typeof(linear_solver))")
 end
 
 #=

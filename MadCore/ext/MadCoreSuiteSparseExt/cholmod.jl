@@ -45,6 +45,9 @@ mutable struct CHOLMODState{T, Ti} <: AbstractLinearSolver{T}
     pair::Vector{Int}
     pl::Vector{Float64}
     pa12::Vector{Float64}
+    # the entries of |B|^{-1/2} in the same layout, for the split solves
+    hdiag::Vector{Float64}
+    h12::Vector{Float64}
     invabsd_valid::Bool
 
     opt::CHOLMODOptions
@@ -118,7 +121,7 @@ function CHOLMODState(
     M = CHOLMODState{T, Ti}(
         inner, csc, perm, A, Ax, view(csc.nzval, tril_to_permuted),
         B, Bx, null(), null(), null(), d, Vector{Float64}(undef, csc.n), zeros(Int, csc.n),
-        zeros(Float64, csc.n), zeros(Float64, csc.n), false, opt, logger,
+        zeros(Float64, csc.n), zeros(Float64, csc.n), zeros(Float64, csc.n), zeros(Float64, csc.n), false, opt, logger,
     )
     return finalizer(_free_solve_buffers!, M)
 end
@@ -233,6 +236,63 @@ function solve_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where 
     return rhs
 end
 
+# |B̃|^{-1/2} on the pivot-ordered vector v
+function _apply_half!(M::CHOLMODState, v)
+    pair, hdiag, h12 = M.pair, M.hdiag, M.h12
+    @inbounds for i in eachindex(pair)
+        j = pair[i]
+        if j > 0
+            a, b = v[i], v[j]
+            v[i] = hdiag[i] * a + h12[i] * b
+            v[j] = h12[i] * a + hdiag[j] * b
+        elseif j == 0
+            v[i] *= hdiag[i]
+        end
+    end
+    return v
+end
+
+# The split solves of M = L̂ L̂ᵀ, L̂ = Pᵀ L G⁻¹ |B̃|^{1/2}: with `forward`, rhs ← L̂⁻¹ rhs, the result in
+# pivot order; otherwise rhs ← L̂⁻ᵀ rhs, rhs given in pivot order.
+function solve_half_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}, forward::Bool) where {T, Ti}
+    M.opt.cholmod_algorithm == LDL || error("[CHOLMOD] the split solves need an LDLᵀ factorization")
+    issuccess(M.inner) || return rhs
+    M.invabsd_valid || _set_abs_blocks!(M)
+    perm, Bx, pair, pl = M.perm, M.Bx, M.pair, M.pl
+    n = length(perm)
+    common = CHOLMOD.getcommon(Ti)
+    if forward
+        @inbounds for i in 1:n
+            Bx[i] = rhs[perm[i]]
+        end
+        status = _cholmod_solve2(Ti, CHOLMOD.CHOLMOD_L, CHOLMOD.typedpointer(M.inner), pointer(M.B), C_NULL, M.X, C_NULL, M.Y, M.E, common)
+        status == 1 || error("[CHOLMOD] cholmod_solve2 failed")
+        x = Ptr{Float64}(unsafe_load(M.X[]).x)
+        @inbounds for i in 1:n
+            rhs[i] = unsafe_load(x, i)
+        end
+        @inbounds for i in 1:n                         # G: y_j += l y_i
+            j = pair[i]
+            j > 0 && (rhs[j] += pl[i] * rhs[i])
+        end
+        _apply_half!(M, rhs)
+    else
+        _apply_half!(M, rhs)
+        @inbounds for i in 1:n                         # Gᵀ: z_i += l z_j
+            j = pair[i]
+            j > 0 && (rhs[i] += pl[i] * rhs[j])
+        end
+        copyto!(Bx, rhs)
+        status = _cholmod_solve2(Ti, CHOLMOD.CHOLMOD_Lt, CHOLMOD.typedpointer(M.inner), pointer(M.B), C_NULL, M.X, C_NULL, M.Y, M.E, common)
+        status == 1 || error("[CHOLMOD] cholmod_solve2 failed")
+        x = Ptr{Float64}(unsafe_load(M.X[]).x)
+        @inbounds for i in 1:n
+            rhs[perm[i]] = unsafe_load(x, i)
+        end
+    end
+    return rhs
+end
+
 const ABS_PAIR_TOL = 1.0e-8
 
 # The blocks of |D| (see the fields of CHOLMODState). A 1×1 pivot dᵢ smaller than ABS_PAIR_TOL
@@ -273,10 +333,15 @@ function _set_abs_blocks!(M::CHOLMODState{T, Ti}) where {T, Ti}
                 M.invabsd[i] = w1 * cθ^2 + w2 * sθ^2
                 M.pa12[i] = (w1 - w2) * cθ * sθ
                 M.invabsd[j] = w1 * sθ^2 + w2 * cθ^2
+                h1, h2 = sqrt(w1), sqrt(w2)
+                M.hdiag[i] = h1 * cθ^2 + h2 * sθ^2
+                M.h12[i] = (h1 - h2) * cθ * sθ
+                M.hdiag[j] = h1 * sθ^2 + h2 * cθ^2
                 continue
             end
         end
         M.invabsd[i] = inv(max(abs(d[i]), floor))
+        M.hdiag[i] = sqrt(M.invabsd[i])
     end
     M.invabsd_valid = true
     return M

@@ -140,6 +140,15 @@ function solve_linear_system!(M::ScaledShiftedSolver, b::AbstractVector)
     return b
 end
 
+# L̂ = W⁻¹ L̂ₛ, with L̂ₛ the split factor of the scaled matrix: forward L̂⁻¹ x = L̂ₛ⁻¹ W x, backward
+# L̂⁻ᵀ y = W L̂ₛ⁻ᵀ y
+function solve_half_abs_linear_system!(M::ScaledShiftedSolver, b::AbstractVector, forward::Bool)
+    forward && (b .*= M.d)
+    solve_half_abs_linear_system!(M.inner, b, forward)
+    forward || (b .*= M.d)
+    return b
+end
+
 # x = W (L|D|Lᵀ)⁻¹ W b, where LDLᵀ factorizes W A W + shifts
 function solve_abs_linear_system!(M::ScaledShiftedSolver, b::AbstractVector)
     b .*= M.d

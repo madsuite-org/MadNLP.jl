@@ -152,9 +152,13 @@ function MinaresState(
     op = AugmentedOperator(kkt)
     prec = AbsLDLPreconditioner(kkt.linear_solver)
     VT = typeof(kkt.pr_diag)
-    workspace = method === :minres ? Krylov.MinresWorkspace(op.n, op.n, VT) :
-        method === :gmres ? Krylov.GmresWorkspace(op.n, op.n, VT; memory = opt.krylov_memory) : Krylov.MinaresWorkspace(op.n, op.n, VT)
-    return MinaresState(method, kkt, op, prec, workspace, VT(undef, op.n), convert(KrylovOptions{T}, opt), cnt, logger)
+    n = op.n
+    if method in (:split_minres, :split_minares)
+        op = SplitOperator{T, typeof(op), typeof(kkt.linear_solver), VT}(op, kkt.linear_solver, VT(undef, n), VT(undef, n), VT(undef, n))
+    end
+    workspace = method in (:minres, :split_minres) ? Krylov.MinresWorkspace(n, n, VT) :
+        method === :gmres ? Krylov.GmresWorkspace(n, n, VT; memory = opt.krylov_memory) : Krylov.MinaresWorkspace(n, n, VT)
+    return MinaresState(method, kkt, op, prec, workspace, VT(undef, n), convert(KrylovOptions{T}, opt), cnt, logger)
 end
 
 default_options(::Type{MinaresState}, tol) = default_options(KrylovState, tol)
@@ -174,8 +178,14 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
     for _ in 1:it.opt.krylov_max_cycles
         reduce_rhs!(it.kkt, w)
         copyto!(it.rhs, primal_dual(w))
-        _symsolve!(it.method, it.workspace, it.op, it.rhs, it.prec, T(it.opt.krylov_tol), max_iter_factor * it.opt.krylov_max_iter)
-        copyto!(primal_dual(w), Krylov.solution(it.workspace))
+        itmax = max_iter_factor * it.opt.krylov_max_iter
+        if it.op isa SplitOperator
+            _split_solve!(it.method === :split_minres ? :minres : :minares, it.workspace, it.op, it.rhs, it.op.bhat, T(it.opt.krylov_tol), itmax)
+            copyto!(primal_dual(w), it.rhs)
+        else
+            _symsolve!(it.method, it.workspace, it.op, it.rhs, it.prec, T(it.opt.krylov_tol), itmax)
+            copyto!(primal_dual(w), Krylov.solution(it.workspace))
+        end
         finish_aug_solve!(it.kkt, w)
         full(x) .+= full(w)
         it.cnt.ir += Krylov.iteration_count(it.workspace)
@@ -218,4 +228,58 @@ function _symsolve!(method, ws, A, b, M, rtol::T, itmax) where {T}
     stop = TrueResidualStop(A, b, similar(b), rtol)
     method === :minres && return Krylov.minres!(ws, A, b; M, ldiv = true, atol = zero(T), rtol = zero(T), etol = zero(T), itmax, callback = stop)
     return Krylov.minares!(ws, A, b; M, ldiv = true, atol = zero(T), rtol = zero(T), Artol = zero(T), itmax, callback = stop)
+end
+
+# Split preconditioning: plain MinAres/MINRES on C = L̂⁻¹ K L̂⁻ᵀ, M = L̂ L̂ᵀ = L|B̃|Lᵀ, so that no
+# M⁻¹ inner product (cond(M) can reach 1e24) is formed.
+struct SplitOperator{T, Op, LS, VT}
+    A::Op
+    ls::LS
+    t1::VT
+    t2::VT
+    bhat::VT    # the right-hand side L̂⁻¹ b of the split system
+end
+Base.size(C::SplitOperator) = size(C.A)
+Base.size(C::SplitOperator, i::Integer) = size(C.A, i)
+Base.eltype(::SplitOperator{T}) where {T} = T
+function mul!(y::AbstractVector, C::SplitOperator, v::AbstractVector)
+    copyto!(C.t1, v)
+    MadCore.solve_half_abs_linear_system!(C.ls, C.t1, false)
+    mul!(C.t2, C.A, C.t1)
+    MadCore.solve_half_abs_linear_system!(C.ls, C.t2, true)
+    copyto!(y, C.t2)
+    return y
+end
+
+# The true residual of x = L̂⁻ᵀ ŷ for K x = b, as in TrueResidualStop.
+struct SplitTrueResidualStop{T, Op, LS, VT}
+    A::Op
+    ls::LS
+    b::VT
+    x::VT
+    r::VT
+    tol::T
+end
+function (c::SplitTrueResidualStop{T})(ws) where {T}
+    copyto!(c.x, ws.x)
+    MadCore.solve_half_abs_linear_system!(c.ls, c.x, false)
+    mul!(c.r, c.A, c.x)
+    c.r .= c.b .- c.r
+    nb = norm(c.b, Inf)
+    return norm(c.r, Inf) <= c.tol * (min(norm(c.x, Inf), T(1.0e6) * nb) + nb)
+end
+
+# Solve A x = b by plain `method` (:minres or :minares) on the split operator; x overwrites b.
+function _split_solve!(method, ws, C::SplitOperator, b, bhat, rtol::T, itmax) where {T}
+    copyto!(bhat, b)
+    MadCore.solve_half_abs_linear_system!(C.ls, bhat, true)
+    stop = SplitTrueResidualStop(C.A, C.ls, b, similar(b), similar(b), rtol)
+    if method === :minres
+        Krylov.minres!(ws, C, bhat; atol = zero(T), rtol = zero(T), etol = zero(T), conlim = T(Inf), itmax, callback = stop)
+    else
+        Krylov.minares!(ws, C, bhat; atol = zero(T), rtol = zero(T), Artol = zero(T), itmax, callback = stop)
+    end
+    copyto!(b, Krylov.solution(ws))
+    MadCore.solve_half_abs_linear_system!(C.ls, b, false)
+    return b
 end

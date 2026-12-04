@@ -174,6 +174,19 @@ struct SymMinresIterator end
 backend_package(::Type{MinresIterator}) = "Krylov"
 backend_package(::Type{SymMinresIterator}) = "Krylov"
 
+"""
+    SplitMinresIterator / SplitMinaresIterator
+
+As [`MinresIterator`](@ref) and [`MinaresIterator`](@ref), with the preconditioner split: plain
+MINRES or MinAres on `L̂⁻¹ K L̂⁻ᵀ`, where `L|D|Lᵀ = L̂ L̂ᵀ`, through
+[`solve_half_abs_linear_system!`](@ref), so that no `M⁻¹` inner product is formed. Each solve stops
+on the true residual of `K`.
+"""
+struct SplitMinresIterator end
+struct SplitMinaresIterator end
+backend_package(::Type{SplitMinresIterator}) = "Krylov"
+backend_package(::Type{SplitMinaresIterator}) = "Krylov"
+
 # HSL solvers, implemented in the extension loaded by `HSL`.
 
 @enum(HSLOrdering::Int, AMD = 1, METIS = 3,)
