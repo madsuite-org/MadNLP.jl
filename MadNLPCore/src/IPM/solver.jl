@@ -1131,6 +1131,60 @@ function _npc_composite!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     return true
 end
 
+# Truncated preconditioned CG (Steihaug–Toint) on K x = b with M = L|D|Lᵀ, in ‖x‖_M ≤ Δ. Returns
+# (x, :newton | :npc | :boundary | :maxiter). The M-norms follow the usual recurrences.
+function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol) where {T}
+    x = zero(b); r = copy(b); z = copy(b)
+    MadCore.solve_abs_linear_system!(ls, z)
+    p = copy(z); q = similar(b)
+    rz = dot(r, z)
+    rz <= zero(T) && return (x, :maxiter)
+    Δ2 = (radius_factor^2) * rz                    # Δ = radius_factor ‖M⁻¹b‖_M, ‖M⁻¹b‖²_M = bᵀM⁻¹b
+    xMx, xMp, pMp = zero(T), zero(T), rz
+    nb = norm(b)
+    tob(x, p, xMx, xMp, pMp) = (τ = (-xMp + sqrt(max(xMp^2 + pMp * (Δ2 - xMx), zero(T)))) / pMp; x .+= τ .* p; x)
+    for _ in 1:itmax
+        mul!(q, Symmetric(K, uplo), p)
+        κ = dot(p, q)
+        κ <= zero(T) && return (tob(x, p, xMx, xMp, pMp), :npc)
+        α = rz / κ
+        xMx_new = xMx + 2α * xMp + α^2 * pMp
+        xMx_new >= Δ2 && return (tob(x, p, xMx, xMp, pMp), :boundary)
+        x .+= α .* p
+        r .-= α .* q
+        xMx = xMx_new
+        norm(r) <= tol * nb && return (x, :newton)
+        copyto!(z, r)
+        MadCore.solve_abs_linear_system!(ls, z)
+        rz_new = dot(r, z)
+        β = rz_new / rz
+        xMp = β * (xMp + α * pMp)
+        pMp = rz_new + β^2 * pMp
+        p .= z .+ β .* p
+        rz = rz_new
+    end
+    return (x, :maxiter)
+end
+
+function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls) where {T}
+    opt = get_opt(solver)
+    (get_mu(solver) < opt.npc_mu_min || (ic.in_restoration && !opt.npc_in_restoration)) && return inertia_correction!(ic.base, solver)
+    d, p = get_d(solver), get_p(solver)
+    K = kkt.aug_com
+    uplo = istril(K) ? :L : :U
+    st = Ref(:maxiter)
+    copyto!(full(d), full(p))
+    MadCore.solve_kkt_with!(kkt, d, function (wx)
+        x, s = _steihaug(K, uplo, ls, copy(wx), opt.npc_radius_factor, opt.npc_cg_max_iter, NPC_CG_TOL)
+        st[] = s
+        copyto!(wx, x)
+    end)
+    s = st[]
+    s === :newton ? (ic.newton_steps += 1) : s === :npc ? (ic.npc_steps += 1) : (ic.fallback_steps += 1)
+    ic.cg_iters += 1
+    return true
+end
+
 # InertiaLDLNegativeCurvature: one LDLᵀ of the unregularized condensed matrix
 function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     set_del_w!(solver, zero(T)); set_del_c!(solver, zero(T))
@@ -1144,6 +1198,7 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     end
     num_zero == 0 || return inertia_correction!(ic.base, solver)   # a failed or singular factorization
     opt = get_opt(solver)
+    ic.steihaug && return _steihaug_step!(ic, solver, kkt, ls)
     d, p = get_d(solver), get_p(solver)
     n = size(kkt.aug_com, 1)
     K = kkt.aug_com

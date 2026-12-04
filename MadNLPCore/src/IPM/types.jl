@@ -103,13 +103,27 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     composite::Bool         # true: the step is d_reg + τ Z p, Z p in the null space of the equality rows
     in_restoration::Bool    # set while the restoration phase computes its step
     ldl::Bool               # true: one LDLᵀ of the unregularized matrix per iteration (InertiaLDLNegativeCurvature)
+    steihaug::Bool          # with ldl: truncated PCG (Steihaug–Toint) on K instead of the modified step
     npc_steps::Int          # iterations that took a direction of negative curvature
     newton_steps::Int       # iterations where CG converged on the unregularized matrix
     fallback_steps::Int     # iterations that kept the regularized step
     cg_iters::Int
 end
-InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, 0, 0, 0, 0)
+InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0)
+
+"""
+    InertiaLDLSteihaug
+
+One `LDLᵀ` of the unregularized condensed matrix K per iteration (set `cholmod_algorithm = LDL`).
+With the right inertia the step is Newton's. Otherwise, truncated preconditioned CG
+(Steihaug–Toint) on K itself, preconditioned by M = L|D|Lᵀ, in the trust region
+‖x‖_M ≤ Δ, Δ = `npc_radius_factor` ‖M⁻¹b‖_M: CG that converges gives the Newton step of K; CG that
+meets pᵀKp ≤ 0 or the boundary stops on the boundary along p. The other variables follow from the
+primal step by the condensed back-substitution. No regularization is factorized; a failed
+factorization falls back to `InertiaBased`.
+"""
+struct InertiaLDLSteihaug <: AbstractInertiaCorrector end
 
 """
     InertiaLDLNegativeCurvature

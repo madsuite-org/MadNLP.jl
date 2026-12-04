@@ -13,6 +13,9 @@ end
 function build_inertia_corrector(::Type{InertiaLDLNegativeCurvature}, ::Type{VT}, n, m, nlb, nub, ind_lb, ind_ub) where VT
     return InertiaNegativeCurvature(false, true, true)
 end
+function build_inertia_corrector(::Type{InertiaLDLSteihaug}, ::Type{VT}, n, m, nlb, nub, ind_lb, ind_ub) where VT
+    return InertiaNegativeCurvature(true, false, true, true)
+end
 function build_inertia_corrector(::Type{InertiaIgnore}, ::Type{VT}, n, m, nlb, nub, ind_lb, ind_ub) where VT
     return InertiaIgnore()
 end
