@@ -101,12 +101,13 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     base::InertiaBased
     dual_step::Bool         # false: a negative-curvature step moves the primal variables only
     composite::Bool         # true: the step is d_reg + τ Z p, Z p in the null space of the equality rows
+    in_restoration::Bool    # set while the restoration phase computes its step
     npc_steps::Int          # iterations that took a direction of negative curvature
     newton_steps::Int       # iterations where CG converged on the unregularized matrix
     fallback_steps::Int     # iterations that kept the regularized step
     cg_iters::Int
 end
-InertiaNegativeCurvature(dual_step = true, composite = false) = InertiaNegativeCurvature(InertiaBased(), dual_step, composite, 0, 0, 0, 0)
+InertiaNegativeCurvature(dual_step = true, composite = false) = InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, 0, 0, 0, 0)
 
 """
     InertiaNegativeCurvatureComposite

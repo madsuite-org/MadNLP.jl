@@ -647,7 +647,11 @@ function robust_phase!(solver::AbstractMadNLPSolver{T}) where {T}
         @trace(get_logger(solver),"Solving restoration phase primal-dual system.")
         set_aug_RR!(get_kkt(solver), solver, RR)
         set_aug_rhs_RR!(solver, get_kkt(solver), RR, get_opt(solver).rho)
-        inertia_correction!(get_inertia_corrector(solver), solver) || return RESTORATION_FAILED
+        ic = get_inertia_corrector(solver)
+        _set_restoration!(ic, true)
+        ok_rr = inertia_correction!(ic, solver)
+        _set_restoration!(ic, false)
+        ok_rr || return RESTORATION_FAILED
         finish_aug_solve_RR!(
             RR.dpp,RR.dnn,RR.dzp,RR.dzn,get_y(solver),dual(get_d(solver)),
             RR.pp,RR.nn,RR.zp,RR.zn,RR.mu_R,get_opt(solver).rho
@@ -920,6 +924,11 @@ function inertia_correction!(
 end
 
 const NPC_CG_TOL = 1.0e-10
+
+# whether the step being computed is the restoration phase's (InertiaNegativeCurvature skips its
+# curvature step there unless npc_in_restoration)
+_set_restoration!(ic, flag) = nothing
+_set_restoration!(ic::InertiaNegativeCurvature, flag) = (ic.in_restoration = flag; nothing)
 # a direction counts as negative curvature only when pᵀ K p ≤ -τ pᵀ M p (option npc_curvature_tol),
 # M the regularized (preconditioner) matrix; weaker nonpositive curvature keeps the regularized step
 
@@ -928,6 +937,7 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
     ok = inertia_correction!(ic.base, solver)
     (ok && kkt isa SparseCondensedKKTSystem && get_del_w(solver) > zero(T)) || return ok
     get_mu(solver) < get_opt(solver).npc_mu_min && return ok
+    ic.in_restoration && !get_opt(solver).npc_in_restoration && return ok
     ic.composite && return _npc_composite!(ic, solver, kkt)
 
     # the regularized factorization stays as the preconditioner; the matrix goes back to δ_w = 0
