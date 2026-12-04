@@ -187,6 +187,16 @@ struct SplitMinaresIterator end
 backend_package(::Type{SplitMinresIterator}) = "Krylov"
 backend_package(::Type{SplitMinaresIterator}) = "Krylov"
 
+"""
+    SplitMinaresAResidualIterator
+
+[`SplitMinaresIterator`](@ref) stopped on MinAres's own quantity, the A-residual: each MinAres
+solve and the refinement's accept test use `‖K r‖∞ / (‖K‖∞ (‖x‖∞ + ‖b‖∞))`, with `K` the
+augmented matrix and `r` the augmented residual, in place of the residual `‖r‖∞ / (‖x‖∞ + ‖b‖∞)`.
+"""
+struct SplitMinaresAResidualIterator end
+backend_package(::Type{SplitMinaresAResidualIterator}) = "Krylov"
+
 # HSL solvers, implemented in the extension loaded by `HSL`.
 
 @enum(HSLOrdering::Int, AMD = 1, METIS = 3,)

@@ -7,6 +7,7 @@ for name in MadCore.public_names()
 end
 import Base: @kwdef, copyto!, size
 import LinearAlgebra: ldiv!, mul!, norm, Symmetric
+import SparseArrays: rowvals, nonzeros, nzrange
 import MadCore: AbstractIterator, solve_refine!
 import Printf: @sprintf
 
@@ -22,6 +23,8 @@ MadCore.default_options(::Type{MadCore.SymMinaresIterator}, tol) = MadCore.defau
 (::Type{MadCore.MinresIterator})(kkt; kwargs...) = MinaresState(kkt; method = :minres, kwargs...)
 (::Type{MadCore.SplitMinresIterator})(kkt; kwargs...) = MinaresState(kkt; method = :split_minres, kwargs...)
 (::Type{MadCore.SplitMinaresIterator})(kkt; kwargs...) = MinaresState(kkt; method = :split_minares, kwargs...)
+(::Type{MadCore.SplitMinaresAResidualIterator})(kkt; kwargs...) = MinaresState(kkt; method = :split_minares_ar, kwargs...)
+MadCore.default_options(::Type{MadCore.SplitMinaresAResidualIterator}, tol) = MadCore.default_options(KrylovState, tol)
 MadCore.default_options(::Type{MadCore.SplitMinresIterator}, tol) = MadCore.default_options(KrylovState, tol)
 MadCore.default_options(::Type{MadCore.SplitMinaresIterator}, tol) = MadCore.default_options(KrylovState, tol)
 MadCore.default_options(::Type{MadCore.MinresIterator}, tol) = MadCore.default_options(KrylovState, tol)

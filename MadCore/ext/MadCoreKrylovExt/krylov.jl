@@ -153,7 +153,7 @@ function MinaresState(
     prec = AbsLDLPreconditioner(kkt.linear_solver)
     VT = typeof(kkt.pr_diag)
     n = op.n
-    if method in (:split_minres, :split_minares)
+    if method in (:split_minres, :split_minares, :split_minares_ar)
         op = SplitOperator{T, typeof(op), typeof(kkt.linear_solver), VT}(op, kkt.linear_solver, VT(undef, n), VT(undef, n), VT(undef, n))
     end
     workspace = method in (:minres, :split_minres) ? Krylov.MinresWorkspace(n, n, VT) :
@@ -175,12 +175,14 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
     copyto!(full(w), full(b))
     it.cnt.ir = 0
     residual_ratio = T(Inf)
+    aresidual = it.method === :split_minares_ar
+    normK = aresidual ? _symnorm_inf(it.kkt.aug_com) : one(T)
     for _ in 1:it.opt.krylov_max_cycles
         reduce_rhs!(it.kkt, w)
         copyto!(it.rhs, primal_dual(w))
         itmax = max_iter_factor * it.opt.krylov_max_iter
         if it.op isa SplitOperator
-            _split_solve!(it.method === :split_minres ? :minres : :minares, it.workspace, it.op, it.rhs, it.op.bhat, T(it.opt.krylov_tol), itmax)
+            _split_solve!(it.method === :split_minres ? :minres : it.method, it.workspace, it.op, it.rhs, it.op.bhat, T(it.opt.krylov_tol), itmax, normK)
             copyto!(primal_dual(w), it.rhs)
         else
             _symsolve!(it.method, it.workspace, it.op, it.rhs, it.prec, T(it.opt.krylov_tol), itmax)
@@ -192,7 +194,8 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
 
         copyto!(full(w), full(b))
         mul!(w, it.kkt, x, -one(T), one(T))
-        residual_ratio = norm(full(w), Inf) / (min(norm(full(x), Inf), 1.0e6 * norm_b) + norm_b)
+        denom = min(norm(full(x), Inf), 1.0e6 * norm_b) + norm_b
+        residual_ratio = aresidual ? _aresidual(it, w) / (normK * denom) : norm(full(w), Inf) / denom
         (residual_ratio < it.opt.krylov_tol || !isfinite(residual_ratio)) && break
     end
     @debug(
@@ -203,6 +206,29 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
         ),
     )
     return residual_ratio < it.opt.krylov_acceptable_tol
+end
+
+# ‖K‖∞ of the symmetric matrix whose lower triangle is A
+function _symnorm_inf(A)
+    s = zeros(eltype(nonzeros(A)), size(A, 1))
+    rows, vals = rowvals(A), nonzeros(A)
+    for j in 1:size(A, 2), k in nzrange(A, j)
+        i, a = rows[k], abs(vals[k])
+        s[i] += a
+        i == j || (s[j] += a)
+    end
+    return maximum(s; init = zero(eltype(s)))
+end
+
+# ‖K r‖∞ of the augmented residual r that the unreduced residual w reduces to (as reduce_rhs!)
+function _aresidual(it::MinaresState, w)
+    kkt = it.kkt
+    r = copy(primal_dual(w))
+    view(r, kkt.ind_lb) .-= dual_lb(w) ./ kkt.l_diag
+    view(r, kkt.ind_ub) .-= dual_ub(w) ./ kkt.u_diag
+    q = similar(r)
+    mul!(q, it.op isa SplitOperator ? it.op.A : it.op, r)
+    return norm(q, Inf)
 end
 
 # Stops MINRES/MinAres on the true residual of the system they solve, ‖b - A x‖∞ relative to
@@ -269,11 +295,34 @@ function (c::SplitTrueResidualStop{T})(ws) where {T}
     return norm(c.r, Inf) <= c.tol * (min(norm(c.x, Inf), T(1.0e6) * nb) + nb)
 end
 
-# Solve A x = b by plain `method` (:minres or :minares) on the split operator; x overwrites b.
-function _split_solve!(method, ws, C::SplitOperator, b, bhat, rtol::T, itmax) where {T}
+# The A-residual ‖K r‖∞ of x = L̂⁻ᵀ ŷ, relative to ‖K‖∞ (‖x‖∞ + ‖b‖∞): MinAres's own quantity.
+struct SplitAResidualStop{T, Op, LS, VT}
+    A::Op
+    ls::LS
+    b::VT
+    x::VT
+    r::VT
+    q::VT
+    normK::T
+    tol::T
+end
+function (c::SplitAResidualStop{T})(ws) where {T}
+    copyto!(c.x, ws.x)
+    MadCore.solve_half_abs_linear_system!(c.ls, c.x, false)
+    mul!(c.r, c.A, c.x)
+    c.r .= c.b .- c.r
+    mul!(c.q, c.A, c.r)
+    nb = norm(c.b, Inf)
+    return norm(c.q, Inf) <= c.tol * c.normK * (min(norm(c.x, Inf), T(1.0e6) * nb) + nb)
+end
+
+# Solve A x = b by plain `method` (:minres, :minares, or :split_minares_ar for MinAres stopped on
+# the A-residual) on the split operator; x overwrites b.
+function _split_solve!(method, ws, C::SplitOperator, b, bhat, rtol::T, itmax, normK = one(T)) where {T}
     copyto!(bhat, b)
     MadCore.solve_half_abs_linear_system!(C.ls, bhat, true)
-    stop = SplitTrueResidualStop(C.A, C.ls, b, similar(b), similar(b), rtol)
+    stop = method === :split_minares_ar ? SplitAResidualStop(C.A, C.ls, b, similar(b), similar(b), similar(b), T(normK), rtol) :
+        SplitTrueResidualStop(C.A, C.ls, b, similar(b), similar(b), rtol)
     if method === :minres
         Krylov.minres!(ws, C, bhat; atol = zero(T), rtol = zero(T), etol = zero(T), conlim = T(Inf), itmax, callback = stop)
     else

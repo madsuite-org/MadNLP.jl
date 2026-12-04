@@ -18,7 +18,7 @@ end
 export MadNLPSolver, MadNLPOptions, LDLSolver, LapackCPUSolver, MumpsSolver, MadNLPExecutionStats, madnlp, solve!, madsuite, SchurComplementKKTSystem
 export AbstractPreset, ShiftedPreset, AugmentedPreset, CondensedPreset
 Base.USE_GPL_LIBS && export UmfpackSolver, CHOLMODSolver
-export Ma27Solver, Ma57Solver, Ma77Solver, Ma86Solver, Ma97Solver, PardisoMKLSolver, PanuaPardisoSolver, KrylovIterator, MinaresIterator, SymMinaresIterator, MinresIterator, SymMinresIterator, SplitMinresIterator, SplitMinaresIterator
+export Ma27Solver, Ma57Solver, Ma77Solver, Ma86Solver, Ma97Solver, PardisoMKLSolver, PanuaPardisoSolver, KrylovIterator, MinaresIterator, SymMinaresIterator, MinresIterator, SymMinresIterator, SplitMinresIterator, SplitMinaresIterator, SplitMinaresAResidualIterator
 export AbstractScaler, NoScaler, JacobiScaler, MaxNormScaler, RuizScaler
 export AbstractOrdering, DefaultOrdering, MetisOrdering, AMDOrdering, PrimalFirstOrdering, MatchedPairOrdering
 
