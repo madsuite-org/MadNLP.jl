@@ -924,6 +924,7 @@ const NPC_CG_TOL = 1.0e-10
 # a direction counts as negative curvature only when pᵀ K p ≤ -NPC_CURVATURE_TOL pᵀ M p, M the
 # regularized (preconditioner) matrix; weaker nonpositive curvature keeps the regularized step
 const NPC_CURVATURE_TOL = 1.0e-2
+const NPC_MIN_LENGTH_FRACTION = 1.0e-2
 
 function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolver{T}) where {T}
     kkt = get_kkt(solver)
@@ -957,11 +958,18 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
             if κ <= eps(T) * dot(dir, dir)
                 # weak nonpositive curvature: keep the regularized step
                 mul!(r, Symmetric(Kreg, uplo), dir)
-                κ <= -NPC_CURVATURE_TOL * dot(dir, r) || return wx
+                pMp = dot(dir, r)
+                κ <= -NPC_CURVATURE_TOL * pMp || return wx
                 # clearly negative curvature: the direction, a descent direction for
-                # q(dx) = ½ dxᵀ K dx - bᵀ dx, of the length of the regularized step
-                s = dot(dir, b) >= zero(T) ? one(T) : -one(T)
-                wx .= (s * dx_reg_norm / norm(dir)) .* dir
+                # q(dx) = ½ dxᵀ K dx - bᵀ dx, with the length that minimizes the regularized model
+                # ½ α² pᵀMp - α |bᵀp| along it (the curvature the regularized step would use). A
+                # direction nearly orthogonal to b, whose minimizer is tiny, takes the length of
+                # the regularized step instead, to leave the saddle region.
+                bp = dot(dir, b)
+                s = bp >= zero(T) ? one(T) : -one(T)
+                len = abs(bp) / pMp * norm(dir)
+                len < NPC_MIN_LENGTH_FRACTION * dx_reg_norm && (len = dx_reg_norm)
+                wx .= (s * len / norm(dir)) .* dir
                 status[] = :npc
                 return wx
             end
