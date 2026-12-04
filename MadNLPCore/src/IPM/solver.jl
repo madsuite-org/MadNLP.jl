@@ -806,9 +806,12 @@ function accurate_solve(solver::AbstractMadNLPSolver{T}) where {T}
     return ratio < iterator.opt.richardson_tol
 end
 
+# factorized: the matrix at δ_w = δ_c = 0 is already factorized (by a caller that read its inertia),
+# so the first factorization is skipped
 function inertia_correction!(
     inertia_corrector::InertiaBased,
-    solver::AbstractMadNLPSolver{T}
+    solver::AbstractMadNLPSolver{T};
+    factorized::Bool = false,
 ) where {T}
 
     del_w_prev = zero(T)
@@ -828,7 +831,7 @@ function inertia_correction!(
         del_c_prev = get_del_c(solver)
     end
 
-    factorize_wrapper!(solver)
+    (factorized && !inertia_corrector.jac_degenerate) || factorize_wrapper!(solver)
     num_pos,num_zero,num_neg = inertia(get_kkt(solver).linear_solver)
 
     inertia_ok = is_inertia_correct(get_kkt(solver), num_pos, num_zero, num_neg)
@@ -1169,18 +1172,18 @@ end
 
 function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) where {T}
     opt = get_opt(solver)
-    (get_mu(solver) < opt.npc_mu_min || (ic.in_restoration && !opt.npc_in_restoration)) && return inertia_correction!(ic.base, solver)
+    (get_mu(solver) < opt.npc_mu_min || (ic.in_restoration && !opt.npc_in_restoration)) && return inertia_correction!(ic.base, solver; factorized = true)
     # the radius follows how the previous boundary/curvature step fared in the line search
     isnan(ic.radius) && (ic.radius = Float64(opt.npc_radius_factor))
     if opt.npc_adaptive_radius && ic.last_stop in (:boundary, :npc)
         α = Float64(get_alpha(solver))
-        ic.radius = α >= 0.9 ? min(4 * ic.radius, 1.0e3) : α < 0.25 ? max(ic.radius / 4, 1.0e-3) : ic.radius
+        ic.radius = α >= 0.9 ? min(2 * ic.radius, 1.0e3) : α < 0.25 ? max(ic.radius / 2, 1.0e-3) : ic.radius
     end
     # many negative pivots, or boundary/curvature stops in a row: the regularized step instead
     n = size(kkt.aug_com, 1)
-    if num_neg > opt.npc_max_neg_fraction * n || ic.streak >= opt.npc_fallback_streak
+    if num_neg > max(opt.npc_max_neg, opt.npc_max_neg_fraction * n) || ic.streak >= opt.npc_fallback_streak
         ic.streak = 0; ic.last_stop = :none; ic.regularized_steps += 1
-        return inertia_correction!(ic.base, solver)
+        return inertia_correction!(ic.base, solver; factorized = true)
     end
     d, p = get_d(solver), get_p(solver)
     K = kkt.aug_com
@@ -1206,14 +1209,14 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     set_del_w!(solver, zero(T)); set_del_c!(solver, zero(T))
     factorize_wrapper!(solver)
     ls = kkt.linear_solver
-    MadCore.is_factorized(ls) || return inertia_correction!(ic.base, solver)
+    MadCore.is_factorized(ls) || return inertia_correction!(ic.base, solver; factorized = true)
     num_pos, num_zero, num_neg = inertia(ls)
     if is_inertia_correct(kkt, num_pos, num_zero, num_neg)
         ic.last_stop = :none; ic.streak = 0
         solve_refine_wrapper!(get_d(solver), solver, get_p(solver), get__w4(solver)) && return true
-        return inertia_correction!(ic.base, solver)
+        return inertia_correction!(ic.base, solver; factorized = true)
     end
-    num_zero == 0 || return inertia_correction!(ic.base, solver)   # a failed or singular factorization
+    num_zero == 0 || return inertia_correction!(ic.base, solver; factorized = true)   # a failed or singular factorization
     opt = get_opt(solver)
     ic.steihaug && return _steihaug_step!(ic, solver, kkt, ls, num_neg)
     d, p = get_d(solver), get_p(solver)
