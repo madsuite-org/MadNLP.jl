@@ -99,12 +99,22 @@ other steps being recovered from it (`solve_kkt_with!`). CG that does neither wi
 """
 mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     base::InertiaBased
+    dual_step::Bool         # false: a negative-curvature step moves the primal variables only
     npc_steps::Int          # iterations that took a direction of negative curvature
     newton_steps::Int       # iterations where CG converged on the unregularized matrix
     fallback_steps::Int     # iterations that kept the regularized step
     cg_iters::Int
 end
-InertiaNegativeCurvature() = InertiaNegativeCurvature(InertiaBased(), 0, 0, 0, 0)
+InertiaNegativeCurvature(dual_step = true) = InertiaNegativeCurvature(InertiaBased(), dual_step, 0, 0, 0, 0)
+
+"""
+    InertiaNegativeCurvaturePrimal
+
+[`InertiaNegativeCurvature`](@ref) whose negative-curvature step leaves the multipliers (constraint
+and bound duals) fixed: the variables move along the direction, the slacks of the inequality rows
+along J dx.
+"""
+struct InertiaNegativeCurvaturePrimal <: AbstractInertiaCorrector end
 struct InertiaFree{
     T,
     VT <: AbstractVector{T},

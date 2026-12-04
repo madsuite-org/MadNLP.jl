@@ -982,6 +982,16 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
         ic.fallback_steps += 1
     elseif status[] === :npc
         ic.npc_steps += 1
+        if !ic.dual_step
+            # primal only: the slacks of the inequality rows follow J dx, the multipliers stay
+            dx = view(full(d), 1:n)
+            mul!(kkt.buffer2, kkt.jt_csc', dx)
+            ns = length(kkt.ind_ineq)
+            view(full(d), (n + 1):(n + ns)) .= view(kkt.buffer2, kkt.ind_ineq)
+            fill!(dual(d), zero(T))
+            fill!(dual_lb(d), zero(T))
+            fill!(dual_ub(d), zero(T))
+        end
         @debug(get_logger(solver), "Negative curvature step.")
     else
         ic.newton_steps += 1
