@@ -369,6 +369,9 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     # InertiaLDLSteihaug, the trust-region subproblem: :steihaug (truncated PCG) or :gltr (Lanczos
     # past negative curvature, the subproblem solved in the Krylov space)
     npc_subproblem::Symbol = :steihaug   # or :gltr, :minares (truncated MinAres)
+    # :factor: Δ = radius ‖M⁻¹b‖_M each iteration; :tr: an absolute Δ carried across iterations,
+    # α‖x‖_M after a boundary/curvature step cut to α by the line search, 2Δ after one taken in full
+    npc_radius_rule::Symbol = :factor
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

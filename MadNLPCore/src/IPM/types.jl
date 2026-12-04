@@ -117,9 +117,11 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     streak::Int
     regularized_steps::Int
     nonmonotone::Int        # truncated MinAres: steps where ‖x_k‖_M decreased (Mike's question)
+    delta::Float64          # npc_radius_rule = :tr: the absolute trust-region radius (NaN before the first step)
+    last_norm::Float64      # ‖x‖_M of the last subproblem solution
 end
 InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0)
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN)
 
 """
     InertiaLDLSteihaug

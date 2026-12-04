@@ -1136,16 +1136,16 @@ end
 
 # Truncated preconditioned CG (Steihaug–Toint) on K x = b with M = L|D|Lᵀ, in ‖x‖_M ≤ Δ. Returns
 # (x, :newton | :npc | :boundary | :maxiter). The M-norms follow the usual recurrences.
-function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing) where {T}
+function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing; Δabs = NaN) where {T}
     x = zero(b); r = copy(b); z = copy(b)
     MadCore.solve_abs_linear_system!(ls, z)
     p = copy(z); q = similar(b)
     rz = dot(r, z)
     rz <= zero(T) && return (x, :maxiter)
-    Δ2 = (radius_factor^2) * rz                    # Δ = radius_factor ‖M⁻¹b‖_M, ‖M⁻¹b‖²_M = bᵀM⁻¹b
+    Δ2 = isnan(Δabs) ? (radius_factor^2) * rz : T(Δabs)^2   # Δ = radius_factor ‖M⁻¹b‖_M, ‖M⁻¹b‖²_M = bᵀM⁻¹b
     xMx, xMp, pMp = zero(T), zero(T), rz
     nb = norm(b)
-    tob(x, p, xMx, xMp, pMp) = (τ = (-xMp + sqrt(max(xMp^2 + pMp * (Δ2 - xMx), zero(T)))) / pMp; x .+= τ .* p; x)
+    tob(x, p, xMx, xMp, pMp) = (τ = (-xMp + sqrt(max(xMp^2 + pMp * (Δ2 - xMx), zero(T)))) / pMp; x .+= τ .* p; ic === nothing || (ic.last_norm = sqrt(Δ2)); x)
     for _ in 1:itmax
         ic === nothing || (ic.cg_iters += 1)
         mul!(q, Symmetric(K, uplo), p)
@@ -1157,6 +1157,7 @@ function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol,
         x .+= α .* p
         r .-= α .* q
         xMx = xMx_new
+        ic === nothing || (ic.last_norm = sqrt(xMx))
         norm(r) <= tol * nb && return (x, :newton)
         copyto!(z, r)
         MadCore.solve_abs_linear_system!(ls, z)
@@ -1170,12 +1171,29 @@ function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol,
     return (x, :maxiter)
 end
 
+# The eigendecomposition of a symmetric tridiagonal matrix, robust to poor scaling: scaled to unit
+# max-norm, LAPACK's stegr, and the dense symmetric solver if stegr fails. nothing for non-finite input.
+function _safe_tridiag_eigen(dg::AbstractVector{T}, od::AbstractVector{T}) where {T}
+    (all(isfinite, dg) && all(isfinite, od)) || return nothing
+    sc = max(maximum(abs, dg; init = zero(T)), maximum(abs, od; init = zero(T)))
+    sc > zero(T) || (sc = one(T))
+    F = try
+        eigen(SymTridiagonal(dg ./ sc, od ./ sc))
+    catch
+        k = length(dg); A = zeros(T, k, k)
+        for i in 1:k; A[i, i] = dg[i] / sc; i < k && (A[i+1, i] = A[i, i+1] = od[i] / sc); end
+        eigen(Symmetric(A))
+    end
+    return (F.values .* sc, F.vectors)
+end
+
 # min ½ hᵀ T h + β hᵀ e₁ subject to ‖h‖ ≤ Δ for a symmetric tridiagonal T (Moré–Sorensen on its
 # eigendecomposition, with the hard case). Returns (h, on_boundary).
 function _tr_tridiag(dg::Vector{T}, od::Vector{T}, β, Δ) where {T}
     k = length(dg)
-    F = eigen(SymTridiagonal(dg, od[1:k-1]))
-    λs, V = F.values, F.vectors
+    E = _safe_tridiag_eigen(dg, od[1:k-1])
+    E === nothing && return (zeros(T, k), false)
+    λs, V = E
     c = β .* V[1, :]
     hnorm(λ) = sqrt(sum((c[i] / (λs[i] + λ))^2 for i in 1:k))
     if λs[1] > zero(T) && hnorm(zero(T)) <= Δ
@@ -1212,13 +1230,13 @@ end
 # Returns (x, :newton | :npc | :boundary | :maxiter): :newton for an interior solution with K
 # positive definite on the space, :npc / :boundary for a boundary solution with / without negative
 # curvature in the space.
-function _gltr(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing) where {T}
+function _gltr(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing; Δabs = NaN) where {T}
     n = length(b)
     g0 = -b
     y = copy(g0); MadCore.solve_abs_linear_system!(ls, y)
     γ0 = sqrt(max(dot(g0, y), zero(T)))
     γ0 <= zero(T) && return (zero(b), :newton)
-    Δ = radius_factor * γ0
+    Δ = isnan(Δabs) ? radius_factor * γ0 : T(Δabs)
     Q = Vector{Vector{T}}()                # M-orthonormal Lanczos vectors
     wprev = zero(b); w = g0 ./ γ0; q = y ./ γ0
     dg = T[]; od = T[]; γprev = zero(T)
@@ -1232,16 +1250,20 @@ function _gltr(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic 
         u .-= δk .* w .+ γprev .* wprev
         y = copy(u); MadCore.solve_abs_linear_system!(ls, y)
         γk = sqrt(max(dot(u, y), zero(T)))
+        (isfinite(δk) && isfinite(γk)) || break      # a breakdown: keep the last subproblem solution
         push!(dg, δk); push!(od, γk)
         h, onb = _tr_tridiag(dg, od, γ0, Δ)
         (γk * abs(h[end]) <= tol * γ0 || γk <= eps(T) * γ0) && break
         wprev = w; w = u ./ γk; q = y ./ γk; γprev = γk
     end
+    isempty(h) && return (zero(b), :maxiter)
+    ic === nothing || (ic.last_norm = norm(h))
     x = zero(b)
-    for (i, qi) in enumerate(Q)
-        x .+= h[i] .* qi
+    for i in eachindex(h)
+        x .+= h[i] .* Q[i]
     end
-    λmin = eigmin(SymTridiagonal(dg, od[1:end-1]))
+    E = _safe_tridiag_eigen(dg[1:length(h)], od[1:length(h)-1])
+    λmin = E === nothing ? zero(T) : minimum(E[1])
     status = !onb ? :newton : (λmin < zero(T) ? :npc : :boundary)
     return (x, status)
 end
@@ -1252,11 +1274,11 @@ end
 # next Lanczos step. It stops when that residual is small (:newton), when Tₖ gains a negative
 # eigenvalue (:npc: from the previous iterate along the leftmost Ritz vector, signed for descent, to
 # the boundary), or when ‖x‖_M passes Δ (:boundary: on the segment between the last two iterates).
-function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing) where {T}
+function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing; Δabs = NaN) where {T}
     y0 = copy(b); MadCore.solve_abs_linear_system!(ls, y0)
     β = sqrt(max(dot(b, y0), zero(T)))
     β <= zero(T) && return (zero(b), :newton)
-    Δ = radius_factor * β
+    Δ = isnan(Δabs) ? radius_factor * β : T(Δabs)
     Q = Vector{Vector{T}}()
     wprev = zero(b); w = b ./ β; q = y0 ./ β
     dg = T[]; od = T[]; γprev = zero(T)
@@ -1281,8 +1303,11 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
     status = :maxiter; ylast = T[]
     for k in 1:itmax
         γ = lanczos!()                       # k+1 Lanczos steps: T̄ₖ₊₁ available
+        (all(isfinite, dg) && all(isfinite, od)) || break
         Tk = SymTridiagonal(dg[1:k], od[1:k-1])
-        F = eigen(Tk)
+        F = _safe_tridiag_eigen(dg[1:k], od[1:k-1])
+        F === nothing && break
+        F = (values = F[1], vectors = F[2])
         if F.values[1] < zero(T)
             # negative curvature in the space: from the previous iterate along the leftmost Ritz vector
             v = F.vectors[:, 1]
@@ -1295,7 +1320,12 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
         end
         A = Tbar(k + 1) * (hcat(Tbar(k)) )                       # (k+2)×k, K² restricted
         rhs = Tbar(k + 1) * vcat(β, zeros(T, k))                 # T̄ₖ₊₁ β e₁
-        yk = A \ rhs                                            # min ‖T̄ₖ₊₁ (β e₁ - T̄ₖ y)‖
+        yk = try
+            A \ rhs                                            # min ‖T̄ₖ₊₁ (β e₁ - T̄ₖ y)‖
+        catch
+            break
+        end
+        all(isfinite, yk) || break
         if !isempty(yprev) && norm(yk) < norm(yprev) - 1e-12 * norm(yprev)
             ic === nothing || (ic.nonmonotone += 1)
         end
@@ -1310,7 +1340,7 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
         ylast = yk; yprev = yk
         (res <= tol * β || γ <= eps(T) * β) && (status = :newton; break)
     end
-    ic === nothing || (ic.cg_iters += length(dg))
+    ic === nothing || (ic.cg_iters += length(dg); ic.last_norm = norm(ylast))
     return (isempty(ylast) ? zero(b) : xof(ylast), status)
 end
 
@@ -1358,7 +1388,12 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) 
     (get_mu(solver) < opt.npc_mu_min || (ic.in_restoration && !opt.npc_in_restoration)) && return inertia_correction!(ic.base, solver; factorized = true)
     # the radius follows how the previous boundary/curvature step fared in the line search
     isnan(ic.radius) && (ic.radius = Float64(opt.npc_radius_factor))
-    if opt.npc_adaptive_radius && ic.last_stop in (:boundary, :npc)
+    if opt.npc_radius_rule === :tr
+        if ic.last_stop in (:boundary, :npc) && !isnan(ic.last_norm)
+            α = Float64(get_alpha(solver))
+            ic.delta = α >= 0.9 ? 2 * ic.last_norm : max(α, 1.0e-8) * ic.last_norm
+        end
+    elseif opt.npc_adaptive_radius && ic.last_stop in (:boundary, :npc)
         α = Float64(get_alpha(solver))
         ic.radius = α >= 0.9 ? min(2 * ic.radius, 1.0e3) : α < 0.25 ? max(ic.radius / 2, 1.0e-3) : ic.radius
     end
@@ -1374,9 +1409,10 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) 
     st = Ref(:maxiter)
     copyto!(full(d), full(p))
     MadCore.solve_kkt_with!(kkt, d, function (wx)
-        x, s = opt.npc_subproblem === :gltr ? _gltr(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic) :
-            opt.npc_subproblem === :minares ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic) :
-            _steihaug(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic)
+        Δabs = opt.npc_radius_rule === :tr ? ic.delta : NaN
+        x, s = opt.npc_subproblem === :gltr ? _gltr(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs) :
+            opt.npc_subproblem === :minares ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs) :
+            _steihaug(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs)
         st[] = s
         copyto!(wx, x)
     end)
