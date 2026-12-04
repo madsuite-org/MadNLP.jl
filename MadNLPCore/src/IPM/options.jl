@@ -350,6 +350,12 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     equality_shift_max::T = 1.0e6 * preset_perturbation(T)
     # a retried factorization gets this many times the refinement steps
     equality_shift_retry_refinement::Int = 3
+    # InertiaNegativeCurvature* correctors: curvature threshold τ (pᵀKp ≤ -τ pᵀMp), shortest step as a
+    # fraction of the regularized step, CG steps, and no curvature steps once μ < npc_mu_min
+    npc_curvature_tol::T = 1e-2
+    npc_min_length_fraction::T = 1e-2
+    npc_cg_max_iter::Int = 50
+    npc_mu_min::T = 0.0
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

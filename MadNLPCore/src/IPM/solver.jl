@@ -919,17 +919,15 @@ function inertia_correction!(
     return true
 end
 
-const NPC_CG_MAX_ITER = 50
 const NPC_CG_TOL = 1.0e-10
-# a direction counts as negative curvature only when pᵀ K p ≤ -NPC_CURVATURE_TOL pᵀ M p, M the
-# regularized (preconditioner) matrix; weaker nonpositive curvature keeps the regularized step
-const NPC_CURVATURE_TOL = 1.0e-2
-const NPC_MIN_LENGTH_FRACTION = 1.0e-2
+# a direction counts as negative curvature only when pᵀ K p ≤ -τ pᵀ M p (option npc_curvature_tol),
+# M the regularized (preconditioner) matrix; weaker nonpositive curvature keeps the regularized step
 
 function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolver{T}) where {T}
     kkt = get_kkt(solver)
     ok = inertia_correction!(ic.base, solver)
     (ok && kkt isa SparseCondensedKKTSystem && get_del_w(solver) > zero(T)) || return ok
+    get_mu(solver) < get_opt(solver).npc_mu_min && return ok
     ic.composite && return _npc_composite!(ic, solver, kkt)
 
     # the regularized factorization stays as the preconditioner; the matrix goes back to δ_w = 0
@@ -952,7 +950,7 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
         dir = copy(z)
         rz = dot(r, z)
         nb = norm(b)
-        for k in 1:NPC_CG_MAX_ITER
+        for k in 1:get_opt(solver).npc_cg_max_iter
             ic.cg_iters += 1
             mul!(q, Symmetric(K, uplo), dir)
             κ = dot(dir, q)
@@ -960,7 +958,7 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
                 # weak nonpositive curvature: keep the regularized step
                 mul!(r, Symmetric(Kreg, uplo), dir)
                 pMp = dot(dir, r)
-                κ <= -NPC_CURVATURE_TOL * pMp || return wx
+                κ <= -get_opt(solver).npc_curvature_tol * pMp || return wx
                 # clearly negative curvature: the direction, a descent direction for
                 # q(dx) = ½ dxᵀ K dx - bᵀ dx, with the length that minimizes the regularized model
                 # ½ α² pᵀMp - α |bᵀp| along it (the curvature the regularized step would use). A
@@ -969,7 +967,7 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
                 bp = dot(dir, b)
                 s = bp >= zero(T) ? one(T) : -one(T)
                 len = abs(bp) / pMp * norm(dir)
-                len < NPC_MIN_LENGTH_FRACTION * dx_reg_norm && (len = dx_reg_norm)
+                len < get_opt(solver).npc_min_length_fraction * dx_reg_norm && (len = dx_reg_norm)
                 wx .= (s * len / norm(dir)) .* dir
                 status[] = :npc
                 return wx
@@ -1016,21 +1014,21 @@ function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNL
 end
 
 # CG on the unregularized condensed matrix K from rhs b, preconditioned by the regularized
-# factorization: (:npc, p) for a direction with pᵀKp ≤ -NPC_CURVATURE_TOL pᵀMp, (:newton, x) when
+# factorization: (:npc, p) for a direction with pᵀKp ≤ -τ pᵀMp, (:newton, x) when
 # CG converges, (:fallback, nothing) otherwise (weak nonpositive curvature, or no convergence).
-function _npc_cg(ic, K, Kreg, uplo, ls, b::AbstractVector{T}) where {T}
+function _npc_cg(ic, K, Kreg, uplo, ls, b::AbstractVector{T}, τ, itmax) where {T}
     x, r, z, q = zero(b), copy(b), copy(b), similar(b)
     solve_linear_system!(ls, z)
     dir = copy(z)
     rz = dot(r, z)
     nb = norm(b)
-    for _ in 1:NPC_CG_MAX_ITER
+    for _ in 1:itmax
         ic.cg_iters += 1
         mul!(q, Symmetric(K, uplo), dir)
         κ = dot(dir, q)
         if κ <= eps(T) * dot(dir, dir)
             mul!(r, Symmetric(Kreg, uplo), dir)
-            return κ <= -NPC_CURVATURE_TOL * dot(dir, r) ? (:npc, dir) : (:fallback, nothing)
+            return κ <= -τ * dot(dir, r) ? (:npc, dir) : (:fallback, nothing)
         end
         α = rz / κ
         x .+= α .* dir
@@ -1089,7 +1087,8 @@ function _npc_composite!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     bref = Ref{Any}(nothing)
     MadCore.solve_kkt_with!(kkt, w, wx -> (bref[] = copy(wx); wx))
     b = bref[]
-    status, dir = _npc_cg(ic, K, Kreg, uplo, kkt.linear_solver, b)
+    opt = get_opt(solver)
+    status, dir = _npc_cg(ic, K, Kreg, uplo, kkt.linear_solver, b, opt.npc_curvature_tol, opt.npc_cg_max_iter)
     restore() = (regularize_diagonal!(kkt, del_w, zero(T)); build_kkt!(kkt))
     if status !== :npc
         restore(); ic.fallback_steps += 1
@@ -1099,7 +1098,7 @@ function _npc_composite!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     Kv = similar(v); Mv = similar(v)
     mul!(Kv, Symmetric(K, uplo), v); mul!(Mv, Symmetric(Kreg, uplo), v)
     vMv = dot(v, Mv)
-    if !(dot(v, Kv) <= -NPC_CURVATURE_TOL * vMv)    # no clear negative curvature left in the null space
+    if !(dot(v, Kv) <= -opt.npc_curvature_tol * vMv)    # no clear negative curvature left in the null space
         restore(); ic.fallback_steps += 1
         return true
     end
@@ -1109,7 +1108,7 @@ function _npc_composite!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     gv > zero(T) && (v .*= -one(T); gv = -gv)
     len = abs(gv) / vMv * norm(v)
     dx_reg_norm = norm(dxreg)
-    len < NPC_MIN_LENGTH_FRACTION * dx_reg_norm && (len = dx_reg_norm)
+    len < opt.npc_min_length_fraction * dx_reg_norm && (len = dx_reg_norm)
     v .*= len / norm(v)
     copyto!(full(d), dreg)
     view(full(d), 1:n) .+= v
