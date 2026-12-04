@@ -108,9 +108,11 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     newton_steps::Int       # iterations where CG converged on the unregularized matrix
     fallback_steps::Int     # iterations that kept the regularized step
     cg_iters::Int
+    boundary_steps::Int     # InertiaLDLSteihaug: CG stopped on the trust-region boundary
+    maxiter_steps::Int      # InertiaLDLSteihaug: CG ran out of iterations
 end
 InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0)
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0)
 
 """
     InertiaLDLSteihaug

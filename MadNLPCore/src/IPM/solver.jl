@@ -1133,7 +1133,7 @@ end
 
 # Truncated preconditioned CG (Steihaug–Toint) on K x = b with M = L|D|Lᵀ, in ‖x‖_M ≤ Δ. Returns
 # (x, :newton | :npc | :boundary | :maxiter). The M-norms follow the usual recurrences.
-function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol) where {T}
+function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing) where {T}
     x = zero(b); r = copy(b); z = copy(b)
     MadCore.solve_abs_linear_system!(ls, z)
     p = copy(z); q = similar(b)
@@ -1144,6 +1144,7 @@ function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol)
     nb = norm(b)
     tob(x, p, xMx, xMp, pMp) = (τ = (-xMp + sqrt(max(xMp^2 + pMp * (Δ2 - xMx), zero(T)))) / pMp; x .+= τ .* p; x)
     for _ in 1:itmax
+        ic === nothing || (ic.cg_iters += 1)
         mul!(q, Symmetric(K, uplo), p)
         κ = dot(p, q)
         κ <= zero(T) && return (tob(x, p, xMx, xMp, pMp), :npc)
@@ -1175,13 +1176,14 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls) where {T}
     st = Ref(:maxiter)
     copyto!(full(d), full(p))
     MadCore.solve_kkt_with!(kkt, d, function (wx)
-        x, s = _steihaug(K, uplo, ls, copy(wx), opt.npc_radius_factor, opt.npc_cg_max_iter, NPC_CG_TOL)
+        x, s = _steihaug(K, uplo, ls, copy(wx), opt.npc_radius_factor, opt.npc_cg_max_iter, NPC_CG_TOL, ic)
         st[] = s
         copyto!(wx, x)
     end)
     s = st[]
     s === :newton ? (ic.newton_steps += 1) : s === :npc ? (ic.npc_steps += 1) : (ic.fallback_steps += 1)
-    ic.cg_iters += 1
+    s === :boundary && (ic.boundary_steps += 1)
+    s === :maxiter && (ic.maxiter_steps += 1)
     return true
 end
 
