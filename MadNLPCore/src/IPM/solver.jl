@@ -919,6 +919,76 @@ function inertia_correction!(
     return true
 end
 
+const NPC_CG_MAX_ITER = 50
+const NPC_CG_TOL = 1.0e-10
+
+function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolver{T}) where {T}
+    kkt = get_kkt(solver)
+    ok = inertia_correction!(ic.base, solver)
+    (ok && kkt isa SparseCondensedKKTSystem && get_del_w(solver) > zero(T)) || return ok
+
+    # the regularized factorization stays as the preconditioner; the matrix goes back to δ_w = 0
+    del_w = get_del_w(solver)
+    regularize_diagonal!(kkt, -del_w, zero(T))
+    build_kkt!(kkt)
+    K = kkt.aug_com
+    uplo = istril(K) ? :L : :U
+    n = size(K, 1)
+    d, p = get_d(solver), get_p(solver)
+    dx_reg_norm = norm(view(full(d), 1:n))
+
+    status = Ref(:fallback)
+    copyto!(full(d), full(p))
+    MadCore.solve_kkt_with!(kkt, d, function (wx)
+        b = copy(wx)
+        x, r, z, q = zero(b), copy(b), copy(b), similar(b)
+        solve_linear_system!(kkt.linear_solver, z)
+        dir = copy(z)
+        rz = dot(r, z)
+        nb = norm(b)
+        for k in 1:NPC_CG_MAX_ITER
+            ic.cg_iters += 1
+            mul!(q, Symmetric(K, uplo), dir)
+            κ = dot(dir, q)
+            if κ <= eps(T) * dot(dir, dir)
+                # negative (or zero) curvature: the direction, a descent direction for
+                # q(dx) = ½ dxᵀ K dx - bᵀ dx, of the length of the regularized step
+                s = dot(dir, b) >= zero(T) ? one(T) : -one(T)
+                wx .= (s * dx_reg_norm / norm(dir)) .* dir
+                status[] = :npc
+                return wx
+            end
+            α = rz / κ
+            x .+= α .* dir
+            r .-= α .* q
+            if norm(r) <= NPC_CG_TOL * nb
+                wx .= x
+                status[] = :newton
+                return wx
+            end
+            copyto!(z, r)
+            solve_linear_system!(kkt.linear_solver, z)
+            rz_new = dot(r, z)
+            dir .= z .+ (rz_new / rz) .* dir
+            rz = rz_new
+        end
+        return wx    # not used: the regularized step is restored below
+    end)
+    if status[] === :fallback
+        # restore the regularized matrix and step
+        regularize_diagonal!(kkt, del_w, zero(T))
+        build_kkt!(kkt)
+        solve_refine_wrapper!(d, solver, p, get__w4(solver))
+        ic.fallback_steps += 1
+    elseif status[] === :npc
+        ic.npc_steps += 1
+        @debug(get_logger(solver), "Negative curvature step.")
+    else
+        ic.newton_steps += 1
+    end
+    return true
+end
+
 function inertia_correction!(
     inertia_corrector::InertiaFree,
     solver::AbstractMadNLPSolver{T}

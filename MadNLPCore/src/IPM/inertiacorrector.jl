@@ -1,6 +1,9 @@
 function build_inertia_corrector(::Type{InertiaBased}, ::Type{VT}, n, m, nlb, nub, ind_lb, ind_ub) where VT
     return InertiaBased()
 end
+function build_inertia_corrector(::Type{InertiaNegativeCurvature}, ::Type{VT}, n, m, nlb, nub, ind_lb, ind_ub) where VT
+    return InertiaNegativeCurvature()
+end
 function build_inertia_corrector(::Type{InertiaIgnore}, ::Type{VT}, n, m, nlb, nub, ind_lb, ind_ub) where VT
     return InertiaIgnore()
 end

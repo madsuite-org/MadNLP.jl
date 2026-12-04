@@ -10,7 +10,7 @@ for field in MadCore.SOLVER_FIELDS
 end
 import NLPModels
 import Base: @kwdef, copyto!, finalize, string
-import LinearAlgebra: axpy!, dot, mul!, norm
+import LinearAlgebra: axpy!, dot, mul!, norm, Symmetric, istril
 import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIterator,
     AbstractUserCallback, BFGS, DampedBFGS, DenseCallback, DenseCondensedKKTSystem,
     DenseKKTSystem, ModelBarrier, NoUserCallback, RichardsonIterator, UserCallbackRestore,
@@ -39,7 +39,7 @@ include(joinpath("IPM", "IPM.jl"))
 const NLPCORE_PUBLIC_NAMES = (
     :AbstractBarrierUpdate, :AbstractAdaptiveUpdate, :MonotoneUpdate, :LOQOUpdate,
     :QualityFunctionUpdate, :AbstractInertiaCorrector, :InertiaAuto, :InertiaBased,
-    :InertiaFree, :InertiaIgnore, :DualInitializeOptions, :DualInitializeLeastSquares,
+    :InertiaFree, :InertiaIgnore, :InertiaNegativeCurvature, :DualInitializeOptions, :DualInitializeLeastSquares,
     :DualInitializeSetZero, :preset_perturbation,
     # the getters of the fields of MadNLPSolver beyond MadCore.SOLVER_FIELDS, but its scratch buffers
     (Symbol("get_", f) for f in NLP_SOLVER_FIELDS if !startswith(string(f), "_"))...,

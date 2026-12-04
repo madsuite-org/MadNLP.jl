@@ -138,7 +138,19 @@ function solve_kkt!(
 end
 
 
-function solve_kkt!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector) where {T}
+solve_kkt!(kkt::SparseCondensedKKTSystem, w::AbstractKKTVector) =
+    solve_kkt_with!(kkt, w, wx -> solve_linear_system!(kkt.linear_solver, wx))
+
+"""
+    solve_kkt_with!(kkt::SparseCondensedKKTSystem, w, primal_solve!)
+
+[`solve_kkt!`](@ref) of the condensed system with the solve of the condensed matrix replaced by
+`primal_solve!(wx)`, which receives the condensed right-hand side and overwrites it with the
+primal step; the constraint duals, slacks and bound duals are then recovered from that step. A
+`primal_solve!` that writes a step of its own (a direction of negative curvature) gets the steps
+of the other variables that go with it.
+"""
+function solve_kkt_with!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector, primal_solve!) where {T}
 
     (n, m) = size(kkt.jt_csc)
     ns = length(kkt.ind_ineq)
@@ -155,7 +167,7 @@ function solve_kkt!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector) wher
         kkt.buffer .= kkt.diag_buffer .* (wz .+ ws ./ Σs)
 
         mul!(wx, kkt.jt_csc, kkt.buffer, one(T), one(T))
-        solve_linear_system!(kkt.linear_solver, wx)
+        primal_solve!(wx)
 
         mul!(kkt.buffer2, kkt.jt_csc', wx) # TODO: investigate why directly using wz here is causing an error
 
@@ -172,7 +184,7 @@ function solve_kkt!(kkt::SparseCondensedKKTSystem{T}, w::AbstractKKTVector) wher
     view(kkt.buffer, kkt.ind_ineq) .+= ws ./ Σs
     kkt.buffer3 .= kkt.diag_buffer .* kkt.buffer
     mul!(wx, kkt.jt_csc, kkt.buffer3, one(T), one(T))
-    solve_linear_system!(kkt.linear_solver, wx)
+    primal_solve!(wx)
 
     # the multipliers of the condensed rows, then the slacks
     mul!(kkt.buffer2, kkt.jt_csc', wx)

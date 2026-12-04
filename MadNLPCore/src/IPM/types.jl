@@ -84,6 +84,27 @@ mutable struct InertiaBased <: AbstractInertiaCorrector
 end
 InertiaBased() = InertiaBased(0, false)
 struct InertiaIgnore <: AbstractInertiaCorrector end
+
+"""
+    InertiaNegativeCurvature
+
+Inertia correction of the condensed system (`SparseCondensedKKTSystem`) that does not take the
+regularized step when the Hessian needed a perturbation δ_w. The factorization of the
+regularized matrix, which `InertiaBased` produces, becomes the preconditioner of CG on the
+unregularized condensed matrix K: CG that converges gives the Newton step of K; CG that meets a
+direction p with pᵀKp ≤ 0 stops, and p, of the sign that makes it a descent direction for the
+condensed model and of the length of the regularized primal step, becomes the primal step, the
+other steps being recovered from it (`solve_kkt_with!`). CG that does neither within
+`npc_cg_max_iter` steps leaves the regularized step. Other KKT systems use `InertiaBased`.
+"""
+mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
+    base::InertiaBased
+    npc_steps::Int          # iterations that took a direction of negative curvature
+    newton_steps::Int       # iterations where CG converged on the unregularized matrix
+    fallback_steps::Int     # iterations that kept the regularized step
+    cg_iters::Int
+end
+InertiaNegativeCurvature() = InertiaNegativeCurvature(InertiaBased(), 0, 0, 0, 0)
 struct InertiaFree{
     T,
     VT <: AbstractVector{T},

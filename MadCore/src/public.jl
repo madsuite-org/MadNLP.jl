@@ -10,7 +10,7 @@ const PUBLIC_NAMES = (
     :compress_hessian!, :compress_jacobian!, :create_kkt_system, :DenseCondensedKKTSystem,
     :DenseKKTSystem, :factorize_kkt!, :get_hessian, :get_jacobian, :get_kkt,
     :get_sparse_condensed_ext, :is_inertia_correct, :jtprod!, :kktmul!,
-    :num_variables, :regularize_diagonal!, :ScaledSparseKKTSystem,
+    :num_variables, :regularize_diagonal!, :solve_kkt_with!, :ScaledSparseKKTSystem,
     :SparseCondensedKKTSystem, :SparseKKTSystem, :SparseUnreducedKKTSystem,
     # KKT vectors
     :AbstractKKTVector, :dual, :dual_lb, :dual_ub, :full, :primal, :primal_dual,
