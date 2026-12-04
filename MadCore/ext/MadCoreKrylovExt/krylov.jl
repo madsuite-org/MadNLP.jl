@@ -156,7 +156,11 @@ function MinaresState(
     if method in (:split_minres, :split_minares, :split_minares_ar)
         op = SplitOperator{T, typeof(op), typeof(kkt.linear_solver), VT}(op, kkt.linear_solver, VT(undef, n), VT(undef, n), VT(undef, n))
     end
-    workspace = method in (:minres, :split_minres) ? Krylov.MinresWorkspace(n, n, VT) :
+    if method in (:lsqr, :lsmr)
+        op = KNOperator{T, typeof(op), typeof(kkt.linear_solver), VT}(op, kkt.linear_solver, VT(undef, n))
+    end
+    workspace = method === :lsqr ? Krylov.LsqrWorkspace(n, n, VT) : method === :lsmr ? Krylov.LsmrWorkspace(n, n, VT) :
+        method in (:minres, :split_minres) ? Krylov.MinresWorkspace(n, n, VT) :
         method === :gmres ? Krylov.GmresWorkspace(n, n, VT; memory = opt.krylov_memory) : Krylov.MinaresWorkspace(n, n, VT)
     return MinaresState(method, kkt, op, prec, workspace, VT(undef, n), convert(KrylovOptions{T}, opt), cnt, logger)
 end
@@ -181,7 +185,10 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
         reduce_rhs!(it.kkt, w)
         copyto!(it.rhs, primal_dual(w))
         itmax = max_iter_factor * it.opt.krylov_max_iter
-        if it.op isa SplitOperator
+        if it.op isa KNOperator
+            _kn_solve!(it.method, it.workspace, it.op, it.rhs, T(it.opt.krylov_tol), itmax)
+            copyto!(primal_dual(w), it.rhs)
+        elseif it.op isa SplitOperator
             _split_solve!(it.method === :split_minres ? :minres : it.method, it.workspace, it.op, it.rhs, it.op.bhat, T(it.opt.krylov_tol), itmax, normK)
             copyto!(primal_dual(w), it.rhs)
         else
@@ -330,5 +337,37 @@ function _split_solve!(method, ws, C::SplitOperator, b, bhat, rtol::T, itmax, no
     end
     copyto!(b, Krylov.solution(ws))
     MadCore.solve_half_abs_linear_system!(C.ls, b, false)
+    return b
+end
+
+# LSQR/LSMR on K N, N = (LDLᵀ)⁻¹ the signed factorization of the shifted augmented matrix: both
+# K and N are symmetric, so (K N)ᵀ = N K. The residual of K N z is the true residual of x = N z.
+struct KNOperator{T, Op, LS, VT}
+    A::Op
+    ls::LS
+    t::VT
+end
+Base.size(C::KNOperator) = size(C.A)
+Base.size(C::KNOperator, i::Integer) = size(C.A, i)
+Base.eltype(::KNOperator{T}) where {T} = T
+function mul!(y::AbstractVector, C::KNOperator, z::AbstractVector)
+    copyto!(C.t, z)
+    MadCore.solve_linear_system!(C.ls, C.t)
+    return mul!(y, C.A, C.t)
+end
+function mul!(y::AbstractVector, C::Adjoint{<:Any, <:KNOperator}, v::AbstractVector)
+    K = parent(C)
+    mul!(K.t, K.A, v)
+    copyto!(y, K.t)
+    return MadCore.solve_linear_system!(K.ls, y)
+end
+Base.adjoint(C::KNOperator) = Adjoint(C)
+
+# Solve A x = b by LSQR/LSMR on K N, stopped when ‖r‖ ≤ rtol ‖b‖; x overwrites b.
+function _kn_solve!(method, ws, C::KNOperator, b, rtol::T, itmax) where {T}
+    kw = (; atol = zero(T), rtol = zero(T), btol = rtol, axtol = zero(T), etol = zero(T), conlim = T(Inf), itmax)
+    method === :lsqr ? Krylov.lsqr!(ws, C, b; kw...) : Krylov.lsmr!(ws, C, b; kw...)
+    copyto!(b, Krylov.solution(ws))
+    MadCore.solve_linear_system!(C.ls, b)
     return b
 end

@@ -195,6 +195,18 @@ solve and the refinement's accept test use `‖K r‖∞ / (‖K‖∞ (‖x‖�
 augmented matrix and `r` the augmented residual, in place of the residual `‖r‖∞ / (‖x‖∞ + ‖b‖∞)`.
 """
 struct SplitMinaresAResidualIterator end
+
+"""
+    LsqrIterator / LsmrIterator
+
+LSQR or LSMR refinement of the augmented system on `K N`, `N = (LDLᵀ)⁻¹` the signed factorization
+(the preconditioner of [`KrylovIterator`](@ref)), with `(K N)ᵀ = N K`: short recurrences that
+minimize `‖r‖₂` (LSQR) or `‖(K N)ᵀ r‖₂` (LSMR), the residual being that of `K`.
+"""
+struct LsqrIterator end
+struct LsmrIterator end
+backend_package(::Type{LsqrIterator}) = "Krylov"
+backend_package(::Type{LsmrIterator}) = "Krylov"
 backend_package(::Type{SplitMinaresAResidualIterator}) = "Krylov"
 
 # HSL solvers, implemented in the extension loaded by `HSL`.
