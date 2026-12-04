@@ -202,6 +202,10 @@ solve_abs_linear_system!(s::LinearSolverBarrier, x::AbstractVector) =
     _timed_triangular_solve!(s, x, solve_abs_linear_system!)
 solve_half_abs_linear_system!(s::LinearSolverBarrier, x::AbstractVector, forward::Bool) =
     _timed_triangular_solve!(s, x, (ls, y) -> solve_half_abs_linear_system!(ls, y, forward))
+solve_half_lower!(s::LinearSolverBarrier, x::AbstractVector, forward::Bool) =
+    _timed_triangular_solve!(s, x, (ls, y) -> solve_half_lower!(ls, y, forward))
+apply_half_abs_diag!(s::LinearSolverBarrier, x::AbstractVector, skip) = Base.invokelatest(apply_half_abs_diag!, s.wrapped, x, skip)
+abs_pivot_info(s::LinearSolverBarrier) = Base.invokelatest(abs_pivot_info, s.wrapped)
 analyze!(s::LinearSolverBarrier) = Base.invokelatest(analyze!, s.wrapped)::Bool
 is_async(s::LinearSolverBarrier) = Base.invokelatest(is_async, s.wrapped)::Bool
 
@@ -228,6 +232,22 @@ The split solves of `M = L̂ L̂ᵀ = L|D|Lᵀ` (see [`solve_abs_linear_system!`
 function solve_half_abs_linear_system!(linear_solver::AbstractLinearSolver, x::AbstractVector, forward::Bool)
     error("solve_half_abs_linear_system! is not implemented for $(typeof(linear_solver))")
 end
+
+"""
+    solve_half_lower!(linear_solver, x, forward::Bool)
+    apply_half_abs_diag!(linear_solver, x, skip)
+    abs_pivot_info(linear_solver)
+
+The two parts of [`solve_half_abs_linear_system!`](@ref), `L̂⁻¹ = |B̃|^{-1/2} · (G L⁻¹ P W)`, kept
+apart so that a caller can merge pivots of its own (the bound slacks of the unreduced system)
+with pivots of the factorization: `solve_half_lower!` applies the unit lower part (forward) or its
+transpose; `apply_half_abs_diag!` applies `|B̃|^{-1/2}` except on the pivots marked in `skip`;
+`abs_pivot_info` gives the pivot of each row (`iperm`), the signed pivots `d`, the blocks `pair`,
+and the row scaling `w` (`W`, ones without scaling).
+"""
+function solve_half_lower! end
+function apply_half_abs_diag! end
+function abs_pivot_info end
 
 #=
     Iterator's interface

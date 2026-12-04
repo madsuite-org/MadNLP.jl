@@ -236,25 +236,9 @@ function solve_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where 
     return rhs
 end
 
-# |B̃|^{-1/2} on the pivot-ordered vector v
-function _apply_half!(M::CHOLMODState, v)
-    pair, hdiag, h12 = M.pair, M.hdiag, M.h12
-    @inbounds for i in eachindex(pair)
-        j = pair[i]
-        if j > 0
-            a, b = v[i], v[j]
-            v[i] = hdiag[i] * a + h12[i] * b
-            v[j] = h12[i] * a + hdiag[j] * b
-        elseif j == 0
-            v[i] *= hdiag[i]
-        end
-    end
-    return v
-end
-
-# The split solves of M = L̂ L̂ᵀ, L̂ = Pᵀ L G⁻¹ |B̃|^{1/2}: with `forward`, rhs ← L̂⁻¹ rhs, the result in
-# pivot order; otherwise rhs ← L̂⁻ᵀ rhs, rhs given in pivot order.
-function solve_half_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}, forward::Bool) where {T, Ti}
+# The unit lower part of the split solves: with `forward`, rhs ← G L⁻¹ P rhs (result in pivot
+# order); otherwise rhs ← Pᵀ L⁻ᵀ Gᵀ rhs (rhs in pivot order). G = Π (I + l e_j e_iᵀ) over the blocks.
+function solve_half_lower!(M::CHOLMODState{T, Ti}, rhs::Vector{T}, forward::Bool) where {T, Ti}
     M.opt.cholmod_algorithm == LDL || error("[CHOLMOD] the split solves need an LDLᵀ factorization")
     issuccess(M.inner) || return rhs
     M.invabsd_valid || _set_abs_blocks!(M)
@@ -275,9 +259,7 @@ function solve_half_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}, f
             j = pair[i]
             j > 0 && (rhs[j] += pl[i] * rhs[i])
         end
-        _apply_half!(M, rhs)
     else
-        _apply_half!(M, rhs)
         @inbounds for i in 1:n                         # Gᵀ: z_i += l z_j
             j = pair[i]
             j > 0 && (rhs[i] += pl[i] * rhs[j])
@@ -289,6 +271,44 @@ function solve_half_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}, f
         @inbounds for i in 1:n
             rhs[perm[i]] = unsafe_load(x, i)
         end
+    end
+    return rhs
+end
+
+# |B̃|^{-1/2} on the pivot-ordered v, leaving the pivots with skip[i] for the caller
+function apply_half_abs_diag!(M::CHOLMODState, v::Vector, skip)
+    M.invabsd_valid || _set_abs_blocks!(M)
+    pair, hdiag, h12 = M.pair, M.hdiag, M.h12
+    @inbounds for i in eachindex(pair)
+        j = pair[i]
+        if j > 0
+            a, b = v[i], v[j]
+            v[i] = hdiag[i] * a + h12[i] * b
+            v[j] = h12[i] * a + hdiag[j] * b
+        elseif j == 0 && !(skip !== nothing && skip[i])
+            v[i] *= hdiag[i]
+        end
+    end
+    return v
+end
+
+# What the merges across factors need: the pivot of each original row, the signed pivots, and
+# which pivots are already in a block.
+function abs_pivot_info(M::CHOLMODState)
+    M.invabsd_valid || _set_abs_blocks!(M)
+    return (; iperm = invperm(M.perm), d = _get_diagonal!(M.inner, similar(M.invabsd)), pair = M.pair)
+end
+
+# The split solves of M = L̂ L̂ᵀ, L̂ = Pᵀ L G⁻¹ |B̃|^{1/2}: with `forward`, rhs ← L̂⁻¹ rhs, the result in
+# pivot order; otherwise rhs ← L̂⁻ᵀ rhs, rhs given in pivot order.
+function solve_half_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}, forward::Bool) where {T, Ti}
+    issuccess(M.inner) || return rhs
+    if forward
+        solve_half_lower!(M, rhs, true)
+        apply_half_abs_diag!(M, rhs, nothing)
+    else
+        apply_half_abs_diag!(M, rhs, nothing)
+        solve_half_lower!(M, rhs, false)
     end
     return rhs
 end

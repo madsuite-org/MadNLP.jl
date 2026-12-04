@@ -141,6 +141,7 @@ function solve_refine!(x::VT, it::SymMinaresState{T}, b::VT, w::VT; max_iter_fac
     it.cnt.ir = 0
     norm_b == zero(T) && return true
     set_scaling!(it)
+    it.op isa SymSplitOperator && set_cross!(it.op.cross, kkt, it.s)
 
     # the bounds with zero multipliers: -l_diag dzₗ = bₗ, u_diag dzᵤ = bᵤ
     dual_lb(x) .= ifelse.(iszero.(kkt.l_lower), .-dual_lb(b) ./ kkt.l_diag, zero(T))
@@ -179,21 +180,88 @@ function solve_refine!(x::VT, it::SymMinaresState{T}, b::VT, w::VT; max_iter_fac
     return residual_ratio < it.opt.krylov_acceptable_tol
 end
 
-# Split solves of M = L̂ L̂ᵀ for K̃: L̂ = L̂₀ diag(L̂ₐ, |E|^{1/2}), L̂₀ the elimination of the bound
-# columns. forward: v ← L̂⁻¹ v, backward: v ← L̂⁻ᵀ v (the augmented part in the solver's pivot order).
-function _sym_half!(kkt, s, u, v, forward::Bool)
+# The 2×2 blocks that merge the pivot E of a bound row with the pivot q of its variable in the
+# factorization of the augmented system (see set_cross!): per lower/upper bound, q (0 for none),
+# the multiplier l and the entries (h11, h12, h22) of |B|^{-1/2}; skip marks the merged pivots q.
+struct CrossBlocks{VT, VI}
+    ql::VI; ll::VT; al::VT; bl::VT; cl::VT
+    qu::VI; lu::VT; au::VT; bu::VT; cu::VT
+    skip::Vector{Bool}
+end
+CrossBlocks(VT, nlb, nub, n) = CrossBlocks(zeros(Int, nlb), VT(undef, nlb), VT(undef, nlb), VT(undef, nlb), VT(undef, nlb),
+    zeros(Int, nub), VT(undef, nub), VT(undef, nub), VT(undef, nub), VT(undef, nub), zeros(Bool, n))
+
+const CROSS_COUPLING = 0.1   # merge when l² |E| ≥ CROSS_COUPLING |d_q|
+const CROSS_FLOOR = 1.0e-10
+
+# |B|^{-1/2} entries of B = [d1 l d1; l d1 l² d1 + d2]
+function _half_block(d1, d2, l)
+    a, b, c = d1, l * d1, l * l * d1 + d2
+    m, r = (a + c) / 2, hypot((a - c) / 2, b)
+    θ = atan(2b, a - c) / 2
+    cθ, sθ = cos(θ), sin(θ)
+    h1, h2 = inv(sqrt(max(abs(m + r), CROSS_FLOOR))), inv(sqrt(max(abs(m - r), CROSS_FLOOR)))
+    return h1 * cθ^2 + h2 * sθ^2, (h1 - h2) * cθ * sθ, h1 * sθ^2 + h2 * cθ^2
+end
+
+# For each bound k on variable i with nonzero multiplier, its pivot E = 1/el in K̃'s elimination and
+# the pivot d_q of row i in the factorization: in the coordinates y of the split solves the bound
+# couples into pivot q with l = B E⁻¹ w_i (the unit lower factor leaves pivot q unchanged), and the
+# pair is one 2×2 block when strongly coupled. A pivot already in a block of the factorization, or
+# taken by the other bound of the same variable, is left alone.
+function set_cross!(X::CrossBlocks, kkt, s)
+    info = MadCore.abs_pivot_info(kkt.linear_solver)
+    iperm, d, pair, w = info.iperm, info.d, info.pair, info.w
+    fill!(X.skip, false)
+    best = Dict{Int, Float64}()
+    for (ind, q_, l_, a_, b_, c_, bb, ee) in ((kkt.ind_lb, X.ql, X.ll, X.al, X.bl, X.cl, s.bl, s.el), (kkt.ind_ub, X.qu, X.lu, X.au, X.bu, X.cu, s.bu, s.eu))
+        fill!(q_, 0)
+        for k in eachindex(ind)
+            iszero(ee[k]) && continue
+            i = ind[k]; q = iperm[i]
+            pair[q] == 0 || continue
+            E = inv(ee[k]); l = bb[k] * ee[k] * w[i]
+            ρ = l^2 * abs(E) / max(abs(d[q]), eps())
+            (ρ >= CROSS_COUPLING && ρ > get(best, q, 0.0)) || continue
+            best[q] = ρ
+            q_[k], l_[k] = q, l
+            a_[k], b_[k], c_[k] = _half_block(E, d[q], l)
+        end
+    end
+    # a pivot claimed by both bounds of a variable keeps the more strongly coupled one
+    for (q_, ll, ee) in ((X.ql, X.ll, s.el), (X.qu, X.lu, s.eu)), k in eachindex(q_)
+        q = q_[k]; q == 0 && continue
+        abs(ll[k]^2 * abs(inv(ee[k])) / max(abs(d[q]), eps()) - best[q]) <= 1e-12 * best[q] || (q_[k] = 0; continue)
+        X.skip[q] && (q_[k] = 0; continue)
+        X.skip[q] = true
+    end
+    return X
+end
+
+# Split solves of M = L̂ L̂ᵀ for K̃: L̂ = L̂₀ Γ⁻¹ |B̃|^{1/2}, L̂₀ the elimination of the bound columns
+# followed by the unit lower factor of the augmented system, Γ the cross couplings. forward:
+# v ← L̂⁻¹ v, backward: v ← L̂⁻ᵀ v (the augmented part in the solver's pivot order).
+function _sym_half!(kkt, s, X, u, v, forward::Bool)
     copyto!(full(u), v)
     zl, zu = dual_lb(u), dual_ub(u)
+    pd = primal_dual(u)
+    ls = kkt.linear_solver
     if forward
         u.xp_lr .-= s.bl .* s.el .* zl
         u.xp_ur .-= s.bu .* s.eu .* zu
-        MadCore.solve_half_abs_linear_system!(kkt.linear_solver, primal_dual(u), true)
-        zl .*= s.hl
-        zu .*= s.hu
+        MadCore.solve_half_lower!(ls, pd, true)
+        for (q_, l_, z) in ((X.ql, X.ll, zl), (X.qu, X.lu, zu)), k in eachindex(q_)
+            q_[k] > 0 && (pd[q_[k]] += l_[k] * z[k])
+        end
+        MadCore.apply_half_abs_diag!(ls, pd, X.skip)
+        _cross_diag!(X, s, zl, zu, pd)
     else
-        zl .*= s.hl
-        zu .*= s.hu
-        MadCore.solve_half_abs_linear_system!(kkt.linear_solver, primal_dual(u), false)
+        _cross_diag!(X, s, zl, zu, pd)
+        MadCore.apply_half_abs_diag!(ls, pd, X.skip)
+        for (q_, l_, z) in ((X.ql, X.ll, zl), (X.qu, X.lu, zu)), k in eachindex(q_)
+            q_[k] > 0 && (z[k] += l_[k] * pd[q_[k]])
+        end
+        MadCore.solve_half_lower!(ls, pd, false)
         zl .-= s.el .* s.bl .* u.xp_lr
         zu .-= s.eu .* s.bu .* u.xp_ur
     end
@@ -201,26 +269,45 @@ function _sym_half!(kkt, s, u, v, forward::Bool)
     return v
 end
 
+# |B|^{-1/2} on the merged pairs (bound k, pivot q), |E|^{-1/2} on the other bounds
+function _cross_diag!(X, s, zl, zu, pd)
+    for (q_, a_, b_, c_, z, h) in ((X.ql, X.al, X.bl, X.cl, zl, s.hl), (X.qu, X.au, X.bu, X.cu, zu, s.hu)), k in eachindex(q_)
+        q = q_[k]
+        if q > 0
+            y1, y2 = z[k], pd[q]
+            z[k] = a_[k] * y1 + b_[k] * y2
+            pd[q] = b_[k] * y1 + c_[k] * y2
+        else
+            z[k] *= h[k]
+        end
+    end
+    return nothing
+end
+
 # C = L̂⁻¹ K̃ L̂⁻ᵀ
-struct SymSplitOperator{T, Op, KKT, S, KV, VT}
+struct SymSplitOperator{T, Op, KKT, S, X, KV, VT}
     A::Op          # K̃
     kkt::KKT
     s::S
+    cross::X
     u::KV
     t1::VT
     t2::VT
     bhat::VT
 end
-SymSplitOperator(A::SymMinOperator{T}, kkt, s, u, t1, t2, bhat) where {T} =
-    SymSplitOperator{T, typeof(A), typeof(kkt), typeof(s), typeof(u), typeof(t1)}(A, kkt, s, u, t1, t2, bhat)
+function SymSplitOperator(A::SymMinOperator{T}, kkt, s, u, t1, t2, bhat) where {T}
+    X = CrossBlocks(typeof(t1), length(kkt.l_lower), length(kkt.u_lower), length(primal_dual(u)))
+    return SymSplitOperator{T, typeof(A), typeof(kkt), typeof(s), typeof(X), typeof(u), typeof(t1)}(A, kkt, s, X, u, t1, t2, bhat)
+end
 Base.size(C::SymSplitOperator) = size(C.A)
 Base.size(C::SymSplitOperator, i::Integer) = size(C.A, i)
 Base.eltype(::SymSplitOperator{T}) where {T} = T
+_half!(C::SymSplitOperator, v, forward) = _sym_half!(C.kkt, C.s, C.cross, C.u, v, forward)
 function mul!(y::AbstractVector, C::SymSplitOperator, v::AbstractVector)
     copyto!(C.t1, v)
-    _sym_half!(C.kkt, C.s, C.u, C.t1, false)
+    _half!(C, C.t1, false)
     mul!(C.t2, C.A, C.t1)
-    _sym_half!(C.kkt, C.s, C.u, C.t2, true)
+    _half!(C, C.t2, true)
     return copyto!(y, C.t2)
 end
 
@@ -238,7 +325,7 @@ end
 function (c::SymSplitStop{T})(ws) where {T}
     C = c.C
     copyto!(c.x, ws.x)
-    _sym_half!(C.kkt, C.s, C.u, c.x, false)
+    _half!(C, c.x, false)
     mul!(c.r, C.A, c.x)
     c.r .= c.b .- c.r
     nb = norm(c.b, Inf)
@@ -271,7 +358,7 @@ end
 # Plain MINRES/MinAres on C; the solution x = L̂⁻ᵀ ŷ overwrites b.
 function _sym_split_solve!(method, ws, C::SymSplitOperator, b, rtol::T, itmax) where {T}
     bhat = copyto!(C.bhat, b)
-    _sym_half!(C.kkt, C.s, C.u, bhat, true)
+    _half!(C, bhat, true)
     ar = method === :split_minares_ar
     stop = SymSplitStop(C, b, similar(b), similar(b), similar(b), ar, ar ? T(_sym_norm_inf(C)) : one(T), rtol)
     if method === :split_minres
@@ -280,7 +367,7 @@ function _sym_split_solve!(method, ws, C::SymSplitOperator, b, rtol::T, itmax) w
         Krylov.minares!(ws, C, bhat; atol = zero(T), rtol = zero(T), Artol = zero(T), itmax, callback = stop)
     end
     copyto!(b, Krylov.solution(ws))
-    return _sym_half!(C.kkt, C.s, C.u, b, false)
+    return _half!(C, b, false)
 end
 
 # N = C⁻¹ P⁻¹ R⁻¹, P the factorized unreduced system (solve_kkt!): the signed preconditioner of
