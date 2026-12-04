@@ -21,6 +21,8 @@ struct SymMinScaling{VT}
     aeu::VT   # |E|⁻¹ on the upper bounds
     bl::VT    # entries of B for the lower bounds, -|zₗ|^1/2
     bu::VT    # entries of B for the upper bounds,  |zᵤ|^1/2
+    hl::VT    # |E|^{-1/2} on the lower bounds, for the split solves
+    hu::VT
 end
 
 # K̃ = R K C on full vectors
@@ -88,10 +90,17 @@ function SymMinaresState(
     VT = typeof(full(u))
     n = length(full(u))
     nlb, nub = length(kkt.l_lower), length(kkt.u_lower)
-    s = SymMinScaling(similar(full(u)), similar(full(u)), (VT(undef, k) for k in (nlb, nub, nlb, nub, nlb, nub))...)
+    s = SymMinScaling(similar(full(u)), similar(full(u)), (VT(undef, k) for k in (nlb, nub, nlb, nub, nlb, nub, nlb, nub))...)
     op = SymMinOperator(kkt, u, UnreducedKKTVector(kkt), s)
     prec = SymMinPreconditioner(kkt, UnreducedKKTVector(kkt), s)
-    workspace = method === :minres ? Krylov.MinresWorkspace(n, n, VT) :
+    if method in (:split_minres, :split_minares, :split_minares_ar)
+        op = SymSplitOperator(op, kkt, s, UnreducedKKTVector(kkt), VT(undef, n), VT(undef, n), VT(undef, n))
+    elseif method in (:lsqr, :lsmr, :cgls)
+        op = SymKNOperator(op, SymSignedPreconditioner(kkt, UnreducedKKTVector(kkt), s), VT(undef, n))
+    end
+    workspace = method in (:minres, :split_minres) ? Krylov.MinresWorkspace(n, n, VT) :
+        method === :lsqr ? Krylov.LsqrWorkspace(n, n, VT) : method === :lsmr ? Krylov.LsmrWorkspace(n, n, VT) :
+        method === :cgls ? Krylov.CglsWorkspace(n, n, VT) :
         method === :gmres ? Krylov.GmresWorkspace(n, n, VT; memory = opt.krylov_memory) : Krylov.MinaresWorkspace(n, n, VT)
     return SymMinaresState(method, kkt, s, similar(full(u)), op, prec, workspace, convert(KrylovOptions{T}, opt), cnt, logger)
 end
@@ -118,6 +127,8 @@ function set_scaling!(it::SymMinaresState{T}) where {T}
     s.eu .= _inv_or_zero.(sign.(kkt.u_lower) .* kkt.u_diag)
     s.ael .= abs.(s.el)
     s.aeu .= abs.(s.eu)
+    s.hl .= sqrt.(s.ael)
+    s.hu .= sqrt.(s.aeu)
     return
 end
 
@@ -140,8 +151,17 @@ function solve_refine!(x::VT, it::SymMinaresState{T}, b::VT, w::VT; max_iter_fac
     residual_ratio = T(Inf)
     for _ in 1:it.opt.krylov_max_cycles
         it.rhs .= it.s.r .* full(w)
-        _symsolve!(it.method, it.workspace, it.op, it.rhs, it.prec, T(it.opt.krylov_tol), max_iter_factor * it.opt.krylov_max_iter)
-        full(x) .+= it.s.c .* Krylov.solution(it.workspace)
+        itmax = max_iter_factor * it.opt.krylov_max_iter
+        if it.op isa SymSplitOperator
+            _sym_split_solve!(it.method, it.workspace, it.op, it.rhs, T(it.opt.krylov_tol), itmax)
+            full(x) .+= it.s.c .* it.rhs
+        elseif it.op isa SymKNOperator
+            _sym_kn_solve!(it.method, it.workspace, it.op, it.rhs, T(it.opt.krylov_tol), itmax)
+            full(x) .+= it.s.c .* it.rhs
+        else
+            _symsolve!(it.method, it.workspace, it.op, it.rhs, it.prec, T(it.opt.krylov_tol), itmax)
+            full(x) .+= it.s.c .* Krylov.solution(it.workspace)
+        end
         it.cnt.ir += Krylov.iteration_count(it.workspace)
 
         copyto!(full(w), full(b))
@@ -157,4 +177,152 @@ function solve_refine!(x::VT, it::SymMinaresState{T}, b::VT, w::VT; max_iter_fac
         ),
     )
     return residual_ratio < it.opt.krylov_acceptable_tol
+end
+
+# Split solves of M = L̂ L̂ᵀ for K̃: L̂ = L̂₀ diag(L̂ₐ, |E|^{1/2}), L̂₀ the elimination of the bound
+# columns. forward: v ← L̂⁻¹ v, backward: v ← L̂⁻ᵀ v (the augmented part in the solver's pivot order).
+function _sym_half!(kkt, s, u, v, forward::Bool)
+    copyto!(full(u), v)
+    zl, zu = dual_lb(u), dual_ub(u)
+    if forward
+        u.xp_lr .-= s.bl .* s.el .* zl
+        u.xp_ur .-= s.bu .* s.eu .* zu
+        MadCore.solve_half_abs_linear_system!(kkt.linear_solver, primal_dual(u), true)
+        zl .*= s.hl
+        zu .*= s.hu
+    else
+        zl .*= s.hl
+        zu .*= s.hu
+        MadCore.solve_half_abs_linear_system!(kkt.linear_solver, primal_dual(u), false)
+        zl .-= s.el .* s.bl .* u.xp_lr
+        zu .-= s.eu .* s.bu .* u.xp_ur
+    end
+    copyto!(v, full(u))
+    return v
+end
+
+# C = L̂⁻¹ K̃ L̂⁻ᵀ
+struct SymSplitOperator{T, Op, KKT, S, KV, VT}
+    A::Op          # K̃
+    kkt::KKT
+    s::S
+    u::KV
+    t1::VT
+    t2::VT
+    bhat::VT
+end
+SymSplitOperator(A::SymMinOperator{T}, kkt, s, u, t1, t2, bhat) where {T} =
+    SymSplitOperator{T, typeof(A), typeof(kkt), typeof(s), typeof(u), typeof(t1)}(A, kkt, s, u, t1, t2, bhat)
+Base.size(C::SymSplitOperator) = size(C.A)
+Base.size(C::SymSplitOperator, i::Integer) = size(C.A, i)
+Base.eltype(::SymSplitOperator{T}) where {T} = T
+function mul!(y::AbstractVector, C::SymSplitOperator, v::AbstractVector)
+    copyto!(C.t1, v)
+    _sym_half!(C.kkt, C.s, C.u, C.t1, false)
+    mul!(C.t2, C.A, C.t1)
+    _sym_half!(C.kkt, C.s, C.u, C.t2, true)
+    return copyto!(y, C.t2)
+end
+
+# Stops on the residual of K̃ x = b (method :split_minares_ar: on ‖K̃ r‖ relative to ‖K̃‖∞), x = L̂⁻ᵀ ŷ.
+struct SymSplitStop{T, Op, VT}
+    C::Op
+    b::VT
+    x::VT
+    r::VT
+    q::VT
+    aresidual::Bool
+    normK::T
+    tol::T
+end
+function (c::SymSplitStop{T})(ws) where {T}
+    C = c.C
+    copyto!(c.x, ws.x)
+    _sym_half!(C.kkt, C.s, C.u, c.x, false)
+    mul!(c.r, C.A, c.x)
+    c.r .= c.b .- c.r
+    nb = norm(c.b, Inf)
+    denom = min(norm(c.x, Inf), T(1.0e6) * nb) + nb
+    c.aresidual || return norm(c.r, Inf) <= c.tol * denom
+    mul!(c.q, C.A, c.r)
+    return norm(c.q, Inf) <= c.tol * c.normK * denom
+end
+
+# ‖K̃‖∞ bounded by the row sums of |K̃|: those of the augmented matrix plus the bound coupling B
+# and the bound diagonal E
+function _sym_norm_inf(C::SymSplitOperator{T}) where {T}
+    kkt, s = C.kkt, C.s
+    A = kkt.aug_com
+    rs = zeros(T, size(A, 1))
+    rows, vals = rowvals(A), nonzeros(A)
+    for j in 1:size(A, 2), k in nzrange(A, j)
+        i, a = rows[k], abs(vals[k])
+        rs[i] += a
+        i == j || (rs[j] += a)
+    end
+    # the bound terms: Σ on the diagonal of A is replaced in K̃ by the coupling B and E
+    view(rs, kkt.ind_lb) .+= abs.(s.bl)
+    view(rs, kkt.ind_ub) .+= abs.(s.bu)
+    m = maximum(rs; init = zero(T))
+    m = max(m, maximum(abs.(s.bl) .+ abs.(_inv_or_zero.(s.el)); init = zero(T)))
+    return max(m, maximum(abs.(s.bu) .+ abs.(_inv_or_zero.(s.eu)); init = zero(T)))
+end
+
+# Plain MINRES/MinAres on C; the solution x = L̂⁻ᵀ ŷ overwrites b.
+function _sym_split_solve!(method, ws, C::SymSplitOperator, b, rtol::T, itmax) where {T}
+    bhat = copyto!(C.bhat, b)
+    _sym_half!(C.kkt, C.s, C.u, bhat, true)
+    ar = method === :split_minares_ar
+    stop = SymSplitStop(C, b, similar(b), similar(b), similar(b), ar, ar ? T(_sym_norm_inf(C)) : one(T), rtol)
+    if method === :split_minres
+        Krylov.minres!(ws, C, bhat; atol = zero(T), rtol = zero(T), etol = zero(T), conlim = T(Inf), itmax, callback = stop)
+    else
+        Krylov.minares!(ws, C, bhat; atol = zero(T), rtol = zero(T), Artol = zero(T), itmax, callback = stop)
+    end
+    copyto!(b, Krylov.solution(ws))
+    return _sym_half!(C.kkt, C.s, C.u, b, false)
+end
+
+# N = C⁻¹ P⁻¹ R⁻¹, P the factorized unreduced system (solve_kkt!): the signed preconditioner of
+# GMRES, symmetric for K̃.
+struct SymSignedPreconditioner{KKT, KV, S}
+    kkt::KKT
+    u::KV
+    s::S
+end
+function ldiv!(y::AbstractVector, P::SymSignedPreconditioner, x::AbstractVector)
+    full(P.u) .= _inv_or_zero.(P.s.r) .* x
+    solve_kkt!(P.kkt, P.u)
+    y .= _inv_or_zero.(P.s.c) .* full(P.u)
+    return y
+end
+
+# K̃ N, with (K̃ N)ᵀ = N K̃
+struct SymKNOperator{T, Op, P, VT}
+    A::Op
+    N::P
+    t::VT
+end
+SymKNOperator(A::SymMinOperator{T}, N, t) where {T} = SymKNOperator{T, typeof(A), typeof(N), typeof(t)}(A, N, t)
+Base.size(C::SymKNOperator) = size(C.A)
+Base.size(C::SymKNOperator, i::Integer) = size(C.A, i)
+Base.eltype(::SymKNOperator{T}) where {T} = T
+mul!(y::AbstractVector, C::SymKNOperator, z::AbstractVector) = (ldiv!(C.t, C.N, z); mul!(y, C.A, C.t))
+function mul!(y::AbstractVector, Ca::Adjoint{<:Any, <:SymKNOperator}, v::AbstractVector)
+    C = parent(Ca)
+    mul!(C.t, C.A, v)
+    return ldiv!(y, C.N, C.t)
+end
+Base.adjoint(C::SymKNOperator) = Adjoint(C)
+
+# LSQR/LSMR/CGLS on K̃ N; x = N z overwrites b.
+function _sym_kn_solve!(method, ws, C::SymKNOperator, b, rtol::T, itmax) where {T}
+    if method === :cgls
+        nb = norm(b)
+        Krylov.cgls!(ws, C, b; atol = zero(T), rtol = zero(T), itmax, callback = w -> norm(w.r) <= rtol * nb)
+    else
+        kw = (; atol = zero(T), rtol = zero(T), btol = rtol, axtol = zero(T), etol = zero(T), conlim = T(Inf), itmax)
+        method === :lsqr ? Krylov.lsqr!(ws, C, b; kw...) : Krylov.lsmr!(ws, C, b; kw...)
+    end
+    return ldiv!(b, C.N, copy(Krylov.solution(ws)))
 end

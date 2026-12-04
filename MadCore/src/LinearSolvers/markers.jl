@@ -215,6 +215,28 @@ CG on `N K K N z = N K b`, `x = N z` (CGLS on `K N`, mathematically the same ite
 [`LsqrIterator`](@ref)), stopped when the true residual `‖b - K x‖₂ ≤ tol ‖b‖₂`.
 """
 struct CglsIterator end
+
+"""
+    SymSplitMinresIterator / SymSplitMinaresIterator / SymSplitMinaresAResidualIterator /
+    SymLsqrIterator / SymLsmrIterator / SymCglsIterator
+
+The split MINRES/MinAres (also stopped on the A-residual) and the LSQR/LSMR/CGLS refinements on
+the unreduced KKT system made symmetric (`K̃ = R K C`, as [`SymMinaresIterator`](@ref)) instead
+of the augmented system: the split solves extend `L|D|Lᵀ` by the bound block `|E|`, and LSQR,
+LSMR and CGLS use GMRES's signed preconditioner `C⁻¹ P⁻¹ R⁻¹`.
+"""
+struct SymSplitMinresIterator end
+struct SymSplitMinaresIterator end
+struct SymSplitMinaresAResidualIterator end
+struct SymLsqrIterator end
+struct SymLsmrIterator end
+struct SymCglsIterator end
+backend_package(::Type{SymSplitMinresIterator}) = "Krylov"
+backend_package(::Type{SymSplitMinaresIterator}) = "Krylov"
+backend_package(::Type{SymSplitMinaresAResidualIterator}) = "Krylov"
+backend_package(::Type{SymLsqrIterator}) = "Krylov"
+backend_package(::Type{SymLsmrIterator}) = "Krylov"
+backend_package(::Type{SymCglsIterator}) = "Krylov"
 backend_package(::Type{CglsIterator}) = "Krylov"
 backend_package(::Type{SplitMinaresAResidualIterator}) = "Krylov"
 

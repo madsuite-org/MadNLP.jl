@@ -8,7 +8,7 @@ end
 import Base: @kwdef, copyto!, size
 import LinearAlgebra: ldiv!, mul!, norm, Symmetric, Adjoint
 import SparseArrays: rowvals, nonzeros, nzrange
-import MadCore: AbstractIterator, solve_refine!
+import MadCore: AbstractIterator, solve_refine!, solve_kkt!
 import Printf: @sprintf
 
 include("krylov.jl")
@@ -36,5 +36,18 @@ MadCore.default_options(::Type{MadCore.SplitMinaresIterator}, tol) = MadCore.def
 MadCore.default_options(::Type{MadCore.MinresIterator}, tol) = MadCore.default_options(KrylovState, tol)
 (::Type{MadCore.SymMinresIterator})(kkt; kwargs...) = SymMinaresState(kkt; method = :minres, kwargs...)
 MadCore.default_options(::Type{MadCore.SymMinresIterator}, tol) = MadCore.default_options(KrylovState, tol)
+
+(::Type{MadCore.SymSplitMinresIterator})(kkt; kwargs...) = SymMinaresState(kkt; method = :split_minres, kwargs...)
+MadCore.default_options(::Type{MadCore.SymSplitMinresIterator}, tol) = MadCore.default_options(KrylovState, tol)
+(::Type{MadCore.SymSplitMinaresIterator})(kkt; kwargs...) = SymMinaresState(kkt; method = :split_minares, kwargs...)
+MadCore.default_options(::Type{MadCore.SymSplitMinaresIterator}, tol) = MadCore.default_options(KrylovState, tol)
+(::Type{MadCore.SymSplitMinaresAResidualIterator})(kkt; kwargs...) = SymMinaresState(kkt; method = :split_minares_ar, kwargs...)
+MadCore.default_options(::Type{MadCore.SymSplitMinaresAResidualIterator}, tol) = MadCore.default_options(KrylovState, tol)
+(::Type{MadCore.SymLsqrIterator})(kkt; kwargs...) = SymMinaresState(kkt; method = :lsqr, kwargs...)
+MadCore.default_options(::Type{MadCore.SymLsqrIterator}, tol) = MadCore.default_options(KrylovState, tol)
+(::Type{MadCore.SymLsmrIterator})(kkt; kwargs...) = SymMinaresState(kkt; method = :lsmr, kwargs...)
+MadCore.default_options(::Type{MadCore.SymLsmrIterator}, tol) = MadCore.default_options(KrylovState, tol)
+(::Type{MadCore.SymCglsIterator})(kkt; kwargs...) = SymMinaresState(kkt; method = :cgls, kwargs...)
+MadCore.default_options(::Type{MadCore.SymCglsIterator}, tol) = MadCore.default_options(KrylovState, tol)
 
 end # module
