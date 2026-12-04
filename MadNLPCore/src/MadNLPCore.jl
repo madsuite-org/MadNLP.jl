@@ -10,7 +10,7 @@ for field in MadCore.SOLVER_FIELDS
 end
 import NLPModels
 import Base: @kwdef, copyto!, finalize, string
-import LinearAlgebra: axpy!, dot, mul!, norm, Symmetric, istril
+import LinearAlgebra: axpy!, dot, mul!, norm, Symmetric, istril, eigen, eigmin, SymTridiagonal
 import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIterator,
     AbstractUserCallback, BFGS, DampedBFGS, DenseCallback, DenseCondensedKKTSystem,
     DenseKKTSystem, ModelBarrier, NoUserCallback, RichardsonIterator, UserCallbackRestore,

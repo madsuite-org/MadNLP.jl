@@ -116,9 +116,10 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     last_stop::Symbol
     streak::Int
     regularized_steps::Int
+    nonmonotone::Int        # truncated MinAres: steps where ‖x_k‖_M decreased (Mike's question)
 end
 InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0)
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0)
 
 """
     InertiaLDLSteihaug

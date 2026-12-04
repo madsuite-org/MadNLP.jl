@@ -366,6 +366,9 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     # :recover (the condensed back-substitution), :fixed (multipliers and bound duals unchanged, the
     # slacks along J dx) or :lsq (multipliers by least squares on the first block row)
     npc_dual_rule::Symbol = :recover
+    # InertiaLDLSteihaug, the trust-region subproblem: :steihaug (truncated PCG) or :gltr (Lanczos
+    # past negative curvature, the subproblem solved in the Krylov space)
+    npc_subproblem::Symbol = :steihaug   # or :gltr, :minares (truncated MinAres)
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance
