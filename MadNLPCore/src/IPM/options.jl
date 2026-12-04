@@ -357,7 +357,10 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     npc_cg_max_iter::Int = 50
     npc_mu_min::T = 0.0
     npc_in_restoration::Bool = false   # negative-curvature steps also in the restoration phase
-    npc_radius_factor::T = 1.0         # InertiaLDLSteihaug: Δ = npc_radius_factor ‖M⁻¹b‖_M
+    npc_radius_factor::T = 1.0         # InertiaLDLSteihaug: Δ = npc_radius_factor ‖M⁻¹b‖_M (initial, then adapted)
+    npc_adaptive_radius::Bool = true   # grow Δ after a full boundary/curvature step, shrink it after a cut one
+    npc_fallback_streak::Int = 3       # after this many boundary/curvature stops in a row, one δ_w step
+    npc_max_neg_fraction::T = 0.05     # more negative pivots than this fraction of n: δ_w step
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

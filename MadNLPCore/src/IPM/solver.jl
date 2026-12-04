@@ -1167,16 +1167,28 @@ function _steihaug(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol,
     return (x, :maxiter)
 end
 
-function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls) where {T}
+function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) where {T}
     opt = get_opt(solver)
     (get_mu(solver) < opt.npc_mu_min || (ic.in_restoration && !opt.npc_in_restoration)) && return inertia_correction!(ic.base, solver)
+    # the radius follows how the previous boundary/curvature step fared in the line search
+    isnan(ic.radius) && (ic.radius = Float64(opt.npc_radius_factor))
+    if opt.npc_adaptive_radius && ic.last_stop in (:boundary, :npc)
+        α = Float64(get_alpha(solver))
+        ic.radius = α >= 0.9 ? min(4 * ic.radius, 1.0e3) : α < 0.25 ? max(ic.radius / 4, 1.0e-3) : ic.radius
+    end
+    # many negative pivots, or boundary/curvature stops in a row: the regularized step instead
+    n = size(kkt.aug_com, 1)
+    if num_neg > opt.npc_max_neg_fraction * n || ic.streak >= opt.npc_fallback_streak
+        ic.streak = 0; ic.last_stop = :none; ic.regularized_steps += 1
+        return inertia_correction!(ic.base, solver)
+    end
     d, p = get_d(solver), get_p(solver)
     K = kkt.aug_com
     uplo = istril(K) ? :L : :U
     st = Ref(:maxiter)
     copyto!(full(d), full(p))
     MadCore.solve_kkt_with!(kkt, d, function (wx)
-        x, s = _steihaug(K, uplo, ls, copy(wx), opt.npc_radius_factor, opt.npc_cg_max_iter, NPC_CG_TOL, ic)
+        x, s = _steihaug(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic)
         st[] = s
         copyto!(wx, x)
     end)
@@ -1184,6 +1196,8 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls) where {T}
     s === :newton ? (ic.newton_steps += 1) : s === :npc ? (ic.npc_steps += 1) : (ic.fallback_steps += 1)
     s === :boundary && (ic.boundary_steps += 1)
     s === :maxiter && (ic.maxiter_steps += 1)
+    ic.last_stop = s
+    ic.streak = s in (:boundary, :npc) ? ic.streak + 1 : 0
     return true
 end
 
@@ -1195,12 +1209,13 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     MadCore.is_factorized(ls) || return inertia_correction!(ic.base, solver)
     num_pos, num_zero, num_neg = inertia(ls)
     if is_inertia_correct(kkt, num_pos, num_zero, num_neg)
+        ic.last_stop = :none; ic.streak = 0
         solve_refine_wrapper!(get_d(solver), solver, get_p(solver), get__w4(solver)) && return true
         return inertia_correction!(ic.base, solver)
     end
     num_zero == 0 || return inertia_correction!(ic.base, solver)   # a failed or singular factorization
     opt = get_opt(solver)
-    ic.steihaug && return _steihaug_step!(ic, solver, kkt, ls)
+    ic.steihaug && return _steihaug_step!(ic, solver, kkt, ls, num_neg)
     d, p = get_d(solver), get_p(solver)
     n = size(kkt.aug_com, 1)
     K = kkt.aug_com

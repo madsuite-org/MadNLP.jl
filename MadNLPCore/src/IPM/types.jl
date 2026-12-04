@@ -110,9 +110,15 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     cg_iters::Int
     boundary_steps::Int     # InertiaLDLSteihaug: CG stopped on the trust-region boundary
     maxiter_steps::Int      # InertiaLDLSteihaug: CG ran out of iterations
+    # InertiaLDLSteihaug, adaptive: the current radius factor (NaN before the first step), the kind
+    # of the previous Steihaug stop, consecutive boundary/curvature stops, and δ_w fallbacks
+    radius::Float64
+    last_stop::Symbol
+    streak::Int
+    regularized_steps::Int
 end
 InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0)
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0)
 
 """
     InertiaLDLSteihaug
