@@ -39,7 +39,7 @@ include(joinpath("IPM", "IPM.jl"))
 const NLPCORE_PUBLIC_NAMES = (
     :AbstractBarrierUpdate, :AbstractAdaptiveUpdate, :MonotoneUpdate, :LOQOUpdate,
     :QualityFunctionUpdate, :AbstractInertiaCorrector, :InertiaAuto, :InertiaBased,
-    :InertiaFree, :InertiaIgnore, :InertiaNegativeCurvature, :InertiaNegativeCurvaturePrimal, :InertiaNegativeCurvatureComposite, :DualInitializeOptions, :DualInitializeLeastSquares,
+    :InertiaFree, :InertiaIgnore, :InertiaNegativeCurvature, :InertiaNegativeCurvaturePrimal, :InertiaNegativeCurvatureComposite, :InertiaLDLNegativeCurvature, :DualInitializeOptions, :DualInitializeLeastSquares,
     :DualInitializeSetZero, :preset_perturbation,
     # the getters of the fields of MadNLPSolver beyond MadCore.SOLVER_FIELDS, but its scratch buffers
     (Symbol("get_", f) for f in NLP_SOLVER_FIELDS if !startswith(string(f), "_"))...,

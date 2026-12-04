@@ -102,12 +102,27 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     dual_step::Bool         # false: a negative-curvature step moves the primal variables only
     composite::Bool         # true: the step is d_reg + τ Z p, Z p in the null space of the equality rows
     in_restoration::Bool    # set while the restoration phase computes its step
+    ldl::Bool               # true: one LDLᵀ of the unregularized matrix per iteration (InertiaLDLNegativeCurvature)
     npc_steps::Int          # iterations that took a direction of negative curvature
     newton_steps::Int       # iterations where CG converged on the unregularized matrix
     fallback_steps::Int     # iterations that kept the regularized step
     cg_iters::Int
 end
-InertiaNegativeCurvature(dual_step = true, composite = false) = InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, 0, 0, 0, 0)
+InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false) =
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, 0, 0, 0, 0)
+
+"""
+    InertiaLDLNegativeCurvature
+
+One factorization per iteration of the condensed system, an `LDLᵀ` of the unregularized matrix K
+(set `cholmod_algorithm = LDL`). With the right inertia the step is Newton's. With negative pivots,
+no regularization is factorized: the step is the modified Newton step of L|D|Lᵀ (`|D|` of the
+pivots, `solve_abs_linear_system!`), plus τ Z p for the direction p = W Pᵀ L⁻ᵀ eᵢ of the most
+negative pivot (pᵀ K p = dᵢ), projected on the null space of the equality rows as in
+[`InertiaNegativeCurvatureComposite`](@ref). The multipliers are those of the modified step. A
+factorization that fails falls back to `InertiaBased`.
+"""
+struct InertiaLDLNegativeCurvature <: AbstractInertiaCorrector end
 
 """
     InertiaNegativeCurvatureComposite

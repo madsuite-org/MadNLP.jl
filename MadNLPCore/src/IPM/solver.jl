@@ -934,6 +934,7 @@ _set_restoration!(ic::InertiaNegativeCurvature, flag) = (ic.in_restoration = fla
 
 function inertia_correction!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolver{T}) where {T}
     kkt = get_kkt(solver)
+    ic.ldl && kkt isa SparseCondensedKKTSystem && return _npc_ldl!(ic, solver, kkt)
     ok = inertia_correction!(ic.base, solver)
     (ok && kkt isa SparseCondensedKKTSystem && get_del_w(solver) > zero(T)) || return ok
     get_mu(solver) < get_opt(solver).npc_mu_min && return ok
@@ -1127,6 +1128,59 @@ function _npc_composite!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     view(full(d), (n + 1):(n + ns)) .+= view(kkt.buffer2, kkt.ind_ineq)
     restore()
     ic.npc_steps += 1
+    return true
+end
+
+# InertiaLDLNegativeCurvature: one LDLᵀ of the unregularized condensed matrix
+function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
+    set_del_w!(solver, zero(T)); set_del_c!(solver, zero(T))
+    factorize_wrapper!(solver)
+    ls = kkt.linear_solver
+    MadCore.is_factorized(ls) || return inertia_correction!(ic.base, solver)
+    num_pos, num_zero, num_neg = inertia(ls)
+    if is_inertia_correct(kkt, num_pos, num_zero, num_neg)
+        solve_refine_wrapper!(get_d(solver), solver, get_p(solver), get__w4(solver)) && return true
+        return inertia_correction!(ic.base, solver)
+    end
+    num_zero == 0 || return inertia_correction!(ic.base, solver)   # a failed or singular factorization
+    opt = get_opt(solver)
+    d, p = get_d(solver), get_p(solver)
+    n = size(kkt.aug_com, 1)
+    K = kkt.aug_com
+    uplo = istril(K) ? :L : :U
+    # the modified Newton step of L|D|Lᵀ, and the condensed right-hand side
+    bref = Ref{Any}(nothing)
+    copyto!(full(d), full(p))
+    MadCore.solve_kkt_with!(kkt, d, wx -> (bref[] = copy(wx); MadCore.solve_abs_linear_system!(ls, wx)))
+    b = bref[]
+    ic.fallback_steps += 1     # counted as a modified step; a curvature term below makes it an npc step
+    (get_mu(solver) < opt.npc_mu_min || (ic.in_restoration && !opt.npc_in_restoration)) && return true
+    # the most negative pivot not in a 2×2 block, and its direction p = W Pᵀ L⁻ᵀ eᵢ (pᵀ K p = dᵢ)
+    info = MadCore.abs_pivot_info(ls)
+    i, di = 0, zero(T)
+    for j in eachindex(info.d)
+        info.pair[j] == 0 && info.d[j] < di && ((i, di) = (j, info.d[j]))
+    end
+    i == 0 && return true
+    v = zeros(T, n); v[i] = one(T)
+    MadCore.solve_half_lower!(ls, v, false)
+    _project_eq!(v, kkt)
+    Kv = similar(v); mul!(Kv, Symmetric(K, uplo), v)
+    vKv = dot(v, Kv)
+    vKv < zero(T) || return true          # no negative curvature left in the null space
+    dxm = view(full(d), 1:n)
+    g = similar(v); mul!(g, Symmetric(K, uplo), dxm); g .-= b      # model gradient at the modified step
+    gv = dot(g, v)
+    gv > zero(T) && (v .*= -one(T); gv = -gv)
+    # the length that minimizes the model with the curvature taken in absolute value
+    len = abs(gv) / abs(vKv) * norm(v)
+    len < opt.npc_min_length_fraction * norm(dxm) && (len = norm(dxm))
+    v .*= len / norm(v)
+    dxm .+= v
+    mul!(kkt.buffer2, kkt.jt_csc', v)
+    ns = length(kkt.ind_ineq)
+    view(full(d), (n + 1):(n + ns)) .+= view(kkt.buffer2, kkt.ind_ineq)
+    ic.fallback_steps -= 1; ic.npc_steps += 1
     return true
 end
 
