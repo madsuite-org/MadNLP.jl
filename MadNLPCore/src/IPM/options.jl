@@ -372,6 +372,10 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     # :factor: Δ = radius ‖M⁻¹b‖_M each iteration; :tr: an absolute Δ carried across iterations,
     # α‖x‖_M after a boundary/curvature step cut to α by the line search, 2Δ after one taken in full
     npc_radius_rule::Symbol = :factor
+    # GLTR: when the line search rejects the full step, re-solve the subproblem in the same Krylov
+    # space with Δ halved (no factorization, no product with K) instead of halving the step, up to
+    # npc_max_resolves times per iteration; 0 turns it off
+    npc_max_resolves::Int = 0
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

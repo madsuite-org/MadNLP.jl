@@ -117,6 +117,11 @@ function filter_line_search!(solver::AbstractMadNLPSolver{T}) where T
             end
         end
 
+        # trust-region backtracking: a smaller trust region instead of a shorter step
+        if !watchdog_active(solver) && _npc_resolve!(get_inertia_corrector(solver), solver)
+            return filter_line_search!(solver)
+        end
+
         unsuccessful_iterate = true
         set_alpha!(solver, get_alpha(solver)/2)
         get_cnt(solver).l += 1

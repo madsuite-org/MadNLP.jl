@@ -1257,7 +1257,7 @@ function _gltr(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic 
         wprev = w; w = u ./ γk; q = y ./ γk; γprev = γk
     end
     isempty(h) && return (zero(b), :maxiter)
-    ic === nothing || (ic.last_norm = norm(h))
+    ic === nothing || (ic.last_norm = norm(h); ic.kry = (Q = Q[1:length(h)], dg = copy(dg[1:length(h)]), od = copy(od[1:length(h)]), β = γ0))
     x = zero(b)
     for i in eachindex(h)
         x .+= h[i] .* Q[i]
@@ -1344,6 +1344,33 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
     return (isempty(ylast) ? zero(b) : xof(ylast), status)
 end
 
+# Trust-region backtracking for GLTR (npc_max_resolves): the subproblem of this iteration re-solved
+# in its Krylov space with Δ = ‖x‖_M / 2, and the step recovered from the new primal step. false when
+# there is nothing to re-solve (no GLTR step this iteration, or the budget is spent).
+_npc_resolve!(ic, solver) = false
+function _npc_resolve!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolver{T}) where {T}
+    opt = get_opt(solver)
+    (ic.kry === nothing || ic.resolves >= opt.npc_max_resolves || isnan(ic.last_norm)) && return false
+    kkt = get_kkt(solver)
+    kkt isa SparseCondensedKKTSystem || return false
+    K = ic.kry
+    Δ = ic.last_norm / 2
+    h, _ = _tr_tridiag(K.dg, K.od, K.β, Δ)
+    ic.resolves += 1; ic.total_resolves += 1
+    ic.last_norm = norm(h)
+    d, p = get_d(solver), get_p(solver)
+    copyto!(full(d), full(p))
+    MadCore.solve_kkt_with!(kkt, d, function (wx)
+        fill!(wx, zero(T))
+        for i in eachindex(h)
+            wx .+= h[i] .* K.Q[i]
+        end
+        wx
+    end)
+    _truncated_duals!(opt.npc_dual_rule, solver, kkt, d, p)
+    return true
+end
+
 # The duals of a truncated Steihaug step (see the option npc_dual_rule); d holds the step with the
 # recovered duals, p the right-hand side.
 function _truncated_duals!(rule, solver::AbstractMadNLPSolver{T}, kkt, d, p) where {T}
@@ -1385,6 +1412,7 @@ end
 
 function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) where {T}
     opt = get_opt(solver)
+    ic.kry = nothing; ic.resolves = 0
     (get_mu(solver) < opt.npc_mu_min || (ic.in_restoration && !opt.npc_in_restoration)) && return inertia_correction!(ic.base, solver; factorized = true)
     # the radius follows how the previous boundary/curvature step fared in the line search
     isnan(ic.radius) && (ic.radius = Float64(opt.npc_radius_factor))

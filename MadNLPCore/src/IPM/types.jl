@@ -119,9 +119,12 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     nonmonotone::Int        # truncated MinAres: steps where ‖x_k‖_M decreased (Mike's question)
     delta::Float64          # npc_radius_rule = :tr: the absolute trust-region radius (NaN before the first step)
     last_norm::Float64      # ‖x‖_M of the last subproblem solution
+    kry::Any                # GLTR: this iteration's Lanczos data (Q, T, β, Δ), for re-solves; nothing otherwise
+    resolves::Int           # GLTR re-solves (trust-region backtracking) in this iteration
+    total_resolves::Int
 end
 InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN)
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN, nothing, 0, 0)
 
 """
     InertiaLDLSteihaug
