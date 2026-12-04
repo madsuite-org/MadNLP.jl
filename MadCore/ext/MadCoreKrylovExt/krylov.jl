@@ -195,8 +195,27 @@ function solve_refine!(x::VT, it::MinaresState{T}, b::VT, w::VT; max_iter_factor
     return residual_ratio < it.opt.krylov_acceptable_tol
 end
 
-# `:gmres` (for comparison) uses the same SPD preconditioner, applied on the right.
-_symsolve!(method, ws, A, b, M, rtol::T, itmax) where {T} =
-    method === :minres ? Krylov.minres!(ws, A, b; M, ldiv = true, atol = zero(T), rtol, itmax) :
-    method === :gmres ? Krylov.gmres!(ws, A, b; N = M, ldiv = true, atol = zero(T), rtol, itmax) :
-    Krylov.minares!(ws, A, b; M, ldiv = true, atol = zero(T), rtol, Artol = zero(T), itmax)
+# Stops MINRES/MinAres on the true residual of the system they solve, ‖b - A x‖∞ relative to
+# ‖x‖∞ + ‖b‖∞ as the refinement measures it, in place of their own tests in the M⁻¹-norm.
+struct TrueResidualStop{T, Op, VT}
+    A::Op
+    b::VT
+    r::VT
+    tol::T
+end
+function (c::TrueResidualStop{T})(ws) where {T}
+    x = ws.x
+    mul!(c.r, c.A, x)
+    c.r .= c.b .- c.r
+    nb = norm(c.b, Inf)
+    return norm(c.r, Inf) <= c.tol * (min(norm(x, Inf), T(1.0e6) * nb) + nb)
+end
+
+# `:gmres` (for comparison) uses the same SPD preconditioner, applied on the right. MINRES and
+# MinAres run with their own tests off, stopped by `TrueResidualStop` or `itmax`.
+function _symsolve!(method, ws, A, b, M, rtol::T, itmax) where {T}
+    method === :gmres && return Krylov.gmres!(ws, A, b; N = M, ldiv = true, atol = zero(T), rtol, itmax)
+    stop = TrueResidualStop(A, b, similar(b), rtol)
+    method === :minres && return Krylov.minres!(ws, A, b; M, ldiv = true, atol = zero(T), rtol = zero(T), etol = zero(T), itmax, callback = stop)
+    return Krylov.minares!(ws, A, b; M, ldiv = true, atol = zero(T), rtol = zero(T), Artol = zero(T), itmax, callback = stop)
+end

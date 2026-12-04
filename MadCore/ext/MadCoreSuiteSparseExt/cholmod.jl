@@ -358,3 +358,88 @@ function MadCore.ordering_permutation(o::MadCore.PrimalFirstOrdering, A::SparseM
     status >= 0 || error("[CAMD] camd_l_order failed with status $status")
     return P .+ 1
 end
+
+# CAMD of the symmetric pattern with columns Ap/Ai (0-based), with the constraint sets C or none.
+function _camd(n, Ap::Vector{Int64}, Ai::Vector{Int64}, C)
+    P = Vector{Int64}(undef, n)
+    status = ccall(
+        (:camd_l_order, SparseArrays.LibSuiteSparse.libcamd), Int64,
+        (Int64, Ptr{Int64}, Ptr{Int64}, Ptr{Int64}, Ptr{Float64}, Ptr{Float64}, Ptr{Int64}),
+        n, Ap, Ai, P, C_NULL, C_NULL, C === nothing ? C_NULL : C,
+    )
+    status >= 0 || error("[CAMD] camd_l_order failed with status $status")
+    return P .+ 1
+end
+
+# A maximum matching of the constraint rows (> np) to the primal rows (<= np) they touch, by
+# augmenting paths after a greedy start. mate[i] is the primal row of constraint row i, or 0.
+function _match_constraints(A::SparseMatrixCSC, np)
+    n = size(A, 1)
+    adj = [Int[] for _ in 1:n]          # constraint row -> its primal rows
+    for j in 1:np, k in A.colptr[j]:(A.colptr[j + 1] - 1)
+        i = A.rowval[k]
+        i > np && push!(adj[i], j)
+    end
+    mate = zeros(Int, n)                # both directions: primal j -> constraint, constraint i -> primal
+    for i in (np + 1):n                 # greedy start
+        for j in adj[i]
+            if mate[j] == 0
+                mate[j], mate[i] = i, j
+                break
+            end
+        end
+    end
+    seen = zeros(Int, n)
+    function augment(i, stamp)
+        for j in adj[i]
+            seen[j] == stamp && continue
+            seen[j] = stamp
+            if mate[j] == 0 || augment(mate[j], stamp)
+                mate[j], mate[i] = i, j
+                return true
+            end
+        end
+        return false
+    end
+    for i in (np + 1):n
+        mate[i] == 0 && !isempty(adj[i]) && augment(i, i)
+    end
+    return mate
+end
+
+function MadCore.ordering_permutation(o::MadCore.MatchedPairOrdering, A::SparseMatrixCSC)
+    n, np = size(A, 1), o.n_primal
+    np >= 0 || throw(ArgumentError("MatchedPairOrdering needs the number of primal rows"))
+    mate = _match_constraints(A, np)
+    # the compressed graph: a node per pair (primal, constraint) and per unmatched row
+    node = zeros(Int, n)
+    members = Vector{Tuple{Int, Int}}()
+    for j in 1:n
+        node[j] == 0 || continue
+        if j <= np && mate[j] > 0
+            push!(members, (j, mate[j])); node[j] = node[mate[j]] = length(members)
+        elseif j > np && mate[j] > 0
+            continue                    # numbered with its primal row
+        else
+            push!(members, (j, 0)); node[j] = length(members)
+        end
+    end
+    for j in (np + 1):n                 # constraint rows matched to a primal row after them
+        node[j] == 0 && (push!(members, (j, 0)); node[j] = length(members))
+    end
+    nc = length(members)
+    I, J = Int[], Int[]
+    for j in 1:n, k in A.colptr[j]:(A.colptr[j + 1] - 1)
+        a, b = node[A.rowval[k]], node[j]
+        a == b && continue
+        push!(I, a, b); push!(J, b, a)
+    end
+    S = sparse(I, J, ones(length(I)), nc, nc)
+    Pc = _camd(nc, Vector{Int64}(S.colptr) .- 1, Vector{Int64}(S.rowval) .- 1, nothing)
+    perm = Int[]
+    for c in Pc
+        p, q = members[c]
+        push!(perm, p); q > 0 && push!(perm, q)
+    end
+    return perm
+end

@@ -15,7 +15,7 @@ export LapackCPUSolver, MumpsSolver, LDLSolver, UmfpackSolver, CHOLMODSolver, Ac
 export Ma27Solver, Ma57Solver, Ma77Solver, Ma86Solver, Ma97Solver, PardisoMKLSolver, PanuaPardisoSolver
 export KrylovIterator, MinaresIterator, SymMinaresIterator, MinresIterator, SymMinresIterator
 export AbstractScaler, NoScaler, JacobiScaler, MaxNormScaler, RuizScaler
-export AbstractOrdering, DefaultOrdering, MetisOrdering, AMDOrdering, PrimalFirstOrdering
+export AbstractOrdering, DefaultOrdering, MetisOrdering, AMDOrdering, PrimalFirstOrdering, MatchedPairOrdering
 export MadNLPExecutionStats, SchurComplementKKTSystem, solve!, madsuite
 
 """
