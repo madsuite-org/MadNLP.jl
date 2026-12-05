@@ -12,15 +12,15 @@ W A W + \\begin{bmatrix} σ_p I & 0 \\\\ 0 & -σ_d I \\end{bmatrix}
 ```
 
 (`σ_p = primal_shift`, `σ_d = dual_shift`) instead of `A`; without, it factorizes `A` itself.
-A shift of `nothing` (the default) is no shift, known from the type: without a scaler either,
-the solver's type is then that of the plain solver, which a zero shift leaves to run time.
+A shift of [`NoShift()`](@ref) (the default) is no shift, known from its type: without a scaler
+either, the solver's type is then that of the plain solver, which a zero shift leaves to run time.
 With an ordering other than [`DefaultOrdering`](@ref), the solver factorizes the matrix in the
 pivot order of `kkt_ordering`, handed to it with [`set_permutation!`](@ref).
 """
 function create_kkt_linear_solver(
         linear_solver::Type{LS}, A, n_primal;
         opt = default_options(linear_solver), logger = MadNLPLogger(),
-        kkt_scaler::AbstractScaler = NoScaler(), primal_shift = nothing, dual_shift = nothing,
+        kkt_scaler::AbstractScaler = NoScaler(), primal_shift = NoShift(), dual_shift = NoShift(),
         kkt_ordering::AbstractOrdering = DefaultOrdering(),
     ) where {LS}
     set_block_structure!(opt, n_primal, size(A, 1) - n_primal)
@@ -29,7 +29,7 @@ function create_kkt_linear_solver(
     end
     return ScaledShiftedSolver(
         linear_solver, A, n_primal;
-        opt, logger, kkt_scaler, primal_shift = something(primal_shift, 0.0), dual_shift = something(dual_shift, 0.0), kkt_ordering,
+        opt, logger, kkt_scaler, primal_shift = _shift_value(primal_shift), dual_shift = _shift_value(dual_shift), kkt_ordering,
     )
 end
 
@@ -61,8 +61,19 @@ mutable struct ScaledShiftedSolver{T, MT, VT, VI, LS, SC <: AbstractScaler} <: A
     logger::MadNLPLogger
 end
 
-_no_shift(::Nothing) = true
+"""
+    NoShift()
+
+The diagonal shift of a sparse KKT system's matrix when none is given: no shift, known from the
+type, so that the linear solver's type does not depend on the value of a shift
+(see [`create_kkt_linear_solver`](@ref)).
+"""
+struct NoShift end
+
+_no_shift(::NoShift) = true
 _no_shift(shift) = iszero(shift)
+_shift_value(::NoShift) = 0.0
+_shift_value(shift) = shift
 
 function ScaledShiftedSolver(
         linear_solver::Type{LS}, A, n_primal;

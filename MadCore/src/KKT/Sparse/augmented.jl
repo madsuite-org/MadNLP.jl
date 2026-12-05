@@ -44,8 +44,8 @@ function _sparse_augmented_data(
     opt_linear_solver=default_options(linear_solver),
     qn_options=QuasiNewtonOptions(),
     kkt_scaler::AbstractScaler=NoScaler(),
-    primal_shift=nothing,
-    dual_shift=nothing,
+    primal_shift=NoShift(),
+    dual_shift=NoShift(),
         kkt_ordering::AbstractOrdering = DefaultOrdering(),
     linear_solver_barrier::Val = Val(true),
 ) where {T,VT,LS,HA}
