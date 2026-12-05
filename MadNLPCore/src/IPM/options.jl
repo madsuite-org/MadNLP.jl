@@ -381,6 +381,9 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     # :minares_ls: after a curvature step accepted in full, double its primal part while the trial
     # point stays acceptable to the filter and lowers the barrier objective, up to this many times
     npc_forward_max::Int = 0
+    # :minares_ls: a detected direction counts as negative curvature only when
+    # dᵀKd ≤ -τ dᵀ|diag K|d; otherwise the step is the modified-pivot step (L|D̃|Lᵀ)⁻¹b. 0 disables.
+    npc_rel_curvature_tol::T = 0.0
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

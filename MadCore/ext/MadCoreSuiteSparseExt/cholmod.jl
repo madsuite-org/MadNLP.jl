@@ -7,6 +7,8 @@ using SparseArrays.LibSuiteSparse: cholmod_dense, cholmod_factor_struct, cholmod
     # With `LDL`, a pivot smaller than this in magnitude is replaced by a pivot of this magnitude
     # instead of ending the factorization. Zero leaves the pivots as they are.
     cholmod_dbound::Float64 = 0.0
+    # in `solve_abs_linear_system!`, |D| floored at this fraction of max|D| (0: only eps)
+    cholmod_abs_rel_floor::Float64 = 0.0
     # the pivot order instead of CHOLMOD's ordering: row and column i of the factorized matrix
     # are row and column cholmod_user_perm[i]
     cholmod_user_perm::Union{Nothing, Vector{Int}} = nothing
@@ -328,7 +330,7 @@ function _set_abs_blocks!(M::CHOLMODState{T, Ti}) where {T, Ti}
     rows = unsafe_wrap(Array, Ptr{Ti}(s.i), s.nzmax, own = false)
     vals = unsafe_wrap(Array, Ptr{Float64}(s.x), s.nzmax, own = false)
     cnt = unsafe_wrap(Array, Ptr{Ti}(s.nz), n, own = false)
-    floor = max(M.opt.cholmod_dbound, eps(Float64))
+    floor = max(M.opt.cholmod_dbound, eps(Float64), M.opt.cholmod_abs_rel_floor * maximum(abs, d; init = 0.0))
     pair = M.pair
     fill!(pair, 0)
     for i in 1:n
