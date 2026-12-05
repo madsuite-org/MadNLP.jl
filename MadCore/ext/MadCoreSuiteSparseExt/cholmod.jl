@@ -9,6 +9,8 @@ using SparseArrays.LibSuiteSparse: cholmod_dense, cholmod_factor_struct, cholmod
     cholmod_dbound::Float64 = 0.0
     # in `solve_abs_linear_system!`, |D| floored at this fraction of max|D| (0: only eps)
     cholmod_abs_rel_floor::Float64 = 0.0
+    # and at this absolute value (a regularization-sized floor, like the first δ_w trial)
+    cholmod_abs_floor::Float64 = 0.0
     # the pivot order instead of CHOLMOD's ordering: row and column i of the factorized matrix
     # are row and column cholmod_user_perm[i]
     cholmod_user_perm::Union{Nothing, Vector{Int}} = nothing
@@ -190,6 +192,14 @@ function solve_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where {T, 
     return rhs
 end
 
+function MadCore.set_abs_floor!(M::CHOLMODState, v)
+    old = M.opt.cholmod_abs_floor
+    old == v && return old
+    M.opt.cholmod_abs_floor = v
+    M.invabsd_valid = false
+    return old
+end
+
 # x = (L|D|Lᵀ)⁻¹ b with the factors of A(perm, perm): with `LDL`, solve with the unit lower
 # triangle L, divide by |D|, then solve with Lᵀ. A Cholesky factor is already positive definite.
 function solve_abs_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where {T, Ti}
@@ -330,7 +340,7 @@ function _set_abs_blocks!(M::CHOLMODState{T, Ti}) where {T, Ti}
     rows = unsafe_wrap(Array, Ptr{Ti}(s.i), s.nzmax, own = false)
     vals = unsafe_wrap(Array, Ptr{Float64}(s.x), s.nzmax, own = false)
     cnt = unsafe_wrap(Array, Ptr{Ti}(s.nz), n, own = false)
-    floor = max(M.opt.cholmod_dbound, eps(Float64), M.opt.cholmod_abs_rel_floor * maximum(abs, d; init = 0.0))
+    floor = max(M.opt.cholmod_dbound, eps(Float64), M.opt.cholmod_abs_floor, M.opt.cholmod_abs_rel_floor * maximum(abs, d; init = 0.0))
     pair = M.pair
     fill!(pair, 0)
     for i in 1:n

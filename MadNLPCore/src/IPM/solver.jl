@@ -1274,7 +1274,7 @@ end
 # next Lanczos step. It stops when that residual is small (:newton), when Tₖ gains a negative
 # eigenvalue (:npc: from the previous iterate along the leftmost Ritz vector, signed for descent, to
 # the boundary), or when ‖x‖_M passes Δ (:boundary: on the segment between the last two iterates).
-function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing; Δabs = NaN, linesearch = false, rel_curv_tol = zero(T)) where {T}
+function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing; Δabs = NaN, linesearch = false, rel_curv_tol = zero(T), flat_floor = zero(T)) where {T}
     y0 = copy(b); MadCore.solve_abs_linear_system!(ls, y0)
     β = sqrt(max(dot(b, y0), zero(T)))
     β <= zero(T) && return (zero(b), :newton)
@@ -1319,8 +1319,15 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
                     Float64(cK / dot(dv, dv)), Float64(rK)))
                 # curvature at round-off level relative to the diagonal: the modified-pivot step
                 if linesearch && rK > -rel_curv_tol
-                    ic === nothing || (ic.cg_iters += length(dg); ic.last_norm = sqrt(dot(b, y0)))
-                    return (y0, :flat)
+                    yf = y0
+                    if flat_floor > zero(T)
+                        yf = copy(b)
+                        old = MadCore.set_abs_floor!(ls, flat_floor)
+                        MadCore.solve_abs_linear_system!(ls, yf)
+                        old === nothing || MadCore.set_abs_floor!(ls, old)
+                    end
+                    ic === nothing || (ic.cg_iters += length(dg); ic.last_norm = sqrt(max(dot(b, yf), zero(T))))
+                    return (yf, :flat)
                 end
             end
             yb = isempty(yprev) ? zeros(T, k) : vcat(yprev, zeros(T, k - length(yprev)))
@@ -1506,7 +1513,7 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) 
         opt.npc_subproblem === :minares_ls && (ic.kry = :ls)
         x, s = opt.npc_subproblem === :gltr ? _gltr(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs) :
             opt.npc_subproblem === :minares ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs) :
-            opt.npc_subproblem === :minares_ls ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; linesearch = true, rel_curv_tol = opt.npc_rel_curvature_tol) :
+            opt.npc_subproblem === :minares_ls ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; linesearch = true, rel_curv_tol = opt.npc_rel_curvature_tol, flat_floor = opt.npc_flat_floor) :
             _steihaug(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs)
         st[] = s
         copyto!(wx, x)

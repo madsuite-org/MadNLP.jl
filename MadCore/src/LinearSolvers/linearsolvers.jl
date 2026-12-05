@@ -206,6 +206,7 @@ solve_half_lower!(s::LinearSolverBarrier, x::AbstractVector, forward::Bool) =
     _timed_triangular_solve!(s, x, (ls, y) -> solve_half_lower!(ls, y, forward))
 apply_half_abs_diag!(s::LinearSolverBarrier, x::AbstractVector, skip) = Base.invokelatest(apply_half_abs_diag!, s.wrapped, x, skip)
 abs_pivot_info(s::LinearSolverBarrier) = Base.invokelatest(abs_pivot_info, s.wrapped)
+set_abs_floor!(s::LinearSolverBarrier, v) = Base.invokelatest(set_abs_floor!, s.wrapped, v)
 analyze!(s::LinearSolverBarrier) = Base.invokelatest(analyze!, s.wrapped)::Bool
 is_async(s::LinearSolverBarrier) = Base.invokelatest(is_async, s.wrapped)::Bool
 
@@ -220,6 +221,14 @@ methods ([`MinaresIterator`](@ref)). Implemented by the solvers that expose thei
 function solve_abs_linear_system!(linear_solver::AbstractLinearSolver, x::AbstractVector)
     error("solve_abs_linear_system! is not implemented for $(typeof(linear_solver))")
 end
+
+"""
+    set_abs_floor!(linear_solver, v)
+
+Set the absolute floor on the pivot magnitudes used by [`solve_abs_linear_system!`](@ref) and
+return the previous floor (`nothing` when the solver has no such floor).
+"""
+set_abs_floor!(linear_solver::AbstractLinearSolver, v) = nothing
 
 """
     solve_half_abs_linear_system!(linear_solver, x::AbstractVector, forward::Bool)

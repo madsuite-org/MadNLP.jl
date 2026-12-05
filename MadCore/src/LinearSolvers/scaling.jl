@@ -157,6 +157,7 @@ function solve_half_lower!(M::ScaledShiftedSolver, b::AbstractVector, forward::B
 end
 apply_half_abs_diag!(M::ScaledShiftedSolver, b::AbstractVector, skip) = apply_half_abs_diag!(M.inner, b, skip)
 abs_pivot_info(M::ScaledShiftedSolver) = (; abs_pivot_info(M.inner)..., w = M.d)
+set_abs_floor!(M::ScaledShiftedSolver, v) = set_abs_floor!(M.inner, v)
 
 # x = W (L|D|Lᵀ)⁻¹ W b, where LDLᵀ factorizes W A W + shifts
 function solve_abs_linear_system!(M::ScaledShiftedSolver, b::AbstractVector)
