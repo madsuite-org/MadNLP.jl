@@ -12,20 +12,25 @@ W A W + \\begin{bmatrix} σ_p I & 0 \\\\ 0 & -σ_d I \\end{bmatrix}
 ```
 
 (`σ_p = primal_shift`, `σ_d = dual_shift`) instead of `A`; without, it factorizes `A` itself.
+A shift of `nothing` (the default) is no shift, known from the type: without a scaler either,
+the solver's type is then that of the plain solver, which a zero shift leaves to run time.
 With an ordering other than [`DefaultOrdering`](@ref), the solver factorizes the matrix in the
 pivot order of `kkt_ordering`, handed to it with [`set_permutation!`](@ref).
 """
 function create_kkt_linear_solver(
-        linear_solver, A, n_primal;
+        linear_solver::Type{LS}, A, n_primal;
         opt = default_options(linear_solver), logger = MadNLPLogger(),
-        kkt_scaler::AbstractScaler = NoScaler(), primal_shift = 0.0, dual_shift = 0.0,
+        kkt_scaler::AbstractScaler = NoScaler(), primal_shift = nothing, dual_shift = nothing,
         kkt_ordering::AbstractOrdering = DefaultOrdering(),
-    )
+    ) where {LS}
     set_block_structure!(opt, n_primal, size(A, 1) - n_primal)
-    if kkt_scaler isa NoScaler && iszero(primal_shift) && iszero(dual_shift)
+    if kkt_scaler isa NoScaler && _no_shift(primal_shift) && _no_shift(dual_shift)
         return _create_ordered_solver(linear_solver, A, kkt_ordering; opt, logger)
     end
-    return ScaledShiftedSolver(linear_solver, A, n_primal; opt, logger, kkt_scaler, primal_shift, dual_shift, kkt_ordering)
+    return ScaledShiftedSolver(
+        linear_solver, A, n_primal;
+        opt, logger, kkt_scaler, primal_shift = something(primal_shift, 0.0), dual_shift = something(dual_shift, 0.0), kkt_ordering,
+    )
 end
 
 """
@@ -56,10 +61,13 @@ mutable struct ScaledShiftedSolver{T, MT, VT, VI, LS, SC <: AbstractScaler} <: A
     logger::MadNLPLogger
 end
 
+_no_shift(::Nothing) = true
+_no_shift(shift) = iszero(shift)
+
 function ScaledShiftedSolver(
-        linear_solver, A, n_primal;
+        linear_solver::Type{LS}, A, n_primal;
         opt, logger, kkt_scaler, primal_shift, dual_shift, kkt_ordering = DefaultOrdering(),
-    )
+    ) where {LS}
     T = eltype(nonzeros(A))
     n = size(A, 1)
     colptr = Vector{Int}(host_array(getcolptr(A)))
@@ -70,7 +78,7 @@ function ScaledShiftedSolver(
         cols[k] = j
         rows[k] == j && (adiag[j] = k)
     end
-    any(iszero, adiag) && error(logger, "a scaled or shifted factorization needs every diagonal entry of the KKT matrix in its pattern")
+    any(iszero, adiag) && error("a scaled or shifted factorization needs every diagonal entry of the KKT matrix in its pattern")
     # the pattern with both triangles, each nonzero mapped to its nonzero of A
     off = rows .!= cols
     S = sparse(vcat(rows, cols[off]), vcat(cols, rows[off]), vcat(1:length(rows), findall(off)), n, n)

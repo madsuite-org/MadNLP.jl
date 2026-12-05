@@ -102,6 +102,10 @@ after it has been assembled.
 
 """
 function create_kkt_system end
+# The solver and Hessian approximation types as positional arguments, so that they are inferred
+# (see `create_callback`). A KKT system without a positional method takes its keyword one.
+create_kkt_system(::Type{KKT}, cb, ::Type{LS}, ::Type{HA}, opt_linear_solver, qn_options; kwargs...) where {KKT, LS, HA} =
+    create_kkt_system(KKT, cb, LS; opt_linear_solver, hessian_approximation = HA, qn_options, kwargs...)
 
 "Number of primal variables (including slacks) associated to the KKT system."
 function num_variables end

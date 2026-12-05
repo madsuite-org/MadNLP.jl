@@ -26,6 +26,19 @@ get_file_level(logger::MadNLPLogger) = logger.file_print_level
 get_file(logger::MadNLPLogger) = logger.file
 finalize(logger::MadNLPLogger) = logger.file != nothing && close(logger.file)
 
+# A log line to the process's standard output, in color `color` (256: none) when Julia prints in
+# color. Written to `Core.stdout`, whose type is known, not to the global `stdout`, whose type is
+# not (a call on it dispatches at run time, which `juliac --trim` rejects). Both write to file
+# descriptor 1, so `redirect_stdout` captures it as before.
+function _log_stdout(str, color::Int)
+    if color != 256 && Base.have_color === true
+        print(Core.stdout, "\e[38;5;", color, "m", str, "\e[39m\n")
+    else
+        println(Core.stdout, str)
+    end
+    return nothing
+end
+
 for (name,level,color) in [(:trace,TRACE,7),(:debug,DEBUG,6),(:info,INFO,256),(:notice,NOTICE,256),(:warn,WARN,5),(:error,ERROR,9)]
     @eval begin
         macro $name(logger,str)
@@ -34,16 +47,15 @@ for (name,level,color) in [(:trace,TRACE,7),(:debug,DEBUG,6),(:info,INFO,256),(:
             gf = $get_file
             l = $level
             c = $color
+            io = gensym(:io)   # (the code is escaped: a plain name could shadow the caller's)
             code = quote
                 if $gl($logger) <= $l
-                    if $c == 256
-                        println($str)
-                    else
-                        printstyled($str,"\n",color=$c)
-                    end
+                    $_log_stdout($str, $c)
                 end
-                if $gf($logger) != nothing && $gfl($logger) <= $l
-                    println($gf($logger),$str)
+                # bound to a local, so that the `nothing` check narrows its type
+                $io = $gf($logger)
+                if $io !== nothing && $gfl($logger) <= $l
+                    println($io, $str)
                 end
             end
             esc(code)
@@ -238,7 +250,8 @@ function _phase_of(cnt, depth::Int)
     return d == depth - 1 ? field : :none
 end
 
-@kwdef mutable struct MadNLPCounters
+# `TM`: the timer's type, so that the calls on it in the timed regions are dispatched statically
+@kwdef mutable struct MadNLPCounters{TM <: AbstractTimer}
     k::Int = 0 # total iteration counter
     l::Int = 0 # backtracking line search counter
     t::Int = 0 # restoration phase counter
@@ -246,7 +259,7 @@ end
     tiny_step::Bool = false # the last accepted step was tiny relative to the iterate
 
     start_time::Float64 # seconds on the monotonic clock (_now)
-    timer::AbstractTimer = WallTimer()
+    timer::TM = WallTimer()
     region_depth::Int = 0                                   # open timed regions
     phases::Vector{Tuple{Symbol, Int}} = Tuple{Symbol, Int}[]  # open phases and their depths
 

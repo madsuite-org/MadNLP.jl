@@ -66,8 +66,11 @@ struct ScaledSparseKKTSystem{T, VT, MT, QN, LS, VI, VI32} <: AbstractReducedKKTS
 end
 
 # Build KKT system directly from SparseCallback
-function create_kkt_system(::Type{ScaledSparseKKTSystem}, cb::SparseCallback{T, VT}, linear_solver::Type; kwargs...) where {T, VT}
-    d = _sparse_augmented_data(cb, linear_solver; kwargs...)
+function create_kkt_system(
+    ::Type{ScaledSparseKKTSystem}, cb::SparseCallback{T, VT}, linear_solver::Type;
+    hessian_approximation = ExactHessian, kwargs...,
+) where {T, VT}
+    d = _sparse_augmented_data(cb, linear_solver, hessian_approximation; kwargs...)
     aug = d.aug_raw
     scaled_aug_raw = SparseMatrixCOO(aug.m, aug.n, aug.I, aug.J, copy(aug.V))
     return ScaledSparseKKTSystem(
