@@ -452,18 +452,18 @@ create_callback(::Type{CB}, nlp::AbstractNLPModel, ::Type{FVT}, ::Type{EQT}) whe
 
 function create_callback(
     ::Type{SparseCallback},
-    nlp::AbstractNLPModel;
+        nlp::AbstractNLPModel;
     fixed_variable_treatment = MakeParameter,
     equality_treatment = EnforceEquality,
-)
+    )
     return create_callback(SparseCallback, nlp, fixed_variable_treatment, equality_treatment)
 end
 function create_callback(
-    ::Type{SparseCallback},
-    nlp::AbstractNLPModel{T,VT},
-    fixed_variable_treatment::Type{FVT},
-    equality_treatment::Type{EQT},
-) where {T,VT,FVT,EQT}
+        ::Type{SparseCallback},
+        nlp::AbstractNLPModel{T, VT},
+        fixed_variable_treatment::Type{FVT},
+        equality_treatment::Type{EQT},
+    ) where {T, VT, FVT, EQT}
     n = get_nvar(nlp)
     m = get_ncon(nlp)
     nnzj = get_nnzj(nlp.meta)
@@ -558,18 +558,18 @@ end
 
 function create_callback(
     ::Type{DenseCallback},
-    nlp::AbstractNLPModel;
+        nlp::AbstractNLPModel;
     fixed_variable_treatment = MakeParameter,
     equality_treatment = EnforceEquality,
-)
+    )
     return create_callback(DenseCallback, nlp, fixed_variable_treatment, equality_treatment)
 end
 function create_callback(
-    ::Type{DenseCallback},
-    nlp::AbstractNLPModel{T,VT},
-    fixed_variable_treatment::Type{FVT},
-    equality_treatment::Type{EQT},
-) where {T,VT,FVT,EQT}
+        ::Type{DenseCallback},
+        nlp::AbstractNLPModel{T, VT},
+        fixed_variable_treatment::Type{FVT},
+        equality_treatment::Type{EQT},
+    ) where {T, VT, FVT, EQT}
     n = get_nvar(nlp)
     m = get_ncon(nlp)
 

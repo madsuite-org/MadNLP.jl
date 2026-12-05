@@ -11,9 +11,9 @@ mutable struct MadNLPSolver{
     Iterator <: AbstractIterator{T},
     IC <: AbstractInertiaCorrector,
     KKTVec <: AbstractKKTVector{T, VT},
-    ICB,
-    BU <: AbstractBarrierUpdate{T},
-    CNT <: MadNLPCounters,
+        ICB,
+        BU <: AbstractBarrierUpdate{T},
+        CNT <: MadNLPCounters,
     } <: AbstractMadNLPSolver{T}
 
     nlp::Model
@@ -164,11 +164,11 @@ constructor in place of `options.interior_point.kkt_options` and the factorizati
 barrier update of the options, for its concrete type.
 """
 function build_solver(
-    nlp::AbstractNLPModel{T, VT}, options::NamedTuple,
-    ::Type{CB}, ::Type{KKT}, ::Type{LS}, ::Type{IT}, ::Type{ICM}, ::Type{HA}, ::Type{FVT}, ::Type{EQT};
-    kkt_options::NamedTuple = (;),
-    barrier::AbstractBarrierUpdate = options.interior_point.barrier,
-) where {T, VT, CB, KKT, LS, IT, ICM, HA, FVT, EQT}
+        nlp::AbstractNLPModel{T, VT}, options::NamedTuple,
+        ::Type{CB}, ::Type{KKT}, ::Type{LS}, ::Type{IT}, ::Type{ICM}, ::Type{HA}, ::Type{FVT}, ::Type{EQT};
+        kkt_options::NamedTuple = (;),
+        barrier::AbstractBarrierUpdate = options.interior_point.barrier,
+    ) where {T, VT, CB, KKT, LS, IT, ICM, HA, FVT, EQT}
 
     ipm_opt = options.interior_point
     logger = options.logger
@@ -182,10 +182,10 @@ function build_solver(
 end
 
 function _build_solver(
-    nlp::AbstractNLPModel{T, VT}, cb::AbstractCallback, cnt::MadNLPCounters, options::NamedTuple,
-    ::Type{KKT}, ::Type{LS}, ::Type{IT}, ::Type{ICM}, ::Type{HA};
-    kkt_options::NamedTuple, barrier::AbstractBarrierUpdate,
-) where {T, VT, KKT, LS, IT, ICM, HA}
+        nlp::AbstractNLPModel{T, VT}, cb::AbstractCallback, cnt::MadNLPCounters, options::NamedTuple,
+        ::Type{KKT}, ::Type{LS}, ::Type{IT}, ::Type{ICM}, ::Type{HA};
+        kkt_options::NamedTuple, barrier::AbstractBarrierUpdate,
+    ) where {T, VT, KKT, LS, IT, ICM, HA}
     ipm_opt = options.interior_point
     logger = options.logger
 

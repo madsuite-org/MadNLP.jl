@@ -91,7 +91,7 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where T
     set_theta_max!(solver, T(1e4)*max(one(T),theta))
     set_theta_min!(solver, T(1e-4)*max(one(T),theta))
     set_mu!(solver, get_barrier(solver).mu_init)
-    set_tau!(solver, max(get_opt(solver).tau_min,one(T)-get_barrier(solver).mu_init))
+    set_tau!(solver, max(get_opt(solver).tau_min, one(T) - get_barrier(solver).mu_init))
     push!(get_filter(solver), (get_theta_max(solver),-T(Inf)))
 
     return REGULAR
@@ -131,7 +131,7 @@ function reinitialize!(solver::AbstractMadNLPSolver{T}) where T
     set_theta_max!(solver, T(1e4)*max(one(T),theta))
     set_theta_min!(solver, T(1e-4)*max(one(T),theta))
     set_mu!(solver, get_barrier(solver).mu_init)
-    set_tau!(solver, max(get_opt(solver).tau_min,one(T)-get_barrier(solver).mu_init))
+    set_tau!(solver, max(get_opt(solver).tau_min, one(T) - get_barrier(solver).mu_init))
     empty!(get_filter(solver))
     if get_RR(solver) !== nothing
         get_RR(solver).n_feasible_returns = 0

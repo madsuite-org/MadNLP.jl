@@ -9,7 +9,7 @@ const Chain = MadNLPCore.PrecompileChainModel
 # The options built directly, and the types they select passed to `build_solver` as arguments,
 # so that the solver type is known at compile time (`MadNLPSolver(nlp; options...)` is not).
 function typed_solver(nlp::NLPModels.AbstractNLPModel{T}) where {T}
-    tol = T(1e-8)
+    tol = T(1.0e-8)
     barrier = MadNLPCore.MonotoneUpdate(tol, T(10))
     opt = MadNLPCore.MadNLPOptions{T}(;
         tol, callback = MadCore.SparseCallback, kkt_system = MadCore.SparseKKTSystem,
