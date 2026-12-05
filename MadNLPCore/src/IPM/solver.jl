@@ -1315,6 +1315,7 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
                 dv = xof(v); Kd = similar(dv); mul!(Kd, Symmetric(K, uplo), dv)
                 cK = dot(dv, Kd); dK = [abs(K[i, i]) for i in axes(K, 1)]
                 rK = cK / dot(dv, dK .* dv)
+                ic === nothing || (ic.last_rq = Float64(cK / dot(dv, dv)))
                 ic === nothing || push!(ic.npc_log, (Float64(F.values[1]), Float64(F.values[end]), Float64(abs(v[1])),
                     Float64(cK / dot(dv, dv)), Float64(rK)))
                 # curvature at round-off level relative to the diagonal: the modified-pivot step
@@ -1532,7 +1533,13 @@ end
 function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     opt = get_opt(solver)
     carry = opt.npc_carry_shift && ic.steihaug
+    if carry && opt.npc_carry_alpha && isfinite(ic.dused) && get_cnt(solver).k > 0
+        a = get_alpha(solver)
+        a < one(T) && (ic.dcarry = max(ic.dcarry, ic.dused))
+        a < T(0.1) && (ic.dcarry = max(2ic.dused, opt.first_hessian_perturbation))
+    end
     δ = carry ? T(ic.dcarry) : zero(T)
+    carry && (ic.dused = NaN)
     set_del_w!(solver, δ); set_del_c!(solver, zero(T))
     δ > zero(T) && regularize_diagonal!(kkt, δ, zero(T))
     factorize_wrapper!(solver)
@@ -1545,7 +1552,11 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     if is_inertia_correct(kkt, num_pos, num_zero, num_neg)
         ic.last_stop = :none; ic.streak = 0
         if carry
-            δn = δ * opt.perturb_dec_fact
+            ic.dused = Float64(δ)
+            δ > zero(T) && (ic.dlast = Float64(δ))
+            ic.csucc += 1
+            δn = opt.npc_carry_rule === :reset ? zero(T) :
+                ic.csucc >= opt.npc_carry_hold ? (ic.csucc = 0; δ * opt.perturb_dec_fact) : δ
             ic.dcarry = δn < opt.min_hessian_perturbation ? 0.0 : Float64(δn)
         end
         solve_refine_wrapper!(get_d(solver), solver, get_p(solver), get__w4(solver)) && return true
@@ -1553,10 +1564,20 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     end
     num_zero == 0 || return fallback()   # a failed or singular factorization
     if carry
-        ic.dcarry = δ == zero(T) ? Float64(opt.first_hessian_perturbation) :
-            Float64(min(δ * opt.perturb_inc_fact, opt.max_hessian_perturbation))
+        ic.csucc = 0
+        inc = opt.npc_carry_inc > zero(T) ? opt.npc_carry_inc : opt.perturb_inc_fact
+        ic.dcarry = δ > zero(T) ? Float64(min(δ * inc, opt.max_hessian_perturbation)) :
+            ic.dlast > 0 ? Float64(max(opt.min_hessian_perturbation, opt.perturb_dec_fact * ic.dlast)) :
+            Float64(opt.first_hessian_perturbation)
     end
-    ic.steihaug && return _steihaug_step!(ic, solver, kkt, ls, num_neg)
+    if ic.steihaug
+        ic.last_rq = NaN
+        r = _steihaug_step!(ic, solver, kkt, ls, num_neg)
+        if carry && opt.npc_carry_rq && isfinite(ic.last_rq) && ic.last_rq < 0
+            ic.dcarry = Float64(min(max(ic.dcarry, δ + 2abs(ic.last_rq)), opt.max_hessian_perturbation))
+        end
+        return r
+    end
     d, p = get_d(solver), get_p(solver)
     n = size(kkt.aug_com, 1)
     K = kkt.aug_com

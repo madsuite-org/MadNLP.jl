@@ -389,6 +389,18 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     # one LDLᵀ of K + δI per iteration, δ carried over on the δ_w schedule (first_hessian_perturbation,
     # perturb_inc_fact, perturb_dec_fact): raised after a wrong inertia, lowered after a right one
     npc_carry_shift::Bool = false
+    # :reset tries δ = 0 after a right inertia and restarts from the last working δ (Ipopt's order);
+    # :decay lowers δ by perturb_dec_fact instead
+    npc_carry_rule::Symbol = :decay
+    # :decay lowers δ only after this many right inertias in a row
+    npc_carry_hold::Int = 1
+    # after a wrong inertia, raise δ by this factor (0: perturb_inc_fact)
+    npc_carry_inc::T = 0.0
+    # after a curvature step at δ, the next δ at least δ + 2|dᵀKd/dᵀd| (the detected curvature)
+    npc_carry_rq::Bool = false
+    # after a right inertia, lower δ only when that step was taken in full; keep it when the line
+    # search shortened it, double it when the step was below 0.1
+    npc_carry_alpha::Bool = false
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

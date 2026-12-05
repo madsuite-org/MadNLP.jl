@@ -123,10 +123,14 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     resolves::Int           # GLTR re-solves (trust-region backtracking) in this iteration
     total_resolves::Int
     dcarry::Float64         # npc_carry_shift: the δ_w of the next one-factorization iteration
+    dlast::Float64          # npc_carry_shift: the last δ_w > 0 that gave the right inertia
+    csucc::Int              # npc_carry_shift: right inertias in a row at the current δ_w
+    last_rq::Float64        # curvature dᵀKd/dᵀd of the last detected direction (NaN: none)
+    dused::Float64          # npc_carry_shift: δ of the previous iteration (NaN: wrong inertia there)
     npc_log::Vector{NTuple{5,Float64}}  # per curvature detection: (λ₁, largest Ritz value, |v₁|, dᵀKd/dᵀd, dᵀKd/dᵀ|diag K|d)
 end
 InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN, nothing, 0, 0, 0.0, NTuple{5,Float64}[])
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN, nothing, 0, 0, 0.0, 0.0, 0, NaN, NaN, NTuple{5,Float64}[])
 
 """
     InertiaLDLSteihaug
