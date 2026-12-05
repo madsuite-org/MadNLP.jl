@@ -122,10 +122,11 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     kry::Any                # GLTR: this iteration's Lanczos data (Q, T, β, Δ), for re-solves; nothing otherwise
     resolves::Int           # GLTR re-solves (trust-region backtracking) in this iteration
     total_resolves::Int
+    dcarry::Float64         # npc_carry_shift: the δ_w of the next one-factorization iteration
     npc_log::Vector{NTuple{5,Float64}}  # per curvature detection: (λ₁, largest Ritz value, |v₁|, dᵀKd/dᵀd, dᵀKd/dᵀ|diag K|d)
 end
 InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN, nothing, 0, 0, NTuple{5,Float64}[])
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN, nothing, 0, 0, 0.0, NTuple{5,Float64}[])
 
 """
     InertiaLDLSteihaug

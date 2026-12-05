@@ -386,6 +386,9 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     npc_rel_curvature_tol::T = 0.0
     # the pivot floor of that modified-pivot step (the preconditioner keeps the exact |D|); 0: as M
     npc_flat_floor::T = 0.0
+    # one LDLᵀ of K + δI per iteration, δ carried over on the δ_w schedule (first_hessian_perturbation,
+    # perturb_inc_fact, perturb_dec_fact): raised after a wrong inertia, lowered after a right one
+    npc_carry_shift::Bool = false
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

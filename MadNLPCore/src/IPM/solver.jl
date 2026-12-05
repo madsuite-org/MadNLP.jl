@@ -1530,18 +1530,32 @@ end
 
 # InertiaLDLNegativeCurvature: one LDLᵀ of the unregularized condensed matrix
 function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
-    set_del_w!(solver, zero(T)); set_del_c!(solver, zero(T))
+    opt = get_opt(solver)
+    carry = opt.npc_carry_shift && ic.steihaug
+    δ = carry ? T(ic.dcarry) : zero(T)
+    set_del_w!(solver, δ); set_del_c!(solver, zero(T))
+    δ > zero(T) && regularize_diagonal!(kkt, δ, zero(T))
     factorize_wrapper!(solver)
     ls = kkt.linear_solver
-    MadCore.is_factorized(ls) || return inertia_correction!(ic.base, solver; factorized = true)
+    # the fallback to the δ_w schedule starts from the unshifted matrix
+    fallback() = δ > zero(T) ? (regularize_diagonal!(kkt, -δ, zero(T)); set_del_w!(solver, zero(T));
+        inertia_correction!(ic.base, solver)) : inertia_correction!(ic.base, solver; factorized = true)
+    MadCore.is_factorized(ls) || return fallback()
     num_pos, num_zero, num_neg = inertia(ls)
     if is_inertia_correct(kkt, num_pos, num_zero, num_neg)
         ic.last_stop = :none; ic.streak = 0
+        if carry
+            δn = δ * opt.perturb_dec_fact
+            ic.dcarry = δn < opt.min_hessian_perturbation ? 0.0 : Float64(δn)
+        end
         solve_refine_wrapper!(get_d(solver), solver, get_p(solver), get__w4(solver)) && return true
-        return inertia_correction!(ic.base, solver; factorized = true)
+        return fallback()
     end
-    num_zero == 0 || return inertia_correction!(ic.base, solver; factorized = true)   # a failed or singular factorization
-    opt = get_opt(solver)
+    num_zero == 0 || return fallback()   # a failed or singular factorization
+    if carry
+        ic.dcarry = δ == zero(T) ? Float64(opt.first_hessian_perturbation) :
+            Float64(min(δ * opt.perturb_inc_fact, opt.max_hessian_perturbation))
+    end
     ic.steihaug && return _steihaug_step!(ic, solver, kkt, ls, num_neg)
     d, p = get_d(solver), get_p(solver)
     n = size(kkt.aug_com, 1)
