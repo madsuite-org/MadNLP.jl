@@ -167,6 +167,15 @@ module MadCoreAppleAccelerateExt
         return true
     end
 
+    # Undo `improve!`. libSparse refactorizes with the numeric options of its first factorization, so
+    # restoring the pivot tolerance needs a factorization from scratch, which also redoes the analysis.
+    function reset!(M::AccelerateState; reanalyze::Bool = false)
+        nfoptions = _numeric_options(eltype(M.tril), M.opt)
+        M.refresh |= reanalyze || nfoptions.pivotTolerance != M.nfoptions.pivotTolerance
+        M.nfoptions = nfoptions
+        return M
+    end
+
     introduce(M::AccelerateState) = "Apple Accelerate ($(M.opt.accelerate_factorization))"
 
     MadCore.default_options(::Type{AccelerateState}) = AccelerateOptions()

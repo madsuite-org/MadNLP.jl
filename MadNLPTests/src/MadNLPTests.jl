@@ -48,6 +48,13 @@ function test_linear_solver(solver, T; kwargs...)
     end
     x = MadNLP.solve_linear_system!(M,copy(b))
     @test solcmp(x,sol)
+    # reset! (after improve!), and with reanalyze, leave a solver that factorizes and solves again
+    for reanalyze in (false, true)
+        @test MadNLP.reset!(M; reanalyze) === M
+        MadNLP.factorize!(M)
+        @test solcmp(MadNLP.solve_linear_system!(M, copy(b)), sol)
+    end
+    return M
 end
 
 function test_kkt_system(kkt, cb)

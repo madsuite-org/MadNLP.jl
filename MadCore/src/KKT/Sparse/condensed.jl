@@ -21,6 +21,11 @@
     hold_until::Int = 0           # no retry before this iteration (watchdog)
 end
 
+# The state of a new EqualityShift, with the same options
+reset!(e::EqualityShift{T}) where {T} = _copyto_fields!(
+    e, EqualityShift{T}(; e.base, e.retry, e.factor, e.count, e.max, e.backoff_max, e.window, e.hold, e.ratio),
+)
+
 
 """
     SparseCondensedKKTSystem{T, VT, MT, QN} <: AbstractCondensedKKTSystem{T, VT, MT, QN}
@@ -202,6 +207,12 @@ GPU backends add a method; the default is `nothing`.
 get_sparse_condensed_ext(::Type{Vector{T}},args...) where T = nothing
 
 num_variables(kkt::SparseCondensedKKTSystem) = length(kkt.pr_diag)
+function reset!(kkt::SparseCondensedKKTSystem; reanalyze::Bool = false)
+    @invoke reset!(kkt::AbstractKKTSystem; reanalyze)
+    reset!(kkt.eq_shift)
+    return kkt
+end
+
 # the condensed matrix is positive definite
 function is_inertia_correct(kkt::SparseCondensedKKTSystem, num_pos, num_zero, num_neg)
     return (num_zero == 0) && (num_pos == size(kkt.hess_com, 1)) && (num_neg == 0)

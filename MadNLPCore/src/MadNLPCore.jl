@@ -17,7 +17,8 @@ import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIt
     UserCallbackRobust, blas_num_threads, create_timer, default_dense_solver,
     has_constraints, is_dense_callback, is_valid, mul_hess_blk!, parse_option,
     set_blas_num_threads, timer_flush!, _now, _reset_regions!, attach_counters!,
-    inertia_retry!, get_kkt, input_type, is_inertia, should_regularize_dual, get_iterator
+    inertia_retry!, get_kkt, input_type, is_inertia, should_regularize_dual, get_iterator,
+    _copy_meta!, _check_structure
 import NLPModels: AbstractNLPModel, get_x0, obj
 import Printf: @sprintf
 

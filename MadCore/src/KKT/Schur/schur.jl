@@ -898,6 +898,20 @@ function get_slack_regularization(kkt::SchurComplementKKTSystem)
     return view(kkt.pr_diag, n+1:n+ns_ineq)
 end
 
+function initialize!(kkt::SchurComplementKKTSystem{T}) where {T}
+    @invoke initialize!(kkt::AbstractKKTSystem)
+    fill!(nonzeros(kkt.hess_csc), zero(T)) # so that mul! in the initial primal-dual solve has no effect
+    return
+end
+
+function reset!(kkt::SchurComplementKKTSystem; reanalyze::Bool = false)
+    @invoke reset!(kkt::AbstractKKTSystem; reanalyze)
+    for scenario_solver in kkt.scenario_solvers
+        reset!(scenario_solver; reanalyze)
+    end
+    return kkt
+end
+
 function is_inertia_correct(kkt::SchurComplementKKTSystem, num_pos, num_zero, num_neg)
     return (num_zero == 0) && (num_pos == size(kkt.aug_com, 1))
 end

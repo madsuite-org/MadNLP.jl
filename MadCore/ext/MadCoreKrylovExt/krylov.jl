@@ -62,6 +62,13 @@ function KrylovState(
     return KrylovState(kkt, op, prec, workspace, convert(KrylovOptions{T}, opt), cnt, logger)
 end
 
+# The operator's and the preconditioner's vectors keep the last product, which a product with
+# `beta = 0` may not overwrite (a NaN left in them stays NaN): zero them, as in a new iterator.
+function MadCore.reset!(it::KrylovState{T}) where {T}
+    foreach(v -> fill!(full(v), zero(T)), (it.op.x, it.op.y, it.prec.x))
+    return it
+end
+
 default_options(::Type{KrylovState}, tol) =
     KrylovOptions(krylov_tol = tol^(5 / 4), krylov_acceptable_tol = tol^(5 / 8))
 
