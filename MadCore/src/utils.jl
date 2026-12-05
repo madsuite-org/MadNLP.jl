@@ -26,6 +26,20 @@ get_file_level(logger::MadNLPLogger) = logger.file_print_level
 get_file(logger::MadNLPLogger) = logger.file
 finalize(logger::MadNLPLogger) = logger.file != nothing && close(logger.file)
 
+# A log line to the process's standard output, in color `color` (256: none) when Julia prints in
+# color to a terminal, as `printstyled` does. Written to `Core.stdout`, whose type is known, not to
+# the global `stdout`, whose type is not (a call on it dispatches at run time, which `juliac --trim`
+# rejects; an `isa` test on it does not). Both write to file descriptor 1, so `redirect_stdout`
+# captures it as before.
+function _log_stdout(str, color::Int)
+    if color != 256 && Base.have_color === true && stdout isa Base.TTY
+        print(Core.stdout, "\e[38;5;", color, "m", str, "\e[39m\n")
+    else
+        println(Core.stdout, str)
+    end
+    return nothing
+end
+
 for (name,level,color) in [(:trace,TRACE,7),(:debug,DEBUG,6),(:info,INFO,256),(:notice,NOTICE,256),(:warn,WARN,5),(:error,ERROR,9)]
     @eval begin
         macro $name(logger,str)
@@ -34,26 +48,20 @@ for (name,level,color) in [(:trace,TRACE,7),(:debug,DEBUG,6),(:info,INFO,256),(:
             gf = $get_file
             l = $level
             c = $color
+            io = gensym(:io)   # (the code is escaped: a plain name could shadow the caller's)
             code = quote
                 if $gl($logger) <= $l
-                    if $c == 256
-                        println($str)
-                    else
-                        printstyled($str,"\n",color=$c)
-                    end
+                    $_log_stdout($str, $c)
                 end
-                if $gf($logger) != nothing && $gfl($logger) <= $l
-                    println($gf($logger),$str)
+                # bound to a local, so that the `nothing` check narrows its type
+                $io = $gf($logger)
+                if $io !== nothing && $gfl($logger) <= $l
+                    println($io, $str)
                 end
             end
             esc(code)
         end
     end
-end
-
-# Wrapper around BLAS.scal! using an explicit length and stride.
-function _scal!(a::T, x::AbstractVector{T}) where T
-    return BLAS.scal!(length(x), a, x, 1)
 end
 
 # BLAS
@@ -106,7 +114,13 @@ macro blas_safe_threads(args...)
 end
 
 # unsafe wrap
-function _madnlp_unsafe_wrap(vec::VT, n, shift=1) where VT
+"""
+    _madnlp_unsafe_wrap(vec, n, shift = 1)
+
+Return an array of length `n` that shares memory with `vec`, starting at index `shift`.
+The caller must keep `vec` alive.
+"""
+function _madnlp_unsafe_wrap(vec::VT, n, shift = 1) where {VT}
     return unsafe_wrap(VT, pointer(vec,shift), n)
 end
 
@@ -120,8 +134,8 @@ Accumulates the time spent in a code region into a `Float64` field of
 `MadNLPCounters`. A timer implements [`timer_start!`](@ref),
 [`timer_stop!`](@ref) and [`timer_flush!`](@ref); [`create_timer`](@ref)
 picks the timer for a vector type. Regions may nest. The timer keeps the start
-marks itself, so a call through the abstract `MadNLPCounters.timer` field does
-not allocate. `timer_stop!` also takes the phase the region runs in, whose field
+marks itself, so its calls do not allocate; `MadNLPCounters` holds it with its
+concrete type, so they are also dispatched statically. `timer_stop!` also takes the phase the region runs in, whose field
 it subtracts the region's time from (see [`@phase_region`](@ref)), and a timer may
 define `_reset_timer!` to drop regions left open by an exception.
 """
@@ -237,7 +251,8 @@ function _phase_of(cnt, depth::Int)
     return d == depth - 1 ? field : :none
 end
 
-@kwdef mutable struct MadNLPCounters
+# `TM`: the timer's type, so that the calls on it in the timed regions are dispatched statically
+@kwdef mutable struct MadNLPCounters{TM <: AbstractTimer}
     k::Int = 0 # total iteration counter
     l::Int = 0 # backtracking line search counter
     t::Int = 0 # restoration phase counter
@@ -245,7 +260,7 @@ end
     tiny_step::Bool = false # the last accepted step was tiny relative to the iterate
 
     start_time::Float64 # seconds on the monotonic clock (_now)
-    timer::AbstractTimer = WallTimer()
+    timer::TM = WallTimer()
     region_depth::Int = 0                                   # open timed regions
     phases::Vector{Tuple{Symbol, Int}} = Tuple{Symbol, Int}[]  # open phases and their depths
 
@@ -304,7 +319,7 @@ end
 end
 
 """
-    timing_callbacks(ips::MadNLPSolver; ntrials=10)
+    timing_callbacks(solver::AbstractMadNLPSolver; ntrials=10)
 
 Return the average timings spent in each callback for `ntrials` different trials.
 Results are returned inside a named-tuple.
@@ -313,11 +328,11 @@ Results are returned inside a named-tuple.
 function timing_callbacks(ips; ntrials=10)
     t_f, t_c, t_g, t_j, t_h = (0.0, 0.0, 0.0, 0.0, 0.0)
     for _ in 1:ntrials
-        t_f += @elapsed eval_f_wrapper(ips, ips.x)
-        t_c += @elapsed eval_cons_wrapper!(ips, ips.c, ips.x)
-        t_g += @elapsed eval_grad_f_wrapper!(ips, ips.f,ips.x)
-        t_j += @elapsed eval_jac_wrapper!(ips, ips.kkt, ips.x)
-        t_h += @elapsed eval_lag_hess_wrapper!(ips, ips.kkt, ips.x, ips.y)
+        t_f += @elapsed eval_f_wrapper(ips, get_x(ips))
+        t_c += @elapsed eval_cons_wrapper!(ips, get_c(ips), get_x(ips))
+        t_g += @elapsed eval_grad_f_wrapper!(ips, get_f(ips),get_x(ips))
+        t_j += @elapsed eval_jac_wrapper!(ips, get_kkt(ips), get_x(ips))
+        t_h += @elapsed eval_lag_hess_wrapper!(ips, get_kkt(ips), get_x(ips), get_y(ips))
     end
     return (
         time_eval_objective   = t_f / ntrials,
@@ -329,7 +344,7 @@ function timing_callbacks(ips; ntrials=10)
 end
 
 """
-    timing_linear_solver(ips::MadNLPSolver; ntrials=10)
+    timing_linear_solver(solver::AbstractMadNLPSolver; ntrials=10)
 
 Return the average timings spent in the linear solver for `ntrials` different trials.
 Results are returned inside a named-tuple.
@@ -338,9 +353,9 @@ Results are returned inside a named-tuple.
 function timing_linear_solver(ips; ntrials=10)
     t_build, t_factorize, t_backsolve = (0.0, 0.0, 0.0)
     for _ in 1:ntrials
-        t_build     += @elapsed build_kkt!(ips.kkt)
-        t_factorize += @elapsed factorize_kkt!(ips.kkt)
-        t_backsolve += @elapsed solve_kkt!(ips.kkt, ips.d)
+        t_build     += @elapsed build_kkt!(get_kkt(ips))
+        t_factorize += @elapsed factorize_kkt!(get_kkt(ips))
+        t_backsolve += @elapsed solve_kkt!(get_kkt(ips), get_d(ips))
     end
     return (
         time_build_kkt = t_build / ntrials,
@@ -350,7 +365,7 @@ function timing_linear_solver(ips; ntrials=10)
 end
 
 """
-    timing_madnlp(ips::MadNLPSolver; ntrials=10)
+    timing_madnlp(solver::AbstractMadNLPSolver; ntrials=10)
 
 Return the average time spent in the callbacks and in the linear solver,
 for `ntrials` different trials.

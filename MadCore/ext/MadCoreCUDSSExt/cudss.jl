@@ -141,7 +141,7 @@ function CUDSSState(
     view = 'U'
     structure = 'G'
     # We need view = 'F' for the sparse LU decomposition
-    (opt.cudss_algorithm == MadCore.LU) && error(logger, "The sparse LU of cuDSS is not supported.")
+    (opt.cudss_algorithm == MadCore.LU) && error("The sparse LU of cuDSS is not supported.")
     (opt.cudss_algorithm == MadCore.CHOLESKY) && (structure = "SPD")
     (opt.cudss_algorithm == MadCore.LDL) && (structure = "S")
 

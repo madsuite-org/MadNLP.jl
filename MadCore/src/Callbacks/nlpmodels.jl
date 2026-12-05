@@ -130,6 +130,10 @@ or removed (`MakeParameter`). The option `equality_treatment`
 decides if the equality constraints are kept as is
 (`EnforceEquality`) or relaxed (`RelaxEquality`).
 
+The solver calls `create_callback(Callback, nlp, fixed_variable_treatment, equality_treatment)`
+with the treatments as positional types, so that the callback is inferred; a callback type that
+defines only the keyword method is reached through it.
+
 """
 function create_callback end
 
@@ -217,15 +221,34 @@ struct DenseCallback{
     ind_uub::VI
 end
 
+"""
+    create_array(cb::AbstractCallback, args...)
+
+Allocate an uninitialized array of the same array type as the model's initial point.
+`args` are passed to `similar`, e.g. `create_array(cb, Int32, n)`.
+"""
 create_array(cb::AbstractCallback, args...) = similar(get_x0(cb.nlp), args...)
 
 #=
     Scaling
 =#
+"""
+    set_obj_scale!(obj_scale, f, max_gradient)
+
+Set `obj_scale[]` so that the scaled objective gradient `f` has an infinity norm of at
+most `max_gradient`. The scaling factor is at most 1.
+"""
 function set_obj_scale!(obj_scale, f::VT, max_gradient) where {T,VT<:AbstractVector{T}}
     return obj_scale[] = min(one(T), max_gradient / norm(f, Inf))
 end
 
+"""
+    set_con_scale_sparse!(con_scale, jac_I, jac_buffer, max_gradient)
+
+Set `con_scale` so that each row of the Jacobian, stored in coordinate format with row
+indices `jac_I` and values `jac_buffer`, has an infinity norm of at most `max_gradient`.
+The scaling factors are at most 1.
+"""
 function set_con_scale_sparse!(
     con_scale::VT,
     jac_I,
@@ -233,16 +256,21 @@ function set_con_scale_sparse!(
     max_gradient,
 ) where {T,VT<:AbstractVector{T}}
     fill!(con_scale, one(T))
-    _set_con_scale_sparse!(con_scale, jac_I, jac_buffer)
+    update_con_scale_sparse!(con_scale, jac_I, jac_buffer)
     return map!(x -> min(one(T), max_gradient / x), con_scale, con_scale)
 end
-function _set_con_scale_sparse!(con_scale, jac_I, jac_buffer)
+function update_con_scale_sparse!(con_scale, jac_I, jac_buffer)
     @inbounds @simd for i in 1:length(jac_I)
         row = jac_I[i]
         con_scale[row] = max(con_scale[row], abs(jac_buffer[i]))
     end
 end
 
+"""
+    set_jac_scale_sparse!(jac_scale, con_scale, jac_I)
+
+Expand the row scaling `con_scale` to the nonzeros of the Jacobian.
+"""
 function set_jac_scale_sparse!(
     jac_scale::VT,
     con_scale,
@@ -263,6 +291,13 @@ function set_con_scale_dense!(
         )
 end
 
+"""
+    create_sparse_fixed_handler(fixed_variable_treatment, nlp, jac_I, jac_J, hess_I, hess_J, hess_buffer)
+
+Build the handler of the fixed variables used by [`SparseCallback`](@ref). Return the handler,
+the number of variables, and the numbers of nonzeros of the Jacobian and the Hessian after
+the treatment.
+"""
 function create_sparse_fixed_handler(
     fixed_variable_treatment::Type{MakeParameter},
     nlp,
@@ -366,7 +401,7 @@ function create_sparse_fixed_handler(
     return fixed_handler, n, get_nnzj(nlp.meta), get_nnzh(nlp.meta)
 end
 
-function _parse_indexes(lvar::AbstractVector{T}, uvar, lcon, ucon, equality_treatment) where {T}
+function parse_indexes(lvar::AbstractVector{T}, uvar, lcon, ucon, equality_treatment) where {T}
     m = length(lcon)
     if m > 0
         if equality_treatment == EnforceEquality
@@ -409,12 +444,26 @@ end
     Constructors
 =#
 
+# The treatments as positional types (a type passed as a keyword argument is a value of type
+# `DataType` in the method, so what depends on it is not inferred, as `juliac --trim` requires).
+# A callback type without a positional method takes its keyword one.
+create_callback(::Type{CB}, nlp::AbstractNLPModel, ::Type{FVT}, ::Type{EQT}) where {CB, FVT, EQT} =
+    create_callback(CB, nlp; fixed_variable_treatment = FVT, equality_treatment = EQT)
+
 function create_callback(
     ::Type{SparseCallback},
-    nlp::AbstractNLPModel{T,VT};
+    nlp::AbstractNLPModel;
     fixed_variable_treatment = MakeParameter,
     equality_treatment = EnforceEquality,
-) where {T,VT}
+)
+    return create_callback(SparseCallback, nlp, fixed_variable_treatment, equality_treatment)
+end
+function create_callback(
+    ::Type{SparseCallback},
+    nlp::AbstractNLPModel{T,VT},
+    fixed_variable_treatment::Type{FVT},
+    equality_treatment::Type{EQT},
+) where {T,VT,FVT,EQT}
     n = get_nvar(nlp)
     m = get_ncon(nlp)
     nnzj = get_nnzj(nlp.meta)
@@ -475,7 +524,7 @@ function create_callback(
         uvar = uvar[ind_free]
     end
 
-    indexes = _parse_indexes(lvar, uvar, lcon, ucon, equality_treatment)
+    indexes = parse_indexes(lvar, uvar, lcon, ucon, equality_treatment)
 
     return SparseCallback(
         nlp,
@@ -509,10 +558,18 @@ end
 
 function create_callback(
     ::Type{DenseCallback},
-    nlp::AbstractNLPModel{T,VT};
+    nlp::AbstractNLPModel;
     fixed_variable_treatment = MakeParameter,
     equality_treatment = EnforceEquality,
-) where {T,VT}
+)
+    return create_callback(DenseCallback, nlp, fixed_variable_treatment, equality_treatment)
+end
+function create_callback(
+    ::Type{DenseCallback},
+    nlp::AbstractNLPModel{T,VT},
+    fixed_variable_treatment::Type{FVT},
+    equality_treatment::Type{EQT},
+) where {T,VT,FVT,EQT}
     n = get_nvar(nlp)
     m = get_ncon(nlp)
 
@@ -534,18 +591,12 @@ function create_callback(
     lcon = get_lcon(nlp)
     ucon = get_ucon(nlp)
 
-    indexes = _parse_indexes(lvar, uvar, lcon, ucon, equality_treatment)
+    # Under MakeParameter the fixed variables are kept, but not their bounds
+    kept_lvar, kept_uvar = _kept_bounds(fixed_handler, lvar, uvar)
+    indexes = parse_indexes(kept_lvar, kept_uvar, lcon, ucon, equality_treatment)
 
     # Get fixed variables
     ind_fixed = findall(lvar .== uvar)
-    if length(ind_fixed) > 0 && fixed_variable_treatment == MakeParameter
-        # Keep fixed variables but remove them from lb/ub
-        ind_lb = findall((indexes.xl .!= -T(Inf)) .* (indexes.xl .!= indexes.xu))
-        ind_ub = findall((indexes.xu .!= T(Inf)) .* (indexes.xl .!= indexes.xu))
-    else
-        ind_lb = indexes.ind_lb
-        ind_ub = indexes.ind_ub
-    end
 
     return DenseCallback(
         nlp,
@@ -561,11 +612,17 @@ function create_callback(
         indexes.ind_eq,
         indexes.ind_ineq,
         ind_fixed,
-        ind_lb,
-        ind_ub,
+        indexes.ind_lb,
+        indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
     )
+end
+
+_kept_bounds(fixed_handler::AbstractFixedVariableTreatment, lvar, uvar) = (lvar, uvar)
+function _kept_bounds(fixed_handler::MakeParameter{<:Any, VT}, lvar, uvar) where {T, VT <: AbstractVector{T}}
+    fixed = lvar .== uvar
+    return ifelse.(fixed, -T(Inf), lvar), ifelse.(fixed, T(Inf), uvar)
 end
 
 #=
@@ -575,17 +632,17 @@ end
 # Constant subtracted from each constraint. Under `RelaxEquality` every row is a
 # slack row whose bounds carry the right-hand side, so the constant is zero and the
 # relaxation is applied once, to the slack bounds.
-function _treat_equality_initialize!(::EnforceEquality, rhs, lcon, ucon)
+function treat_equality_initialize!(::EnforceEquality, rhs, lcon, ucon)
     rhs .= (lcon .== ucon) .* lcon
     return
 end
-function _treat_equality_initialize!(::RelaxEquality, rhs, lcon, ucon)
+function treat_equality_initialize!(::RelaxEquality, rhs, lcon, ucon)
     fill!(rhs, zero(eltype(rhs)))
     return
 end
 # Initiate fixed variables. By default, do nothing.
-function _treat_fixed_variable_initialize!(cb::AbstractCallback, x0, lvar, uvar) end
-function _treat_fixed_variable_initialize!(
+function treat_fixed_variable_initialize!(cb::AbstractCallback, x0, lvar, uvar) end
+function treat_fixed_variable_initialize!(
     cb::DenseCallback{T, VT, VI, NLP, FH},
     x0,
     lvar,
@@ -618,22 +675,22 @@ function initialize!(
     grad_buffer = cb.grad_buffer
 
     x0 .= get_x0(cb)
-    y0 .= get_y0(cb)
+    pack_y!(y0, cb, get_y0(cb))
     lvar .= get_lvar(cb)
     uvar .= get_uvar(cb)
     lcon = get_lcon(nlp)
     ucon = get_ucon(nlp)
 
-    _treat_fixed_variable_initialize!(cb, x0, lvar, uvar)
+    treat_fixed_variable_initialize!(cb, x0, lvar, uvar)
 
     set_initial_bounds!(lvar, uvar, tol)
     initialize_variables!(x0, lvar, uvar, bound_push, bound_fac)
 
-    _eval_cons_wrapper!(cb, x0, con_buffer)
+    eval_cons_callback!(cb, x0, con_buffer)
 
     slack(xl) .= view(lcon, ind_ineq)
     slack(xu) .= view(ucon, ind_ineq)
-    _treat_equality_initialize!(cb.equality_handler, rhs, lcon, ucon)
+    treat_equality_initialize!(cb.equality_handler, rhs, lcon, ucon)
     copyto!(slack(x), @view(con_buffer[ind_ineq]))
 
     set_initial_bounds!(slack(xl), slack(xu), tol)
@@ -645,7 +702,18 @@ end
     Getters
 =#
 
+"""
+    n_variables(cb::AbstractCallback)
+
+Return the number of variables seen by the solver. This excludes the variables removed
+by [`MakeParameter`](@ref).
+"""
 n_variables(cb::AbstractCallback) = get_nvar(cb.nlp)
+"""
+    n_constraints(cb::AbstractCallback)
+
+Return the number of constraints of the model.
+"""
 n_constraints(cb::AbstractCallback) = get_ncon(cb.nlp)
 get_x0(cb::AbstractCallback) = get_x0(cb.nlp)
 get_y0(cb::AbstractCallback) = get_y0(cb.nlp)
@@ -653,18 +721,53 @@ get_lvar(cb::AbstractCallback) = get_lvar(cb.nlp)
 get_uvar(cb::AbstractCallback) = get_uvar(cb.nlp)
 # Getters to unpack solution
 unpack_obj(cb::AbstractCallback, obj_val) = cb.obj_sign * obj_val ./ cb.obj_scale[]
+"""
+    unpack_cons!(c_full, cb::AbstractCallback, c)
+
+Store in `c_full` the constraints `c` without the scaling of `cb`.
+"""
 function unpack_cons!(c_full::AbstractVector, cb::AbstractCallback, c::AbstractVector)
     c_full .= c ./ cb.con_scale
 end
+"""
+    unpack_x!(x_full, cb::AbstractCallback, x)
+
+Store in `x_full` the primal solution `x` in the variables of the original model.
+"""
 function unpack_x!(x_full, cb::AbstractCallback, x)
     x_full .= x
 end
+"""
+    unpack_z!(z_full, cb::AbstractCallback, z)
+
+Store in `z_full` the bound multipliers `z` in the sign and scale of the original model.
+"""
 function unpack_z!(z_full, cb::AbstractCallback, z)
     z_full .= z .* (cb.obj_sign / cb.obj_scale[])
 end
+"""
+    unpack_y!(y_full, cb::AbstractCallback, y)
+
+Store in `y_full` the constraint multipliers `y` in the sign and scale of the original model.
+"""
 function unpack_y!(y_full, cb::AbstractCallback, y)
     y_full .= (y .* cb.con_scale) .* (cb.obj_sign / cb.obj_scale[])
 end
+
+function pack_cons!(c, cb::AbstractCallback, c_full)
+    return c .= c_full .* cb.con_scale
+end
+function pack_x!(x, cb::AbstractCallback, x_full)
+    return _set_fixed_values!(cb.fixed_handler, x .= x_full, get_lvar(cb.nlp))
+end
+function pack_z!(z, cb::AbstractCallback, z_full)
+    return z .= z_full .* (cb.obj_scale[] * cb.obj_sign)
+end
+function pack_y!(y, cb::AbstractCallback, y_full)
+    return y .= y_full .* (cb.obj_scale[] * cb.obj_sign) ./ cb.con_scale
+end
+_set_fixed_values!(fixed_handler::AbstractFixedVariableTreatment, x, lvar) = x
+_set_fixed_values!(fixed_handler::MakeParameter, x, lvar) = (x[fixed_handler.fixed] .= view(lvar, fixed_handler.fixed); x)
 
 # N.B.: Special getters if we use SparseCallback with a MakeParameter fixed_handler,
 # as the dimension of the problem is reduced.
@@ -687,12 +790,18 @@ function get_uvar(cb::SparseCallback{T, VT, VI, NLP, FH}) where {T, VT, VI, NLP,
     return xu[free]
 end
 function unpack_x!(x_full, cb::SparseCallback{T, VT, VI, NLP, FH}, x) where {T, VT, VI, NLP, FH<:MakeParameter}
-    _update_x!(cb.fixed_handler, x)
+    update_x!(cb.fixed_handler, x)
     x_full .= cb.fixed_handler.x_full
 end
 function unpack_z!(z_full, cb::SparseCallback{T, VT, VI, NLP, FH}, z) where {T, VT, VI, NLP, FH<:MakeParameter}
     free = cb.fixed_handler.free
     z_full[free] .= z .* (cb.obj_sign / cb.obj_scale[])
+end
+function pack_x!(x, cb::SparseCallback{T, VT, VI, NLP, FH}, x_full) where {T, VT, VI, NLP, FH <: MakeParameter}
+    return x .= view(x_full, cb.fixed_handler.free)
+end
+function pack_z!(z, cb::SparseCallback{T, VT, VI, NLP, FH}, z_full) where {T, VT, VI, NLP, FH <: MakeParameter}
+    return z .= view(z_full, cb.fixed_handler.free) .* (cb.obj_scale[] * cb.obj_sign)
 end
 
 
@@ -700,6 +809,12 @@ end
 # when the scale is a dual number (`Inf * 0`).
 _scale_bound(bound, scale) = isfinite(bound) ? bound * scale : bound
 
+"""
+    set_scaling!(cb::AbstractCallback, x, xl, xu, y, rhs, ind_ineq, nlp_scaling_max_gradient)
+
+Compute the scaling of the objective and the constraints of `cb` from the gradient and the
+Jacobian at `x`, and apply it to `y`, `rhs` and the slacks of `x`, `xl` and `xu`.
+"""
 function set_scaling!(
     cb::SparseCallback,
     x,
@@ -721,16 +836,16 @@ function set_scaling!(
 
     # Set scaling
     jac = similar(con_buffer, cb.nnzj)
-    _eval_jac_wrapper!(cb, x0, jac)
+    eval_jac_callback!(cb, x0, jac)
     set_con_scale_sparse!(con_scale, cb.jac_I, jac, nlp_scaling_max_gradient)
     set_jac_scale_sparse!(jac_scale, con_scale, cb.jac_I)
 
-    _eval_grad_f_wrapper!(cb, x0, grad_buffer)
+    eval_grad_f_callback!(cb, x0, grad_buffer)
     set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
 
     con_scale_slk = @view(con_scale[ind_ineq])
-    y0 ./= con_scale
-    rhs .*= con_scale
+    y0 .*= obj_scale[] ./ con_scale
+    pack_cons!(rhs, cb, rhs)
     slack(x) .*= con_scale_slk
     slack(xl) .= _scale_bound.(slack(xl), con_scale_slk)
     slack(xu) .= _scale_bound.(slack(xu), con_scale_slk)
@@ -760,35 +875,59 @@ function set_scaling!(
 
     # Set scaling
     NLPModels.jac_dense!(nlp, x0, jac_buffer)
+    _drop_fixed_columns!(cb.fixed_handler, jac_buffer)
     set_con_scale_dense!(con_scale, jac_buffer, nlp_scaling_max_gradient)
 
     NLPModels.grad!(nlp, x0, grad_buffer)
+    _drop_fixed_columns!(cb.fixed_handler, grad_buffer)
     set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
 
     con_scale_slk = @view(con_scale[ind_ineq])
-    y0 ./= con_scale
-    rhs .*= con_scale
+    y0 .*= obj_scale[] ./ con_scale
+    pack_cons!(rhs, cb, rhs)
     slack(x) .*= con_scale_slk
     slack(xl) .= _scale_bound.(slack(xl), con_scale_slk)
     slack(xu) .= _scale_bound.(slack(xu), con_scale_slk)
     return
 end
 
+# Under MakeParameter the fixed variables are kept but are not variables of the problem: the
+# scaling leaves out their derivatives, as SparseCallback, which removes them, does.
+_drop_fixed_columns!(fixed_handler::AbstractFixedVariableTreatment, A) = A
+_drop_fixed_columns!(fixed_handler::MakeParameter, g::AbstractVector) = (fill!(view(g, fixed_handler.fixed), zero(eltype(g))); g)
+_drop_fixed_columns!(fixed_handler::MakeParameter, J::AbstractMatrix) = (fill!(view(J, :, fixed_handler.fixed), zero(eltype(J))); J)
+
 #=
     Callbacks: default
 =#
 
-function _eval_f_wrapper(cb::AbstractCallback, x::AbstractVector)
+"""
+    eval_f_callback(cb::AbstractCallback, x)
+
+Return the scaled objective at `x`. It does not count the evaluation or apply the sign of
+the objective; [`eval_f_wrapper`](@ref) does.
+"""
+function eval_f_callback(cb::AbstractCallback, x::AbstractVector)
     return NLPModels.obj(cb.nlp, x) * cb.obj_scale[]
 end
 
-function _eval_cons_wrapper!(cb::AbstractCallback, x::AbstractVector, c::AbstractVector)
+"""
+    eval_cons_callback!(cb::AbstractCallback, x, c)
+
+Store in `c` the scaled constraints at `x`.
+"""
+function eval_cons_callback!(cb::AbstractCallback, x::AbstractVector, c::AbstractVector)
     NLPModels.cons!(cb.nlp, x, c)
     c .*= cb.con_scale
     return c
 end
 
-function _eval_grad_f_wrapper!(
+"""
+    eval_grad_f_callback!(cb::AbstractCallback, x, grad)
+
+Store in `grad` the scaled objective gradient at `x`.
+"""
+function eval_grad_f_callback!(
     cb::AbstractCallback{T},
     x::AbstractVector,
     grad::AbstractVector,
@@ -814,19 +953,35 @@ end
     Callbacks: SparseCallback
 =#
 
-function _jac_sparsity_wrapper!(cb::SparseCallback, I::AbstractVector, J::AbstractVector)
+"""
+    jac_sparsity_callback!(cb::SparseCallback, I, J)
+
+Store in `I` and `J` the row and column indices of the Jacobian.
+"""
+function jac_sparsity_callback!(cb::SparseCallback, I::AbstractVector, J::AbstractVector)
     copyto!(I, cb.jac_I)
     copyto!(J, cb.jac_J)
     return
 end
 
-function _hess_sparsity_wrapper!(cb::SparseCallback, I::AbstractVector, J::AbstractVector)
+"""
+    hess_sparsity_callback!(cb::SparseCallback, I, J)
+
+Store in `I` and `J` the row and column indices of the Hessian of the Lagrangian.
+"""
+function hess_sparsity_callback!(cb::SparseCallback, I::AbstractVector, J::AbstractVector)
     copyto!(I, cb.hess_I)
     copyto!(J, cb.hess_J)
     return
 end
 
-function _eval_jac_wrapper!(
+"""
+    eval_jac_callback!(cb::AbstractCallback, x, jac)
+
+Store in `jac` the scaled Jacobian at `x`: its nonzeros for a [`SparseCallback`](@ref), the
+matrix for a [`DenseCallback`](@ref).
+"""
+function eval_jac_callback!(
     cb::SparseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     jac::AbstractVector,
@@ -836,13 +991,13 @@ function _eval_jac_wrapper!(
     return jac
 end
 
-function _eval_jac_wrapper!(
+function eval_jac_callback!(
     cb::SparseCallback{T},
     x::AbstractVector,
     jac::AbstractMatrix,
 ) where {T}
     jac_buffer = view(cb.jac_buffer, 1:cb.nnzj)
-    _eval_jac_wrapper!(cb, x, jac_buffer)
+    eval_jac_callback!(cb, x, jac_buffer)
     fill!(jac, zero(T))
     @inbounds @simd for k in 1:length(cb.jac_I)
         i, j = cb.jac_I[k], cb.jac_J[k]
@@ -851,7 +1006,13 @@ function _eval_jac_wrapper!(
     return jac
 end
 
-function _eval_lag_hess_wrapper!(
+"""
+    eval_lag_hess_callback!(cb::AbstractCallback, x, y, hess; obj_weight = 1)
+
+Store in `hess` the scaled Hessian of the Lagrangian at `(x, y)`: its nonzeros for a
+[`SparseCallback`](@ref), the matrix for a [`DenseCallback`](@ref).
+"""
+function eval_lag_hess_callback!(
     cb::SparseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     y::AbstractVector,
@@ -870,7 +1031,7 @@ function _eval_lag_hess_wrapper!(
     return hess
 end
 
-function _eval_lag_hess_wrapper!(
+function eval_lag_hess_callback!(
     cb::SparseCallback{T},
     x::AbstractVector,
     y::AbstractVector,
@@ -879,7 +1040,7 @@ function _eval_lag_hess_wrapper!(
 ) where {T}
     hess_buffer = view(cb.hess_buffer, 1:cb.nnzh)
     # N.B.: the objective scaling is applied inside the vector callback
-    _eval_lag_hess_wrapper!(cb, x, y, hess_buffer; obj_weight = obj_weight)
+    eval_lag_hess_callback!(cb, x, y, hess_buffer; obj_weight = obj_weight)
     fill!(hess, zero(T))
     @inbounds @simd for k in 1:length(cb.hess_I)
         i, j = cb.hess_I[k], cb.hess_J[k]
@@ -895,7 +1056,7 @@ end
     Callback: DenseCallback
 =#
 
-function _eval_jac_wrapper!(
+function eval_jac_callback!(
     cb::DenseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     jac::AbstractMatrix,
@@ -905,7 +1066,7 @@ function _eval_jac_wrapper!(
     return jac
 end
 
-function _eval_lag_hess_wrapper!(
+function eval_lag_hess_callback!(
     cb::DenseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     y::AbstractVector,
@@ -920,7 +1081,7 @@ end
     Callback for SparseCallback+MakeParameter
 =#
 
-function _update_x!(fixed_handler::MakeParameter, x::AbstractVector)
+function update_x!(fixed_handler::MakeParameter, x::AbstractVector)
     idx = norm(x, 2)
     if fixed_handler.hash_x[] == idx
         return
@@ -932,33 +1093,33 @@ function _update_x!(fixed_handler::MakeParameter, x::AbstractVector)
     return
 end
 
-function _eval_f_wrapper(
+function eval_f_callback(
     cb::SparseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
 ) where {T, VT, VI, NLP, FH<:MakeParameter}
-    _update_x!(cb.fixed_handler, x)
+    update_x!(cb.fixed_handler, x)
     x_full = cb.fixed_handler.x_full
     return NLPModels.obj(cb.nlp, x_full) * cb.obj_scale[]
 end
 
-function _eval_cons_wrapper!(
+function eval_cons_callback!(
     cb::SparseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     c::AbstractVector,
 ) where {T, VT, VI, NLP, FH<:MakeParameter}
-    _update_x!(cb.fixed_handler, x)
+    update_x!(cb.fixed_handler, x)
     x_full = cb.fixed_handler.x_full
     NLPModels.cons!(cb.nlp, x_full, c)
     c .*= cb.con_scale
     return c
 end
 
-function _eval_grad_f_wrapper!(
+function eval_grad_f_callback!(
     cb::SparseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     grad::AbstractVector,
 ) where {T, VT, VI, NLP, FH<:MakeParameter}
-    _update_x!(cb.fixed_handler, x)
+    update_x!(cb.fixed_handler, x)
     x_full = cb.fixed_handler.x_full
     g_full = cb.fixed_handler.g_full
     NLPModels.grad!(cb.nlp, x_full, g_full)
@@ -967,12 +1128,12 @@ function _eval_grad_f_wrapper!(
     return grad
 end
 
-function _eval_jac_wrapper!(
+function eval_jac_callback!(
     cb::SparseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     jac::AbstractVector,
 ) where {T, VT, VI, NLP, FH<:MakeParameter}
-    _update_x!(cb.fixed_handler, x)
+    update_x!(cb.fixed_handler, x)
     nnzj_orig = get_nnzj(cb.nlp.meta)
     jac_full = cb.jac_buffer
     x_full = cb.fixed_handler.x_full
@@ -989,7 +1150,7 @@ function _eval_jtprod_wrapper!(
     v::AbstractVector,
     jvt::AbstractVector,
 ) where {T, VT, VI, NLP, FH<:MakeParameter}
-    _update_x!(cb.fixed_handler, x)
+    update_x!(cb.fixed_handler, x)
     x_full = cb.fixed_handler.x_full
     jvt_full = cb.fixed_handler.g_full
     y = cb.con_buffer
@@ -999,14 +1160,14 @@ function _eval_jtprod_wrapper!(
     return jvt
 end
 
-function _eval_lag_hess_wrapper!(
+function eval_lag_hess_callback!(
     cb::SparseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     y::AbstractVector,
     hess::AbstractVector;
     obj_weight = one(T),
 ) where {T, VT, VI, NLP, FH<:MakeParameter}
-    _update_x!(cb.fixed_handler, x)
+    update_x!(cb.fixed_handler, x)
     x_full = cb.fixed_handler.x_full
     nnzh_orig = get_nnzh(cb.nlp.meta)
     hess_full = cb.hess_buffer
@@ -1027,7 +1188,7 @@ end
     Callback for DenseCallback+MakeParameter
 =#
 
-function _eval_grad_f_wrapper!(
+function eval_grad_f_callback!(
     cb::DenseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     grad::AbstractVector,
@@ -1043,7 +1204,7 @@ function _eval_grad_f_wrapper!(
     return grad
 end
 
-function _eval_jac_wrapper!(
+function eval_jac_callback!(
     cb::DenseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     jac::AbstractMatrix,
@@ -1053,7 +1214,7 @@ function _eval_jac_wrapper!(
     return jac[:, cb.fixed_handler.fixed] .= zero(T)
 end
 
-function _eval_lag_hess_wrapper!(
+function eval_lag_hess_callback!(
     cb::DenseCallback{T, VT, VI, NLP, FH},
     x::AbstractVector,
     y::AbstractVector,
@@ -1079,6 +1240,12 @@ end
 =#
 
 # N.B.: by default do nothing as the bounds' multipliers are computed by the algorithm
+"""
+    update_z!(cb, x, y, zl, zu, jacl)
+
+Set the bound multipliers of the variables removed from the problem. It does nothing
+unless the fixed variables are treated with [`MakeParameter`](@ref).
+"""
 function update_z!(cb, x, y, zl, zu, jacl) end
 
 function update_z!(cb::AbstractCallback{T, VT, FH}, x, y, zl, zu, jacl) where {T, VT, FH<:MakeParameter}

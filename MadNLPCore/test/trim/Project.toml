@@ -1,0 +1,13 @@
+name = "MadNLPTrimDriver"
+uuid = "e7915043-4b2a-47b2-951f-389eb355941f"
+version = "0.1.0"
+
+[deps]
+LDLFactorizations = "40e66cde-538c-5869-a4ad-c39174c6795b"
+MadCore = "a65213e2-99b2-4dc2-8349-7a266ca2b67f"
+MadNLPCore = "38486723-7c71-48b9-ad12-dc22a86097e8"
+NLPModels = "a4795742-8479-5a88-8948-cc11e1c8c1a6"
+
+[sources]
+MadCore = {path = "../../../MadCore"}
+MadNLPCore = {path = "../.."}
