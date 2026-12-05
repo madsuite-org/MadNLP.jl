@@ -109,7 +109,7 @@ end
 const NLP_SOLVER_FIELDS = (
     :_w3, :_w4, :x_trial, :c_trial, :obj_val_trial, :c_slk, :x_trial_lr, :x_trial_ur,
     :iterator, :inf_compl_mu, :tau, :alpha, :alpha_z, :del_w_last, :inertia_corrector,
-    :barrier_state,
+    :barrier, :barrier_state,
     :intermediate_callback, :output,
 )
 

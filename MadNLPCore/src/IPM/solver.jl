@@ -90,8 +90,8 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where T
     theta = get_theta(get_c(solver))
     set_theta_max!(solver, T(1e4)*max(one(T),theta))
     set_theta_min!(solver, T(1e-4)*max(one(T),theta))
-    set_mu!(solver, solver.barrier.mu_init)
-    set_tau!(solver, max(get_opt(solver).tau_min,one(T)-solver.barrier.mu_init))
+    set_mu!(solver, get_barrier(solver).mu_init)
+    set_tau!(solver, max(get_opt(solver).tau_min,one(T)-get_barrier(solver).mu_init))
     push!(get_filter(solver), (get_theta_max(solver),-T(Inf)))
 
     return REGULAR
@@ -130,8 +130,8 @@ function reinitialize!(solver::AbstractMadNLPSolver{T}) where T
     theta = get_theta(get_c(solver))
     set_theta_max!(solver, T(1e4)*max(one(T),theta))
     set_theta_min!(solver, T(1e-4)*max(one(T),theta))
-    set_mu!(solver, solver.barrier.mu_init)
-    set_tau!(solver, max(get_opt(solver).tau_min,one(T)-solver.barrier.mu_init))
+    set_mu!(solver, get_barrier(solver).mu_init)
+    set_tau!(solver, max(get_opt(solver).tau_min,one(T)-get_barrier(solver).mu_init))
     empty!(get_filter(solver))
     if get_RR(solver) !== nothing
         get_RR(solver).n_feasible_returns = 0
@@ -167,8 +167,8 @@ function solve!(
         set_options!(get_opt(solver), kwargs)
         # the solver keeps the barrier update with its concrete type; a new one of another type cannot replace it
         barrier = get_opt(solver).barrier
-        if barrier isa typeof(solver.barrier)
-            solver.barrier = barrier
+        if barrier isa typeof(get_barrier(solver))
+            set_barrier!(solver, barrier)
         else
             @warn(get_logger(solver), "The barrier update cannot change type during resolve; it is not changed")
         end
@@ -345,7 +345,7 @@ end
 function _update_barrier_parameter!(solver::AbstractMadNLPSolver{T}, sc) where {T}
     @trace(get_logger(solver), "Updating the barrier parameter.")
     mu_prev = get_mu(solver)
-    update_barrier!(solver.barrier, solver, sc)
+    update_barrier!(get_barrier(solver), solver, sc)
     # The tiny-step flag is about the last step only: clear it whichever barrier rule ran.
     get_cnt(solver).tiny_step = false
     # A change of the barrier parameter keeps a watchdog going, with the reference values
@@ -643,7 +643,7 @@ function robust_phase!(solver::AbstractMadNLPSolver{T}) where {T}
 
         # update the barrier parameter
         @trace(get_logger(solver),"Updating restoration phase barrier parameter.")
-        _update_monotone_RR!(solver.barrier, solver, sc)
+        _update_monotone_RR!(get_barrier(solver), solver, sc)
 
         # compute the Newton step
         if !get_opt(solver).hessian_constant
