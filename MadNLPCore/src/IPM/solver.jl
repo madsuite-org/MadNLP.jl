@@ -1320,7 +1320,11 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
                 v = β * v[1] < zero(T) ? -v : v
                 # combined with the MinAres step before the detection (a descent direction for q)
                 yb0 = (isempty(yprev) || β * yprev[1] <= zero(T)) ? zeros(T, k) : vcat(yprev, zeros(T, k - length(yprev)))
-                ylast = yb0 .+ abs(F.values[1]) .* v; status = :npc; break
+                yc = yb0 .+ abs(F.values[1]) .* v
+                # keep the combination only if it is itself a negative-curvature direction for the
+                # model (β y₁ ≥ 0 already gives descent), so Armijo holds for every small α
+                ylast = dot(yc, Tk * yc) < zero(T) ? yc : abs(F.values[1]) .* v
+                status = :npc; break
             end
             a = dot(v, v); bb = 2dot(yb, v); cc = dot(yb, yb) - Δ^2
             τ = (-bb + sqrt(max(bb^2 - 4a * cc, zero(T)))) / (2a)
