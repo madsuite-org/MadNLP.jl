@@ -94,6 +94,9 @@ function filter_line_search!(solver::AbstractMadNLPSolver{T}) where T
 
         if get_ftype(solver) in ("f","h")
             @trace(get_logger(solver),"Step accepted with type $(get_ftype(solver))")
+            # forward tracking of a full curvature step (npc_forward_max)
+            get_cnt(solver).l == 1 && get_alpha(solver) == one(T) && !watchdog_active(solver) &&
+                _npc_forward!(get_inertia_corrector(solver), solver, theta, varphi, varphi_d, switching_condition)
             break
         end
 

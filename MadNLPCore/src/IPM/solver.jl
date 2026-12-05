@@ -1318,7 +1318,9 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
                 # no trust region: the curvature direction alone, from the current point (descent for
                 # q there: β v₁ ≥ 0), of length |λ₁| (its curvature); the line search sets the step
                 v = β * v[1] < zero(T) ? -v : v
-                ylast = abs(F.values[1]) .* v; status = :npc; break
+                # combined with the MinAres step before the detection (a descent direction for q)
+                yb0 = (isempty(yprev) || β * yprev[1] <= zero(T)) ? zeros(T, k) : vcat(yprev, zeros(T, k - length(yprev)))
+                ylast = yb0 .+ abs(F.values[1]) .* v; status = :npc; break
             end
             a = dot(v, v); bb = 2dot(yb, v); cc = dot(yb, yb) - Δ^2
             τ = (-bb + sqrt(max(bb^2 - 4a * cc, zero(T)))) / (2a)
@@ -1359,7 +1361,7 @@ end
 _npc_resolve!(ic, solver) = false
 function _npc_resolve!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolver{T}) where {T}
     opt = get_opt(solver)
-    (ic.kry === nothing || ic.resolves >= opt.npc_max_resolves || isnan(ic.last_norm)) && return false
+    (ic.kry === nothing || ic.kry === :ls || ic.resolves >= opt.npc_max_resolves || isnan(ic.last_norm)) && return false
     kkt = get_kkt(solver)
     kkt isa SparseCondensedKKTSystem || return false
     K = ic.kry
@@ -1378,6 +1380,44 @@ function _npc_resolve!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolve
     end)
     _truncated_duals!(opt.npc_dual_rule, solver, kkt, d, p)
     return true
+end
+
+# Forward tracking (npc_forward_max) for a :minares_ls curvature step accepted in full: the primal
+# part of the step doubled while the trial point stays acceptable to the filter and its barrier
+# objective decreases. Leaves the last accepted trial point in x_trial.
+_npc_forward!(ic, solver, args...) = nothing
+function _npc_forward!(ic::InertiaNegativeCurvature, solver::AbstractMadNLPSolver{T}, theta, varphi, varphi_d, switching_condition) where {T}
+    opt = get_opt(solver)
+    (opt.npc_forward_max > 0 && opt.npc_subproblem === :minares_ls && ic.last_stop === :npc && ic.kry === :ls) || return
+    d = get_d(solver)
+    xt = copy(full(get_x_trial(solver))); ct = copy(get_c_trial(solver)); ot = get_obj_val_trial(solver)
+    varphi_best = get_varphi(ot, get_x_trial_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_trial_ur(solver), get_mu(solver))
+    for _ in 1:opt.npc_forward_max
+        primal(d) .*= 2
+        amax = get_alpha_max(primal(get_x(solver)), primal(get_xl(solver)), primal(get_xu(solver)), primal(d), get_tau(solver))
+        ok = amax >= one(T)
+        if ok
+            copyto!(full(get_x_trial(solver)), full(get_x(solver)))
+            axpy!(one(T), primal(d), primal(get_x_trial(solver)))
+            set_obj_val_trial!(solver, eval_f_wrapper(solver, get_x_trial(solver)))
+            eval_cons_wrapper!(solver, get_c_trial(solver), get_x_trial(solver))
+            th = get_theta(get_c_trial(solver))
+            vp = get_varphi(get_obj_val_trial(solver), get_x_trial_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_trial_ur(solver), get_mu(solver))
+            armijo = is_armijo(vp, varphi, opt.eta_phi, one(T), varphi_d)
+            ft = get_ftype(get_filter(solver), theta, th, varphi, vp, switching_condition, armijo,
+                get_theta_min(solver), opt.obj_max_inc, opt.gamma_theta, opt.gamma_phi, has_constraints(solver))
+            ok = isfinite(vp) && ft in ("f", "h") && vp < varphi_best
+            if ok
+                xt .= full(get_x_trial(solver)); ct .= get_c_trial(solver); ot = get_obj_val_trial(solver); varphi_best = vp
+                set_ftype!(solver, ft)
+                continue
+            end
+        end
+        primal(d) ./= 2
+        copyto!(full(get_x_trial(solver)), xt); copyto!(get_c_trial(solver), ct); set_obj_val_trial!(solver, ot)
+        break
+    end
+    return
 end
 
 # The duals of a truncated Steihaug step (see the option npc_dual_rule); d holds the step with the
@@ -1447,6 +1487,7 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) 
     copyto!(full(d), full(p))
     MadCore.solve_kkt_with!(kkt, d, function (wx)
         Δabs = opt.npc_radius_rule === :tr ? ic.delta : NaN
+        opt.npc_subproblem === :minares_ls && (ic.kry = :ls)
         x, s = opt.npc_subproblem === :gltr ? _gltr(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs) :
             opt.npc_subproblem === :minares ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs) :
             opt.npc_subproblem === :minares_ls ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; linesearch = true) :

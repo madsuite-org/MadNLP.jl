@@ -378,6 +378,9 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     # space with Δ halved (no factorization, no product with K) instead of halving the step, up to
     # npc_max_resolves times per iteration; 0 turns it off
     npc_max_resolves::Int = 0
+    # :minares_ls: after a curvature step accepted in full, double its primal part while the trial
+    # point stays acceptable to the filter and lowers the barrier objective, up to this many times
+    npc_forward_max::Int = 0
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance
