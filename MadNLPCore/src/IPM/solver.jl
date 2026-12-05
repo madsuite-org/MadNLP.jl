@@ -120,7 +120,12 @@ end
 
 function reinitialize!(solver::AbstractMadNLPSolver{T}) where T
     # The callback's x0: under MakeParameter it excludes the fixed variables, as get_x does.
-    variable(get_x(solver)) .= get_x0(get_cb(solver))
+    cb = get_cb(solver)
+    x0 = variable(get_x(solver))
+    x0 .= get_x0(cb)
+    # A callback that keeps the fixed variables (the dense one under MakeParameter) sets them to their
+    # values, as initialize! does; the bounds it would relax are copies, as the solver's are already set.
+    treat_fixed_variable_initialize!(cb, x0, copy(NLPModels.get_lvar(cb)), copy(NLPModels.get_uvar(cb)))
 
     set_obj_val!(solver, eval_f_wrapper(solver, get_x(solver)))
     eval_grad_f_wrapper!(solver, get_f(solver), get_x(solver))

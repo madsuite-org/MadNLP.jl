@@ -286,6 +286,18 @@ end
     stats2 = MadNLP.solve!(solver)
     @test stats2.status == MadNLP.SOLVE_SUCCEEDED
     @test stats2.solution ≈ stats1.solution atol = 1e-6
+    @test stats2.solution[1] == NLPModels.get_lvar(nlp)[1]   # the fixed variable keeps its value
+end
+
+@testset "Re-solve with a dense callback restores the fixed variables" begin
+    # The dense callback keeps the fixed variables under MakeParameter; reinitialize! sets them to
+    # their fixed values (1.0 here), as initialize! does, not to the model's x0 (0.0).
+    nlp = MadNLPTests.DenseDummyQP(zeros(10); m = 5, fixed_variables = [1, 2])
+    solver = MadNLPSolver(nlp; kkt_system = MadNLP.DenseKKTSystem, linear_solver = LapackCPUSolver, print_level = MadNLP.ERROR)
+    @test MadNLP.solve!(solver).status == MadNLP.SOLVE_SUCCEEDED
+    MadNLP.reinitialize!(solver)
+    @test MadNLP.variable(solver.x)[1:2] == NLPModels.get_lvar(nlp)[1:2]
+    @test MadNLP.solve!(solver).status == MadNLP.SOLVE_SUCCEEDED
 end
 
 @testset "MadNLP warmstart" begin
