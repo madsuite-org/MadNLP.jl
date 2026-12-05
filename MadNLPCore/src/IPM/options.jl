@@ -404,6 +404,9 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     npc_carry_alpha::Bool = false
     # with npc_carry_alpha: double δ after more than this many trials (0: never)
     npc_carry_bt_double::Int = 4
+    # after a right inertia with the barrier error below this, try δ = 0 next (exact Newton steps
+    # near a solution); 0 disables
+    npc_carry_reset_tol::T = 0.0
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance

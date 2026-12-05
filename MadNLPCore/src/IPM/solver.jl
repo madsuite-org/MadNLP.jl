@@ -1553,19 +1553,22 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     # the fallback to the δ_w schedule starts from the unshifted matrix
     fallback() = δ > zero(T) ? (regularize_diagonal!(kkt, -δ, zero(T)); set_del_w!(solver, zero(T));
         inertia_correction!(ic.base, solver)) : inertia_correction!(ic.base, solver; factorized = true)
-    MadCore.is_factorized(ls) || return fallback()
+    MadCore.is_factorized(ls) || (carry && push!(ic.dtrace, (Float64(δ), -1.0, 9.0, Float64(get_inf_barrier(solver)))); return fallback())
     num_pos, num_zero, num_neg = inertia(ls)
+    carry && push!(ic.dtrace, (Float64(δ), Float64(num_neg), num_zero == 0 ? 0.0 : 8.0, Float64(get_inf_barrier(solver))))
     if is_inertia_correct(kkt, num_pos, num_zero, num_neg)
         ic.last_stop = :none; ic.streak = 0
         if carry
             ic.dused = Float64(δ)
             δ > zero(T) && (ic.dlast = Float64(δ))
             ic.csucc += 1
-            δn = opt.npc_carry_rule === :reset ? zero(T) :
+            local_phase = opt.npc_carry_reset_tol > zero(T) && get_inf_barrier(solver) < opt.npc_carry_reset_tol
+            δn = (opt.npc_carry_rule === :reset || local_phase) ? zero(T) :
                 ic.csucc >= opt.npc_carry_hold ? (ic.csucc = 0; δ * opt.perturb_dec_fact) : δ
             ic.dcarry = δn < opt.min_hessian_perturbation ? 0.0 : Float64(δn)
         end
         solve_refine_wrapper!(get_d(solver), solver, get_p(solver), get__w4(solver)) && return true
+        carry && push!(ic.dtrace, (Float64(δ), 0.0, 7.0, NaN))   # refinement failed: fallback
         return fallback()
     end
     num_zero == 0 || return fallback()   # a failed or singular factorization
