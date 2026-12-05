@@ -9,10 +9,10 @@ end
 Base.convert(::Type{RichardsonOptions{T}}, opt::RichardsonOptions) where {T} =
     RichardsonOptions{T}(opt.richardson_max_iter, opt.richardson_tol, opt.richardson_acceptable_tol)
 
-struct RichardsonIterator{T, KKT <: AbstractKKTSystem{T}} <: AbstractIterator{T}
+struct RichardsonIterator{T, KKT <: AbstractKKTSystem{T}, CNT <: MadNLPCounters} <: AbstractIterator{T}
     kkt::KKT
     opt::RichardsonOptions{T}
-    cnt::MadNLPCounters
+    cnt::CNT
     logger::MadNLPLogger
 end
 
@@ -22,7 +22,7 @@ function RichardsonIterator(
     logger = MadNLPLogger(),
     cnt = MadNLPCounters()
 ) where {T}
-    return RichardsonIterator{T, typeof(kkt)}(
+    return RichardsonIterator{T, typeof(kkt), typeof(cnt)}(
         kkt, opt, cnt, logger
     )
 end

@@ -130,6 +130,10 @@ or removed (`MakeParameter`). The option `equality_treatment`
 decides if the equality constraints are kept as is
 (`EnforceEquality`) or relaxed (`RelaxEquality`).
 
+The solver calls `create_callback(Callback, nlp, fixed_variable_treatment, equality_treatment)`
+with the treatments as positional types, so that the callback is inferred; a callback type that
+defines only the keyword method is reached through it.
+
 """
 function create_callback end
 
@@ -440,12 +444,26 @@ end
     Constructors
 =#
 
+# The treatments as positional types (a type passed as a keyword argument is a value of type
+# `DataType` in the method, so what depends on it is not inferred, as `juliac --trim` requires).
+# A callback type without a positional method takes its keyword one.
+create_callback(::Type{CB}, nlp::AbstractNLPModel, ::Type{FVT}, ::Type{EQT}) where {CB, FVT, EQT} =
+    create_callback(CB, nlp; fixed_variable_treatment = FVT, equality_treatment = EQT)
+
 function create_callback(
     ::Type{SparseCallback},
-    nlp::AbstractNLPModel{T,VT};
+        nlp::AbstractNLPModel;
     fixed_variable_treatment = MakeParameter,
     equality_treatment = EnforceEquality,
-) where {T,VT}
+    )
+    return create_callback(SparseCallback, nlp, fixed_variable_treatment, equality_treatment)
+end
+function create_callback(
+        ::Type{SparseCallback},
+        nlp::AbstractNLPModel{T, VT},
+        fixed_variable_treatment::Type{FVT},
+        equality_treatment::Type{EQT},
+    ) where {T, VT, FVT, EQT}
     n = get_nvar(nlp)
     m = get_ncon(nlp)
     nnzj = get_nnzj(nlp.meta)
@@ -540,10 +558,18 @@ end
 
 function create_callback(
     ::Type{DenseCallback},
-    nlp::AbstractNLPModel{T,VT};
+        nlp::AbstractNLPModel;
     fixed_variable_treatment = MakeParameter,
     equality_treatment = EnforceEquality,
-) where {T,VT}
+    )
+    return create_callback(DenseCallback, nlp, fixed_variable_treatment, equality_treatment)
+end
+function create_callback(
+        ::Type{DenseCallback},
+        nlp::AbstractNLPModel{T, VT},
+        fixed_variable_treatment::Type{FVT},
+        equality_treatment::Type{EQT},
+    ) where {T, VT, FVT, EQT}
     n = get_nvar(nlp)
     m = get_ncon(nlp)
 

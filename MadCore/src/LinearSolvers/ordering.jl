@@ -35,8 +35,8 @@ end
 # The linear solver of the matrix `A` in the order of `kkt_ordering`: with `DefaultOrdering`, its
 # own; otherwise the permutation, handed to the solver on a copy of `opt`, so that `opt` is not
 # changed for the other solvers built from it.
-_create_ordered_solver(linear_solver, A, ::DefaultOrdering; opt, logger) = create_linear_solver(linear_solver, A; opt, logger)
-function _create_ordered_solver(linear_solver, A, kkt_ordering::AbstractOrdering; opt, logger)
+_create_ordered_solver(linear_solver::Type{LS}, A, ::DefaultOrdering; opt, logger) where {LS} = create_linear_solver(linear_solver, A; opt, logger)
+function _create_ordered_solver(linear_solver::Type{LS}, A, kkt_ordering::AbstractOrdering; opt, logger) where {LS}
     perm_opt = set_permutation!(deepcopy(opt), kkt_permutation(kkt_ordering, A))
     return create_linear_solver(linear_solver, A; opt = perm_opt, logger)
 end

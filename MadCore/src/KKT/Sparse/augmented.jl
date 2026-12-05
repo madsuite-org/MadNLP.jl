@@ -39,15 +39,16 @@ end
 # The data shared by the sparse augmented KKT systems, built from a SparseCallback
 function _sparse_augmented_data(
     cb::SparseCallback{T,VT},
-    linear_solver::Type;
-    opt_linear_solver=default_options(linear_solver),
-    hessian_approximation=ExactHessian,
+        linear_solver::Type{LS},
+        hessian_approximation::Type{HA} = ExactHessian;
+        opt_linear_solver = default_options(linear_solver),
     qn_options=QuasiNewtonOptions(),
     kkt_scaler::AbstractScaler=NoScaler(),
-    primal_shift=0.0,
-    dual_shift=0.0,
+        primal_shift = NoShift(),
+        dual_shift = NoShift(),
         kkt_ordering::AbstractOrdering = DefaultOrdering(),
-) where {T,VT}
+        linear_solver_barrier::Val = Val(true),
+    ) where {T, VT, LS, HA}
 
     n_slack = length(cb.ind_ineq)
     # Deduce KKT size.
@@ -130,7 +131,9 @@ function _sparse_augmented_data(
 
     # tell the linear solver the saddle-point partition before it analyzes
     _np = length(pr_diag)
-    _linear_solver = LinearSolverBarrier(create_kkt_linear_solver(linear_solver,
+    _linear_solver = _barrier(
+        linear_solver_barrier, create_kkt_linear_solver(
+            linear_solver,
             aug_com, _np; opt = opt_linear_solver, kkt_scaler, primal_shift, dual_shift, kkt_ordering
     ))
 
@@ -146,8 +149,17 @@ function _sparse_augmented_data(
 end
 
 # Build KKT system directly from SparseCallback
-function create_kkt_system(::Type{SparseKKTSystem}, cb::SparseCallback, linear_solver::Type; kwargs...)
-    d = _sparse_augmented_data(cb, linear_solver; kwargs...)
+function create_kkt_system(
+        ::Type{SparseKKTSystem}, cb::SparseCallback, linear_solver::Type;
+        hessian_approximation = ExactHessian, kwargs...,
+    )
+    return _sparse_kkt_system(cb, _sparse_augmented_data(cb, linear_solver, hessian_approximation; kwargs...))
+end
+create_kkt_system(
+    ::Type{SparseKKTSystem}, cb::SparseCallback, ::Type{LS}, ::Type{HA}, opt_linear_solver, qn_options; kwargs...,
+) where {LS, HA} =
+    _sparse_kkt_system(cb, _sparse_augmented_data(cb, LS, HA; opt_linear_solver, qn_options, kwargs...))
+function _sparse_kkt_system(cb::SparseCallback, d)
     return SparseKKTSystem(
         d.hess, d.jac_callback, d.jac, d.quasi_newton, d.reg, d.pr_diag, d.du_diag,
         d.l_diag, d.u_diag, d.l_lower, d.u_lower,
