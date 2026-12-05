@@ -1537,7 +1537,12 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
         # trials of the last line search: backtracking, not the fraction to the boundary
         l = get_cnt(solver).l
         l > 1 && (ic.dcarry = max(ic.dcarry, ic.dused))
-        l > 4 && (ic.dcarry = max(2ic.dused, opt.first_hessian_perturbation))
+        # after many trials: double a positive δ; from δ = 0, start at a δ that scales with the
+        # optimality error (Levenberg–Marquardt), so that it fades near a solution
+        if opt.npc_carry_bt_double > 0 && l > opt.npc_carry_bt_double
+            ic.dcarry = max(ic.dcarry, ic.dused > 0 ? 2ic.dused :
+                min(opt.first_hessian_perturbation, get_inf_barrier(solver)))
+        end
     end
     δ = carry ? T(ic.dcarry) : zero(T)
     carry && (ic.dused = NaN)

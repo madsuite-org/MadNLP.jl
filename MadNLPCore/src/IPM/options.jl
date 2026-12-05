@@ -402,6 +402,8 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     # after a right inertia, lower δ only when the line search took its first trial; keep it after
     # backtracking, double it after more than four trials
     npc_carry_alpha::Bool = false
+    # with npc_carry_alpha: double δ after more than this many trials (0: never)
+    npc_carry_bt_double::Int = 4
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64
     # every `window` iterations, if retries were used and the primal infeasibility is above the tolerance
