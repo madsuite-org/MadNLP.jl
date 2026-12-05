@@ -275,6 +275,19 @@ end
     @test sol_dense.multipliers_U == sol_sparse.multipliers_U
 end
 
+@testset "Re-solve with fixed variables made parameters" begin
+    # The sparse callback drops the fixed variables under MakeParameter, so a re-solve must
+    # restart from the callback's x0, not the model's.
+    nlp = MadNLP.PrecompileChainModel(20, Float64[]; fixed = true)
+    solver = MadNLPSolver(nlp; print_level = MadNLP.ERROR)
+    @test length(MadNLP.variable(solver.x)) < NLPModels.get_nvar(nlp)
+    stats1 = MadNLP.solve!(solver)
+    @test stats1.status == MadNLP.SOLVE_SUCCEEDED
+    stats2 = MadNLP.solve!(solver)
+    @test stats2.status == MadNLP.SOLVE_SUCCEEDED
+    @test stats2.solution ≈ stats1.solution atol = 1e-6
+end
+
 @testset "MadNLP warmstart" begin
     nlp = MadNLPTests.HS15Model()
     x0 = NLPModels.get_x0(nlp)
