@@ -130,6 +130,10 @@ or removed (`MakeParameter`). The option `equality_treatment`
 decides if the equality constraints are kept as is
 (`EnforceEquality`) or relaxed (`RelaxEquality`).
 
+The solver calls `create_callback(Callback, nlp, fixed_variable_treatment, equality_treatment)`
+with the treatments as positional types, so that the callback is inferred; a callback type that
+defines only the keyword method is reached through it.
+
 """
 function create_callback end
 

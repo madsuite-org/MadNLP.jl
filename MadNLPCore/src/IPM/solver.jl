@@ -154,6 +154,8 @@ end
 
 Solve the problem formulated inside `solver`. Return the solution
 in `stats` by modifying inplace the values. The options are specified in `kwargs`.
+A `barrier` option must be of the type of the solver's barrier update: one of another type
+is not applied.
 
 """
 solve!(solver::AbstractMadNLPSolver; kwargs...) = solve!(solver, MadNLPExecutionStats(solver); kwargs...)
@@ -170,6 +172,8 @@ function solve!(
         if barrier isa typeof(get_barrier(solver))
             set_barrier!(solver, barrier)
         else
+            # keep the options consistent with the barrier update the solver uses
+            get_opt(solver).barrier = get_barrier(solver)
             @warn(get_logger(solver), "The barrier update cannot change type during resolve; it is not changed")
         end
     end
