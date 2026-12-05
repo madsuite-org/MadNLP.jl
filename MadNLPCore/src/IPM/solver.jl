@@ -1532,7 +1532,10 @@ end
 # InertiaLDLNegativeCurvature: one LDLᵀ of the unregularized condensed matrix
 function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     opt = get_opt(solver)
-    carry = opt.npc_carry_shift && ic.steihaug
+    # no carried shift where _steihaug_step! hands the iteration to the δ_w schedule (restoration,
+    # μ below npc_mu_min): that schedule starts from the unshifted matrix
+    carry = opt.npc_carry_shift && ic.steihaug && !(ic.in_restoration && !opt.npc_in_restoration) &&
+        get_mu(solver) >= opt.npc_mu_min
     if carry && opt.npc_carry_alpha && isfinite(ic.dused) && get_cnt(solver).k > 0
         # trials of the last line search: backtracking, not the fraction to the boundary
         l = get_cnt(solver).l
@@ -1545,11 +1548,22 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
         end
     end
     δ = carry ? T(ic.dcarry) : zero(T)
+    # npc_carry_zero_first: factorize at δ = 0 first, then at the carried δ if the inertia is wrong
+    zf = carry && opt.npc_carry_zero_first && δ > zero(T)
+    zf && (δ = zero(T))
     carry && (ic.dused = NaN)
     set_del_w!(solver, δ); set_del_c!(solver, zero(T))
     δ > zero(T) && regularize_diagonal!(kkt, δ, zero(T))
-    factorize_wrapper!(solver)
     ls = kkt.linear_solver
+    retries = carry ? opt.npc_carry_retry + zf : 0
+    # npc_carry_eq: the equality shift of the condensed matrix carried like δ (raised on a wrong
+    # inertia before δ is, as the equality-shift retry of the δ_w schedule)
+    eqs = kkt.eq_shift
+    careq = carry && opt.npc_carry_eq && !isempty(kkt.ind_eq) && eqs.retry
+    careq && ic.eqc > eqs.base && (eqs.override = T(ic.eqc))
+    num_pos, num_zero, num_neg = 0, 0, 0
+    @label refactor
+    factorize_wrapper!(solver)
     # the fallback to the δ_w schedule starts from the unshifted matrix
     fallback() = δ > zero(T) ? (regularize_diagonal!(kkt, -δ, zero(T)); set_del_w!(solver, zero(T));
         inertia_correction!(ic.base, solver)) : inertia_correction!(ic.base, solver; factorized = true)
@@ -1562,6 +1576,8 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
             ic.dused = Float64(δ)
             δ > zero(T) && (ic.dlast = Float64(δ))
             ic.csucc += 1
+            careq && ic.eqc > 0 && ic.csucc >= opt.npc_carry_hold &&
+                (ic.eqc = ic.eqc / eqs.factor <= eqs.base ? 0.0 : Float64(ic.eqc / eqs.factor))
             local_phase = opt.npc_carry_reset_tol > zero(T) && get_inf_barrier(solver) < opt.npc_carry_reset_tol
             δn = (opt.npc_carry_rule === :reset || local_phase) ? zero(T) :
                 ic.csucc >= opt.npc_carry_hold ? (ic.csucc = 0; δ * opt.perturb_dec_fact) : δ
@@ -1572,13 +1588,38 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
         return fallback()
     end
     num_zero == 0 || return fallback()   # a failed or singular factorization
-    if carry
+    if zf
+        zf = false; retries -= 1
+        δn = T(ic.dcarry)
+        regularize_diagonal!(kkt, δn - δ, zero(T)); δ = δn; set_del_w!(solver, δ)
+        @goto refactor
+    end
+    if careq && eqs.current < eqs.max
+        # raise the equality shift first; δ keeps its value
+        ic.csucc = 0
+        ic.eqc = Float64(min(eqs.current * eqs.factor, eqs.max))
+        if retries > 0
+            retries -= 1
+            eqs.override = T(ic.eqc)
+            @goto refactor
+        end
+    elseif carry
         ic.csucc = 0
         inc = opt.npc_carry_inc > zero(T) ? opt.npc_carry_inc :
             opt.npc_carry_inc < zero(T) && ic.dlast == 0 ? opt.perturb_inc_fact_first : opt.perturb_inc_fact
-        ic.dcarry = δ > zero(T) ? Float64(min(δ * inc, opt.max_hessian_perturbation)) :
+        ic.dcarry = opt.npc_carry_back && δ > zero(T) && ic.dlast > δ ? ic.dlast :   # back to the last δ that worked
+            δ > zero(T) ? Float64(min(δ * inc, opt.max_hessian_perturbation)) :
             ic.dlast > 0 ? Float64(max(opt.min_hessian_perturbation, opt.perturb_dec_fact * ic.dlast)) :
             Float64(opt.first_hessian_perturbation)
+        # npc_carry_retry: refactorize at the raised δ before taking a curvature step
+        if retries > 0
+            retries -= 1
+            δn = T(ic.dcarry)
+            regularize_diagonal!(kkt, δn - δ, zero(T))
+            δ = δn
+            set_del_w!(solver, δ)
+            @goto refactor
+        end
     end
     if ic.steihaug
         ic.last_rq = NaN

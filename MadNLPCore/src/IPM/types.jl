@@ -127,11 +127,12 @@ mutable struct InertiaNegativeCurvature <: AbstractInertiaCorrector
     csucc::Int              # npc_carry_shift: right inertias in a row at the current δ_w
     last_rq::Float64        # curvature dᵀKd/dᵀd of the last detected direction (NaN: none)
     dused::Float64          # npc_carry_shift: δ of the previous iteration (NaN: wrong inertia there)
+    eqc::Float64            # npc_carry_eq: the equality shift carried to the next factorization (0: base)
     dtrace::Vector{NTuple{4,Float64}}   # npc_carry_shift, per iteration: (δ, num_neg, branch, barrier error)
     npc_log::Vector{NTuple{5,Float64}}  # per curvature detection: (λ₁, largest Ritz value, |v₁|, dᵀKd/dᵀd, dᵀKd/dᵀ|diag K|d)
 end
 InertiaNegativeCurvature(dual_step = true, composite = false, ldl = false, steihaug = false) =
-    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN, nothing, 0, 0, 0.0, 0.0, 0, NaN, NaN, NTuple{4,Float64}[], NTuple{5,Float64}[])
+    InertiaNegativeCurvature(InertiaBased(), dual_step, composite, false, ldl, steihaug, 0, 0, 0, 0, 0, 0, NaN, :none, 0, 0, 0, NaN, NaN, nothing, 0, 0, 0.0, 0.0, 0, NaN, NaN, 0.0, NTuple{4,Float64}[], NTuple{5,Float64}[])
 
 """
     InertiaLDLSteihaug
