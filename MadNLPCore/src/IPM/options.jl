@@ -394,12 +394,13 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     npc_carry_rule::Symbol = :decay
     # :decay lowers δ only after this many right inertias in a row
     npc_carry_hold::Int = 1
-    # after a wrong inertia, raise δ by this factor (0: perturb_inc_fact)
+    # after a wrong inertia, raise δ by this factor (0: perturb_inc_fact; negative: Ipopt's
+    # perturb_inc_fact_first until some δ > 0 has given the right inertia, perturb_inc_fact after)
     npc_carry_inc::T = 0.0
     # after a curvature step at δ, the next δ at least δ + 2|dᵀKd/dᵀd| (the detected curvature)
     npc_carry_rq::Bool = false
-    # after a right inertia, lower δ only when that step was taken in full; keep it when the line
-    # search shortened it, double it when the step was below 0.1
+    # after a right inertia, lower δ only when the line search took its first trial; keep it after
+    # backtracking, double it after more than four trials
     npc_carry_alpha::Bool = false
     # after consecutive steps whose retries failed, no retry for 2, 4, 8, ... iterations, at most this many
     equality_shift_retry_backoff::Int = 64

@@ -1534,9 +1534,10 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     opt = get_opt(solver)
     carry = opt.npc_carry_shift && ic.steihaug
     if carry && opt.npc_carry_alpha && isfinite(ic.dused) && get_cnt(solver).k > 0
-        a = get_alpha(solver)
-        a < one(T) && (ic.dcarry = max(ic.dcarry, ic.dused))
-        a < T(0.1) && (ic.dcarry = max(2ic.dused, opt.first_hessian_perturbation))
+        # trials of the last line search: backtracking, not the fraction to the boundary
+        l = get_cnt(solver).l
+        l > 1 && (ic.dcarry = max(ic.dcarry, ic.dused))
+        l > 4 && (ic.dcarry = max(2ic.dused, opt.first_hessian_perturbation))
     end
     δ = carry ? T(ic.dcarry) : zero(T)
     carry && (ic.dused = NaN)
@@ -1565,7 +1566,8 @@ function _npc_ldl!(ic, solver::AbstractMadNLPSolver{T}, kkt) where {T}
     num_zero == 0 || return fallback()   # a failed or singular factorization
     if carry
         ic.csucc = 0
-        inc = opt.npc_carry_inc > zero(T) ? opt.npc_carry_inc : opt.perturb_inc_fact
+        inc = opt.npc_carry_inc > zero(T) ? opt.npc_carry_inc :
+            opt.npc_carry_inc < zero(T) && ic.dlast == 0 ? opt.perturb_inc_fact_first : opt.perturb_inc_fact
         ic.dcarry = δ > zero(T) ? Float64(min(δ * inc, opt.max_hessian_perturbation)) :
             ic.dlast > 0 ? Float64(max(opt.min_hessian_perturbation, opt.perturb_dec_fact * ic.dlast)) :
             Float64(opt.first_hessian_perturbation)
