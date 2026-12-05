@@ -368,7 +368,9 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     npc_dual_rule::Symbol = :recover
     # InertiaLDLSteihaug, the trust-region subproblem: :steihaug (truncated PCG) or :gltr (Lanczos
     # past negative curvature, the subproblem solved in the Krylov space)
-    npc_subproblem::Symbol = :steihaug   # or :gltr, :minares (truncated MinAres)
+    npc_subproblem::Symbol = :steihaug   # or :gltr, :minares (truncated MinAres), :minares_ls (no trust
+    # region: the MinAres step, or the curvature-scaled direction of negative curvature, and the line search
+    # sets the length; never a δ_w step, one factorization per iteration but for failed factorizations)
     # :factor: Δ = radius ‖M⁻¹b‖_M each iteration; :tr: an absolute Δ carried across iterations,
     # α‖x‖_M after a boundary/curvature step cut to α by the line search, 2Δ after one taken in full
     npc_radius_rule::Symbol = :factor

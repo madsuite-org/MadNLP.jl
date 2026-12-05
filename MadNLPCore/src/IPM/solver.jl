@@ -1274,11 +1274,11 @@ end
 # next Lanczos step. It stops when that residual is small (:newton), when Tₖ gains a negative
 # eigenvalue (:npc: from the previous iterate along the leftmost Ritz vector, signed for descent, to
 # the boundary), or when ‖x‖_M passes Δ (:boundary: on the segment between the last two iterates).
-function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing; Δabs = NaN) where {T}
+function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax, tol, ic = nothing; Δabs = NaN, linesearch = false) where {T}
     y0 = copy(b); MadCore.solve_abs_linear_system!(ls, y0)
     β = sqrt(max(dot(b, y0), zero(T)))
     β <= zero(T) && return (zero(b), :newton)
-    Δ = isnan(Δabs) ? radius_factor * β : T(Δabs)
+    Δ = linesearch ? T(Inf) : isnan(Δabs) ? radius_factor * β : T(Δabs)
     Q = Vector{Vector{T}}()
     wprev = zero(b); w = b ./ β; q = y0 ./ β
     dg = T[]; od = T[]; γprev = zero(T)
@@ -1314,6 +1314,12 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
             yb = isempty(yprev) ? zeros(T, k) : vcat(yprev, zeros(T, k - length(yprev)))
             g = Tk * yb .- vcat(β, zeros(T, k - 1))           # model gradient in the space
             dot(g, v) > zero(T) && (v = -v)
+            if linesearch
+                # no trust region: the curvature direction alone, from the current point (descent for
+                # q there: β v₁ ≥ 0), of length |λ₁| (its curvature); the line search sets the step
+                v = β * v[1] < zero(T) ? -v : v
+                ylast = abs(F.values[1]) .* v; status = :npc; break
+            end
             a = dot(v, v); bb = 2dot(yb, v); cc = dot(yb, yb) - Δ^2
             τ = (-bb + sqrt(max(bb^2 - 4a * cc, zero(T)))) / (2a)
             ylast = yb .+ τ .* v; status = :npc; break
@@ -1338,6 +1344,9 @@ function _trunc_minares(K, uplo, ls, b::AbstractVector{T}, radius_factor, itmax,
         end
         res = norm(vcat(β, zeros(T, k)) .- Tbar(k) * yk)
         ylast = yk; yprev = yk
+        if linesearch && dot(yk, β .* (1:k .== 1)) < zero(T)   # not a descent direction for q: flip it
+            ylast = -yk
+        end
         (res <= tol * β || γ <= eps(T) * β) && (status = :newton; break)
     end
     ic === nothing || (ic.cg_iters += length(dg); ic.last_norm = norm(ylast))
@@ -1427,7 +1436,7 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) 
     end
     # many negative pivots, or boundary/curvature stops in a row: the regularized step instead
     n = size(kkt.aug_com, 1)
-    if num_neg > max(opt.npc_max_neg, opt.npc_max_neg_fraction * n) || ic.streak >= opt.npc_fallback_streak
+    if opt.npc_subproblem !== :minares_ls && (num_neg > max(opt.npc_max_neg, opt.npc_max_neg_fraction * n) || ic.streak >= opt.npc_fallback_streak)
         ic.streak = 0; ic.last_stop = :none; ic.regularized_steps += 1
         return inertia_correction!(ic.base, solver; factorized = true)
     end
@@ -1440,6 +1449,7 @@ function _steihaug_step!(ic, solver::AbstractMadNLPSolver{T}, kkt, ls, num_neg) 
         Δabs = opt.npc_radius_rule === :tr ? ic.delta : NaN
         x, s = opt.npc_subproblem === :gltr ? _gltr(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs) :
             opt.npc_subproblem === :minares ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs) :
+            opt.npc_subproblem === :minares_ls ? _trunc_minares(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; linesearch = true) :
             _steihaug(K, uplo, ls, copy(wx), ic.radius, opt.npc_cg_max_iter, NPC_CG_TOL, ic; Δabs)
         st[] = s
         copyto!(wx, x)
