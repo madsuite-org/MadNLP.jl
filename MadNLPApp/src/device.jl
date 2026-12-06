@@ -118,6 +118,9 @@ function kernel_hook(job)
         lock(COMPILED_LOCK) do
             name in COMPILED || push!(COMPILED, name)
         end
+        # MADNLPAPP_TRACE_KERNELS=1 (with MADNLPAPP_TRACE=1): the kernel's full signature and target
+        get(ENV, "MADNLPAPP_TRACE_KERNELS", "0") == "1" &&
+            println(stderr, string("madnlp: compiling GPU kernel ", job.source.specTypes, " for ", job.config.params.sm))
     end
     return nothing
 end

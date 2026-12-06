@@ -156,6 +156,23 @@ end
             Base.get_extension(CNLPLib, :CNLPLibCUDAExt) === nothing && error("CNLPLib's CUDA extension is not loaded")
             like = CUDACore.CuVector{Float64}(undef, 0)
             MadNLPCore._precompile_solves(like)   # (no dense LAPACK: cuSOLVER is not in the bundle)
+            # a large problem under each preset: the prefix sums and sorts of long arrays take a
+            # multi-tile path (AcceleratedKernels: scan_tile, tile_aggregates, merge_pass) that the
+            # small problems above never reach, and a large model would compile them at run time
+            MadNLPCore._precompile_solves(like; sizes = (200_000,),
+                presets = (MadNLPCore.ShiftedPreset, MadNLPCore.AugmentedPreset, MadNLPCore.CondensedPreset))
+            # prefix sums of long index arrays (a large model's structure: cumsum and accumulate(+),
+            # the multi-tile kernels), for both index types
+            for T in (Int32, Int64)
+                v = CUDACore.CuVector{T}(undef, 2_000_000); fill!(v, one(T))
+                w = similar(v)
+                # each form compiles its own kernels: a new array or a separate destination loads
+                # through AcceleratedKernels' ScanLoad, a scan in place through `identity` (what a
+                # large model's structure takes: cumsum!(v, v), accumulate!(+, v, v))
+                cumsum(v); accumulate(+, v); cumsum!(w, v); accumulate!(+, w, v)
+                cumsum!(v, v); fill!(v, one(T)); accumulate!(+, v, v)
+            end
+            CUDACore.synchronize()
             solve_toy_device(false)
             solve_toy_device(true)
             compile_for(VersionNumber.(split(get(ENV, "MADNLPAPP_CUDA_CAPS", "7.0,7.5,8.0,8.6,8.9,9.0"), ',')))
