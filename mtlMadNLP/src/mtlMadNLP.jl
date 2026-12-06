@@ -32,8 +32,11 @@ export SDSSolver, MetalBackend
 
 # Solve small problems on the GPU during precompilation, so the solver's GPU code is cached
 # in this package image (needs a functional GPU at precompile time). Metal has no Float64.
+# `Metal.functional()` is false while precompiling (Metal skips its initialization then),
+# so check for Apple silicon instead; `_precompile_gpu` reports a failure as a warning.
 PrecompileTools.@compile_workload begin
-    Metal.functional() && MadNLPCore._precompile_gpu(MtlVector, Float32, "mtlMadNLP"; sizes = (100, 4096))
+    Sys.isapple() && Sys.ARCH === :aarch64 &&
+        MadNLPCore._precompile_gpu(MtlVector, Float32, "mtlMadNLP"; sizes = (100, 4096))
 end
 
 end # module
