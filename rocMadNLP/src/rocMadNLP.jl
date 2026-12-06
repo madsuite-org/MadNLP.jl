@@ -24,6 +24,10 @@ end
 using MadCore: LapackROCmSolver, SDSSolver
 export LapackROCmSolver, SDSSolver, ROCBackend
 
-include("precompile.jl")
+# Solve small problems on the GPU during precompilation, so the solver's GPU code is cached
+# in this package image (needs a functional GPU at precompile time).
+PrecompileTools.@compile_workload begin
+    AMDGPU.functional() && MadNLPCore._precompile_gpu(ROCVector, Float64, "rocMadNLP"; sizes = (100, 4096))
+end
 
 end # module

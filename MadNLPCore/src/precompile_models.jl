@@ -230,3 +230,33 @@ function NLPModels.hess_dense!(nlp::HS15Model{T}, x, y, H::AbstractMatrix; obj_w
     H[1, 2] = H[2, 1]
     return H
 end
+
+"""
+    _precompile_gpu(VT, T, pkg; sizes = (100, 20000), linear_solvers = ())
+
+The precompile workload of a GPU bundle (`pkg`, a name for the warning): solve HS15 and the
+problems of [`_precompile_solves`](@ref) at `sizes` on arrays of type `VT{T}`, and run
+[`_precompile_linear_solver`](@ref) for each of `linear_solvers`. A bundle calls this inside
+`@compile_workload` when its GPU is functional, so the GPU code compiled here is cached in
+the bundle's package image. A failure (device busy, out of memory, driver problem) is
+reported as a warning and does not make the bundle unloadable: GPU code then compiles on
+first use.
+"""
+function _precompile_gpu(
+        ::Type{VT}, ::Type{T}, pkg::String; sizes = (100, 20000), linear_solvers = (),
+    ) where {VT, T}
+    try
+        madnlp(MadCore.SparseWrapperModel(VT, HS15Model(; T)); print_level = ERROR)
+        # The entry point a script's `madnlp(model; print_level)` call compiles (`model` is
+        # `@nospecialize`). A call from this function does not keep it in the package image.
+        precompile(Core.kwcall, (@NamedTuple{print_level::MadCore.LogLevels}, typeof(madnlp), AbstractNLPModel))
+        like = VT{T}(undef, 0)
+        _precompile_solves(like; sizes)
+        for linear_solver in linear_solvers
+            _precompile_linear_solver(like, linear_solver)
+        end
+    catch err
+        @warn "$pkg: the GPU precompile workload failed; GPU solves compile on first use" exception = (err, catch_backtrace())
+    end
+    return nothing
+end
