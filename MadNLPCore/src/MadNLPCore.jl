@@ -17,7 +17,10 @@ import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIt
     UserCallbackRobust, blas_num_threads, create_timer, default_dense_solver,
     has_constraints, is_dense_callback, is_valid, mul_hess_blk!, parse_option,
     set_blas_num_threads, timer_flush!, _now, _reset_regions!, attach_counters!,
-    inertia_retry!, get_kkt, input_type, is_inertia, should_regularize_dual, get_iterator
+    inertia_retry!, get_kkt, input_type, is_inertia, should_regularize_dual, get_iterator,
+    # moved to MadCore with the merged reductions of each phase (#736)
+    get_theta, get_varphi, get_varphi_d, get_rel_search_norm, get_barrier_term,
+    get_convergence_values, get_line_search_values, get_trial_values, get_quality_steps, get_quality_compl
 import NLPModels: AbstractNLPModel, get_x0, obj
 import Printf: @sprintf
 
