@@ -17,6 +17,7 @@ import MadCore, MadNLPCore
 # GPUArrays is a trigger of MadCoreMetalExt, which defines the sparse matrix type.
 import GPUArrays, Metal
 using Metal: MtlVector, MetalBackend
+import PrecompileTools
 # SparseDirectSolver loads MadCoreSDSExt, which implements SDSSolver.
 import SparseDirectSolver
 import Krylov   # GMRES refinement (KrylovIterator) of ShiftedPreset
@@ -29,5 +30,6 @@ end
 using MadCore: SDSSolver
 export SDSSolver, MetalBackend
 
+include("precompile.jl")
 
 end # module

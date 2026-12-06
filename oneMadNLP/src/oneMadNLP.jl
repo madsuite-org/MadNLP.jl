@@ -11,6 +11,7 @@ module oneMadNLP
 import MadCore, MadNLPCore
 import oneAPI
 using oneAPI: oneVector, oneAPIBackend
+import PrecompileTools
 # SparseDirectSolver loads MadCoreSDSExt, which implements SDSSolver.
 import SparseDirectSolver
 import Krylov   # GMRES refinement (KrylovIterator) of ShiftedPreset
@@ -23,5 +24,6 @@ end
 using MadCore: LapackOneMKLSolver, SDSSolver
 export LapackOneMKLSolver, SDSSolver, oneAPIBackend
 
+include("precompile.jl")
 
 end # module

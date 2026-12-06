@@ -30,8 +30,10 @@ function PrecompileChainModel(n::Int, like::AbstractVector{T}; fixed::Bool = fal
     return PrecompileChainModel(meta, NLPModels.Counters(), _device(like, jrows), _device(like, jcols))
 end
 
-NLPModels.obj(m::PrecompileChainModel, x::AbstractVector) = sum(abs2, x .- 0.3)
-NLPModels.grad!(m::PrecompileChainModel, x::AbstractVector, g::AbstractVector) = (g .= 2 .* (x .- 0.3); g)
+# Constants are converted to T, so Float32 models run no Float64 code (Metal has no Float64).
+NLPModels.obj(m::PrecompileChainModel{T}, x::AbstractVector) where {T} = sum(abs2, x .- T(0.3))
+NLPModels.grad!(m::PrecompileChainModel{T}, x::AbstractVector, g::AbstractVector) where {T} =
+    (g .= 2 .* (x .- T(0.3)); g)
 function NLPModels.cons!(m::PrecompileChainModel, x::AbstractVector, c::AbstractVector)
     n = length(x)
     c .= view(x, 1:n-1) .^ 2 .+ view(x, 2:n) .^ 2 .- 1
@@ -62,10 +64,10 @@ function NLPModels.hess_structure!(m::PrecompileChainModel, I::AbstractVector, J
     I .= 1:n; J .= 1:n
     return I, J
 end
-function NLPModels.hess_coord!(m::PrecompileChainModel, x::AbstractVector, y::AbstractVector,
-                               H::AbstractVector; obj_weight = 1.0)
+function NLPModels.hess_coord!(m::PrecompileChainModel{T}, x::AbstractVector, y::AbstractVector,
+                               H::AbstractVector; obj_weight = one(T)) where {T}
     n = length(x)
-    H .= 2 * obj_weight
+    H .= 2 * T(obj_weight)
     view(H, 1:n-1) .+= 2 .* y
     view(H, 2:n) .+= 2 .* y
     return H
