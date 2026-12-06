@@ -232,31 +232,43 @@ function NLPModels.hess_dense!(nlp::HS15Model{T}, x, y, H::AbstractMatrix; obj_w
 end
 
 """
-    _precompile_gpu(VT, T, pkg; sizes = (100, 20000), linear_solvers = ())
+    _precompile_gpu(VT, T, pkg; sizes = (100, 20000), presets = (ShiftedPreset, AugmentedPreset, CondensedPreset), linear_solvers = ())
 
-The precompile workload of a GPU bundle (`pkg`, a name for the warning): solve HS15 and the
-problems of [`_precompile_solves`](@ref) at `sizes` on arrays of type `VT{T}`, and run
-[`_precompile_linear_solver`](@ref) for each of `linear_solvers`. A bundle calls this inside
-`@compile_workload` when its GPU is functional, so the GPU code compiled here is cached in
-the bundle's package image. A failure (device busy, out of memory, driver problem) is
-reported as a warning and does not make the bundle unloadable: GPU code then compiles on
-first use.
+The precompile workload of a GPU bundle (`pkg`, a name for the warnings): solve HS15 and the
+problems of [`_precompile_solves`](@ref) on arrays of type `VT{T}` (the first of `presets`
+at every one of `sizes`, the others at the first), and run [`_precompile_linear_solver`](@ref)
+for each of `linear_solvers`. A bundle calls this inside `@compile_workload` when its GPU
+is usable, so the GPU code compiled here is cached in the bundle's package image. Each
+step that fails (an unsupported routine, device busy, out of memory) is reported as a
+warning and the remaining steps still run; GPU code of a failed step compiles on first use.
 """
 function _precompile_gpu(
-        ::Type{VT}, ::Type{T}, pkg::String; sizes = (100, 20000), linear_solvers = (),
+        ::Type{VT}, ::Type{T}, pkg::String; sizes = (100, 20000),
+        presets = (ShiftedPreset, AugmentedPreset, CondensedPreset), linear_solvers = (),
     ) where {VT, T}
-    try
+    like = VT{T}(undef, 0)
+    _precompile_step(pkg, "HS15") do
         madnlp(MadCore.SparseWrapperModel(VT, HS15Model(; T)); print_level = ERROR)
-        # The entry point a script's `madnlp(model; print_level)` call compiles (`model` is
-        # `@nospecialize`). A call from this function does not keep it in the package image.
-        precompile(Core.kwcall, (@NamedTuple{print_level::MadCore.LogLevels}, typeof(madnlp), AbstractNLPModel))
-        like = VT{T}(undef, 0)
-        _precompile_solves(like; sizes)
-        for linear_solver in linear_solvers
-            _precompile_linear_solver(like, linear_solver)
+    end
+    # The entry point a script's `madnlp(model; print_level)` call compiles (`model` is
+    # `@nospecialize`). A call from this function does not keep it in the package image.
+    precompile(Core.kwcall, (@NamedTuple{print_level::MadCore.LogLevels}, typeof(madnlp), AbstractNLPModel))
+    for (k, preset) in enumerate(presets)
+        _precompile_step(pkg, string(preset)) do
+            _precompile_solves(like; sizes = k == 1 ? sizes : sizes[1:1], presets = (preset,))
         end
+    end
+    for linear_solver in linear_solvers
+        _precompile_step(() -> _precompile_linear_solver(like, linear_solver), pkg, string(linear_solver))
+    end
+    return nothing
+end
+
+function _precompile_step(f, pkg::String, step::String)
+    try
+        f()
     catch err
-        Base.@warn "$pkg: the GPU precompile workload failed; GPU solves compile on first use" exception = (err, catch_backtrace())
+        Base.@warn "$pkg: the GPU precompile step $step failed; its GPU code compiles on first use" exception = (err, catch_backtrace())
     end
     return nothing
 end
