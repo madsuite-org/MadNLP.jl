@@ -99,7 +99,7 @@ println("the CUDA libraries, a separate download: ", join(lines, "; "))
 #   - CUDA_Driver_jll's forward-compatible driver: the system's NVIDIA driver is used instead
 #   - pocl (KernelAbstractions' OpenCL CPU backend)
 #   - CUDA_Compiler_jll's compiler but ptxas (CUDACore asks ptxas for its version when it makes
-#     a context); the kernels are compiled ahead of time
+#     a context), libdevice and the device runtime (a kernel the image lacks is compiled at run time)
 #   - the image's debug information and static symbol table (the dynamic symbols stay)
 function clear(dir; keep = String[])
     for (root, _, files) in walkdir(dir), f in files
@@ -109,7 +109,9 @@ function clear(dir; keep = String[])
 end
 clear(joinpath(arts, with("libcuda.so")))
 clear(joinpath(arts, with("libpocl_standalone.so")))
-clear(joinpath(arts, compiler); keep = ["bin/ptxas"])
+# kept: ptxas, and what compiling a kernel at run time needs (libdevice, the device runtime), so
+# that a kernel the image does not carry is still compiled on first use
+clear(joinpath(arts, compiler); keep = ["bin/ptxas", "nvvm/libdevice/libdevice.10.bc", "lib/libcudadevrt.a"])
 let lib = joinpath(dest, "lib", "libcumadnlp.so")
     # debug info and the static symbol table
     run(`strip --strip-unneeded -o $lib.tmp $lib`); mv("$lib.tmp", lib; force = true)
