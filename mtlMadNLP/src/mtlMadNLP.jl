@@ -35,8 +35,12 @@ export SDSSolver, MetalBackend
 # `Metal.functional()` is false while precompiling (Metal skips its initialization then),
 # so check for Apple silicon instead; `_precompile_gpu` reports a failure as a warning.
 PrecompileTools.@compile_workload begin
-    Sys.isapple() && Sys.ARCH === :aarch64 &&
+    if Sys.isapple() && Sys.ARCH === :aarch64
+        # Metal does not load MPSGraph while precompiling either, and the solver's sorts use
+        # it; Metal's own workload loads it the same way.
+        Metal.load_framework("MetalPerformanceShadersGraph")
         MadNLPCore._precompile_gpu(MtlVector, Float32, "mtlMadNLP"; sizes = (100, 4096))
+    end
 end
 
 end # module
