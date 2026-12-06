@@ -256,7 +256,7 @@ function _precompile_gpu(
             _precompile_linear_solver(like, linear_solver)
         end
     catch err
-        @warn "$pkg: the GPU precompile workload failed; GPU solves compile on first use" exception = (err, catch_backtrace())
+        Base.@warn "$pkg: the GPU precompile workload failed; GPU solves compile on first use" exception = (err, catch_backtrace())
     end
     return nothing
 end
