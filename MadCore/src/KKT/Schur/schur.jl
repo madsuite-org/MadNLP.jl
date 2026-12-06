@@ -1135,7 +1135,7 @@ function mul!(w::AbstractKKTVector{T}, kkt::SchurComplementKKTSystem{T}, x::Abst
         wy .= beta .* wy
     end
     ws .= beta.*ws .- alpha.* xz
-    @inbounds(view(dual(w), kkt.ind_ineq)) .-= alpha.* xs
+    @inbounds(view(dual(w), kkt.ind_ineq)) .-= alpha .* xs
     kktmul!(w, x, kkt.reg, kkt.du_diag, kkt.l_lower, kkt.u_lower, kkt.l_diag, kkt.u_diag, alpha, beta)
     return w
 end
