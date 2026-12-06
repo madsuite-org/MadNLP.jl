@@ -15,6 +15,9 @@ using CUDACore: CuVector, CUDABackend
 import PrecompileTools
 import Krylov   # GMRES refinement (KrylovIterator) of the default options
 import KrylovPreconditioners   # sparse products with kept cuSPARSE plans (MadCoreGPU extension)
+# KrylovPreconditioners' CUDA methods load with the CUDA package itself, not with CUDACore: loading it here
+# gives the KKT systems the same operators in the precompile workload and in a user's session
+import CUDA
 
 using MadNLPCore
 for name in names(MadNLPCore)
