@@ -80,6 +80,10 @@ reason not to: the other LDLᵀ variants report no inertia, so MadNLP falls back
 On the condensed system (`kkt_system = SparseCondensedKKTSystem`, as in [`CondensedPreset`](@ref MadNLPCore.CondensedPreset)),
 which is positive definite, `AccelerateSolver` factorizes by Cholesky, as `CHOLMODSolver` does.
 
+Accelerate factorizes on several cores by default, whatever Julia's threads or `blas_num_threads`.
+The environment variable `VECLIB_MAXIMUM_THREADS` caps them (`1` runs single-threaded, with the same
+result on every run); set it before the first Accelerate computation, e.g. in `ENV` before `using AppleAccelerate`.
+
 ## Dense models on the CPU: `LapackCPUSolver`
 
 For dense models (`callback = MadNLP.DenseCallback` with `DenseKKTSystem` or `DenseCondensedKKTSystem`),
