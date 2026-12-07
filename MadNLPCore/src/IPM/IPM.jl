@@ -11,7 +11,9 @@ mutable struct MadNLPSolver{
     Iterator <: AbstractIterator{T},
     IC <: AbstractInertiaCorrector,
     KKTVec <: AbstractKKTVector{T, VT},
-    ICB
+    ICB,
+    BU <: AbstractBarrierUpdate{T},
+    CNT <: MadNLPCounters,
     } <: AbstractMadNLPSolver{T}
 
     nlp::Model
@@ -19,7 +21,8 @@ mutable struct MadNLPSolver{
     kkt::KKTSystem
 
     opt::MadNLPOptions{T}
-    cnt::MadNLPCounters
+    barrier::BU   # opt.barrier with its concrete type, so that the barrier update is dispatched statically
+    cnt::CNT
     logger::MadNLPLogger
 
     n::Int # number of variables (after reformulation)
@@ -96,12 +99,24 @@ mutable struct MadNLPSolver{
     inertia_corrector::IC
     RR::Union{Nothing,RobustRestorer{T,VT}}
     watchdog::Union{Nothing, WatchdogState{T, VT}}
+    barrier_state::AdaptiveBarrierState
     intermediate_callback::ICB
     status::Status
     output::Dict
 end
 
+# Fields of `MadNLPSolver` beyond `MadCore.SOLVER_FIELDS`, with their getters and setters.
+const NLP_SOLVER_FIELDS = (
+    :_w3, :_w4, :x_trial, :c_trial, :obj_val_trial, :c_slk, :x_trial_lr, :x_trial_ur,
+    :iterator, :inf_compl_mu, :tau, :alpha, :alpha_z, :del_w_last, :inertia_corrector,
+    :barrier, :barrier_state,
+    :intermediate_callback, :output,
+)
+
+define_solver_accessors(@__MODULE__, MadNLPSolver, NLP_SOLVER_FIELDS)
+
 include("kernels.jl")
+define_solver_accessors(@__MODULE__, MadNLPSolver, FILTER_FIELDS)
 include("restoration.jl")
 include("feasibility.jl")
 include("inertiacorrector.jl")
@@ -125,19 +140,54 @@ end
 # The solver for loaded options. Separate from the keyword constructor so that it is
 # compiled once per model and option types, not again for every set of keyword names and
 # value types a caller passes.
-function build_solver(nlp::AbstractNLPModel{T,VT}, options::NamedTuple) where {T, VT}
+function build_solver(nlp::AbstractNLPModel, options::NamedTuple)
+    o = options.interior_point
+    return build_solver(
+        nlp, options, o.callback, o.kkt_system, o.linear_solver, o.iterator, o.inertia_correction_method,
+        o.hessian_approximation, o.fixed_variable_treatment, o.equality_treatment;
+        kkt_options = (; o.kkt_options..., factorization_options(o)...),
+        barrier = o.barrier,
+    )
+end
+
+"""
+    build_solver(nlp, options, callback, kkt_system, linear_solver, iterator, inertia_correction_method,
+                 hessian_approximation, fixed_variable_treatment, equality_treatment;
+                 kkt_options = (;), barrier = options.interior_point.barrier)
+
+Build a [`MadNLPSolver`](@ref) from loaded `options` with the types they select passed as
+arguments. Called with types known at compile time, the solver and its `solve!` are fully
+inferred, which `juliac --trim` requires; [`MadNLPSolver(nlp; options...)`](@ref) cannot be,
+because the options hold these types as values. `kkt_options` are passed to the KKT system's
+constructor in place of `options.interior_point.kkt_options` and the factorization options
+(`kkt_scaler`, `primal_shift`, `dual_shift`, `kkt_ordering`), and `barrier` replaces the
+barrier update of the options, for its concrete type.
+"""
+function build_solver(
+    nlp::AbstractNLPModel{T, VT}, options::NamedTuple,
+    ::Type{CB}, ::Type{KKT}, ::Type{LS}, ::Type{IT}, ::Type{ICM}, ::Type{HA}, ::Type{FVT}, ::Type{EQT};
+    kkt_options::NamedTuple = (;),
+    barrier::AbstractBarrierUpdate = options.interior_point.barrier,
+) where {T, VT, CB, KKT, LS, IT, ICM, HA, FVT, EQT}
 
     ipm_opt = options.interior_point
     logger = options.logger
-    @assert is_supported(ipm_opt.linear_solver, T)
+    @assert is_supported(LS, T)
 
     cnt = MadNLPCounters(start_time = _now(), timer = create_timer(VT))
-    cb = create_callback(
-        ipm_opt.callback,
-        nlp;
-        fixed_variable_treatment=ipm_opt.fixed_variable_treatment,
-        equality_treatment=ipm_opt.equality_treatment,
-    )
+    cb = create_callback(CB, nlp, FVT, EQT)
+    # The callback's type depends on the model's data (whether it has fixed variables), so the rest
+    # is built behind a function barrier: called on each callback type, it is inferred for each.
+    return _build_solver(nlp, cb, cnt, options, KKT, LS, IT, ICM, HA; kkt_options, barrier)
+end
+
+function _build_solver(
+    nlp::AbstractNLPModel{T, VT}, cb::AbstractCallback, cnt::MadNLPCounters, options::NamedTuple,
+    ::Type{KKT}, ::Type{LS}, ::Type{IT}, ::Type{ICM}, ::Type{HA};
+    kkt_options::NamedTuple, barrier::AbstractBarrierUpdate,
+) where {T, VT, KKT, LS, IT, ICM, HA}
+    ipm_opt = options.interior_point
+    logger = options.logger
 
     # generic options
     ipm_opt.disable_garbage_collector &&
@@ -156,21 +206,12 @@ function build_solver(nlp::AbstractNLPModel{T,VT}, options::NamedTuple) where {T
     nub = length(ind_ub)
 
     @trace(logger,"Initializing KKT system.")
-    kkt = create_kkt_system(
-        ipm_opt.kkt_system,
-        cb,
-        ipm_opt.linear_solver;
-        hessian_approximation=ipm_opt.hessian_approximation,
-        opt_linear_solver=options.linear_solver,
-        qn_options=ipm_opt.quasi_newton_options,
-        # the top-level kkt_scaler, primal_shift, dual_shift and kkt_ordering take precedence over kkt_options
-        (; ipm_opt.kkt_options..., factorization_options(ipm_opt)...)...,
-    )
+    kkt = create_kkt_system(KKT, cb, LS, HA, options.linear_solver, ipm_opt.quasi_newton_options; kkt_options...)
 
     hasproperty(kkt, :linear_solver) && attach_counters!(kkt.linear_solver, cnt)
 
     @trace(logger,"Initializing iterative solver.")
-    iterator = ipm_opt.iterator(kkt; cnt = cnt, logger = logger, opt = options.iterative_refinement)
+    iterator = IT(kkt; cnt = cnt, logger = logger, opt = options.iterative_refinement)
 
     x = PrimalVector(VT, nx, ns, ind_lb, ind_ub)
     xl = PrimalVector(VT, nx, ns, ind_lb, ind_ub)
@@ -205,10 +246,10 @@ function build_solver(nlp::AbstractNLPModel{T,VT}, options::NamedTuple) where {T
     dx_lr = view(d.xp, cb.ind_lb) # TODO
     dx_ur = view(d.xp, cb.ind_ub) # TODO
 
-    inertia_correction_method = if ipm_opt.inertia_correction_method == InertiaAuto
+    inertia_correction_method = if ICM == InertiaAuto
         is_inertia(kkt.linear_solver)::Bool ? InertiaBased : InertiaFree
     else
-        ipm_opt.inertia_correction_method
+        ICM
     end
 
     inertia_corrector = build_inertia_corrector(
@@ -221,7 +262,7 @@ function build_solver(nlp::AbstractNLPModel{T,VT}, options::NamedTuple) where {T
 
     return MadNLPSolver(
         nlp, cb, kkt,
-        ipm_opt, cnt, options.logger,
+        ipm_opt, barrier, cnt, options.logger,
         n, m, nlb, nub,
         x, y, zl, zu, xl, xu,
         zero(T), f, c,
@@ -236,7 +277,7 @@ function build_solver(nlp::AbstractNLPModel{T,VT}, options::NamedTuple) where {T
         " ",
         zero(T), zero(T), zero(T),
         Tuple{T, T}[],
-        inertia_corrector, nothing, nothing,
+        inertia_corrector, nothing, nothing, AdaptiveBarrierState(),
         options.intermediate_callback,
         INITIAL, Dict(),
     )

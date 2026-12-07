@@ -100,8 +100,16 @@ and of the variables' bounds. In addition, the user should pass
 the linear solver `linear_solver` that will be used to solve the KKT system
 after it has been assembled.
 
+The solver calls `create_kkt_system(KKT, cb, linear_solver, hessian_approximation,
+opt_linear_solver, qn_options; kwargs...)` with the types as positional arguments, so that the
+KKT system is inferred; a KKT system that defines only the keyword method is reached through it.
+
 """
 function create_kkt_system end
+# The solver and Hessian approximation types as positional arguments, so that they are inferred
+# (see `create_callback`). A KKT system without a positional method takes its keyword one.
+create_kkt_system(::Type{KKT}, cb, ::Type{LS}, ::Type{HA}, opt_linear_solver, qn_options; kwargs...) where {KKT, LS, HA} =
+    create_kkt_system(KKT, cb, LS; opt_linear_solver, hessian_approximation = HA, qn_options, kwargs...)
 
 "Number of primal variables (including slacks) associated to the KKT system."
 function num_variables end
@@ -222,6 +230,10 @@ function initialize!(kkt::AbstractKKTSystem{T}) where T
     fill!(kkt.pr_diag, one(T))
     fill!(kkt.du_diag, zero(T))
     fill!(kkt.hess, zero(T))
+    fill!(kkt.l_lower, zero(T))
+    fill!(kkt.u_lower, zero(T))
+    fill!(kkt.l_diag, one(T))
+    fill!(kkt.u_diag, one(T))
     return
 end
 

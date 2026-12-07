@@ -34,7 +34,8 @@ MadNLP can be installed directly via the Julia package manager:
 ```julia
 pkg> add MadNLP
 ```
-For NVIDIA GPUs, install `cuMadNLP`. `rocMadNLP` (AMD GPUs), `oneMadNLP` (Intel GPUs) and `mtlMadNLP` (Apple GPUs) are not registered yet, see the
+For GPUs, install `cuMadNLP` (NVIDIA), `rocMadNLP` (AMD), `oneMadNLP` (Intel) or `mtlMadNLP`
+(Apple); the last three need Julia 1.13, see the
 [installation page](https://madsuite-org.github.io/MadNLP.jl/dev/installation/). They do
 not load MadNLP, so load it as well to solve a model on the CPU or to use JuMP. The HSL
 linear solvers are available in MadNLP once a licensed HSL library is installed; the
@@ -52,11 +53,10 @@ version number and are released together.
 | `MadNLPCore` | The filter line-search interior-point method |
 | `MadNLP` | CPU entry point, with MUMPS as default linear solver |
 | `cuMadNLP` | NVIDIA entry point, with cuDSS as default linear solver |
-| `rocMadNLP` | AMD entry point, with SparseDirectSolver.jl as default linear solver; not registered |
-| `oneMadNLP` | Intel entry point, with SparseDirectSolver.jl as default linear solver; not registered |
-| `mtlMadNLP` | Apple entry point, with SparseDirectSolver.jl as linear solver; `Float32` only; not registered |
+| `rocMadNLP` | AMD entry point, with SparseDirectSolver.jl as default linear solver |
+| `oneMadNLP` | Intel entry point, with SparseDirectSolver.jl as default linear solver |
+| `mtlMadNLP` | Apple entry point, with SparseDirectSolver.jl as linear solver; `Float32` only |
 | `MadNLPTests` | Test instances shared by the packages |
-| `MadNLPGPU` | Deprecated; loads `cuMadNLP` |
 
 ## Citing MadNLP.jl
 

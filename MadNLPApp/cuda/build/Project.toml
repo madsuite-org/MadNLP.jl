@@ -1,0 +1,37 @@
+# The environment of the libcumadnlp build (build.jl): CuMadNLPApp, the patched CUDA JLLs of
+# MadNLPApp's build (the CUDA libraries a separate download), and JuliaC.
+[deps]
+BundleDepot = "9d2f6a4c-7e1b-4c35-8f0a-2b6d5e1c3a97"
+CNLPLib = "e8ddee8d-ce21-405b-9ec9-45cea2c1b284"
+CUDACore = "bd0ed864-bdfe-4181-a5ed-ce625a5fdea2"
+CUDA_Compiler_jll = "d1e2174e-dfdc-576e-b43e-73b79eb1aca8"
+CUDA_Runtime_jll = "76a88914-d11a-5bdc-97e0-2f5a05c973a2"
+CUDSS = "45b445bb-4962-46a0-9369-b4df9d0f772e"
+CUDSS_jll = "4889d778-9329-5762-9fec-0578a5d30366"
+CuMadNLPApp = "a3e9d6b1-4c27-4f80-b5d2-7e61c0f8a294"
+JuliaC = "acedd4c2-ced6-4a15-accc-2607eb759ba2"
+MadCore = "a65213e2-99b2-4dc2-8349-7a266ca2b67f"
+MadNLPCore = "38486723-7c71-48b9-ad12-dc22a86097e8"
+Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
+cuMadNLP = "0bc90ec8-66ae-4354-8e1d-92c57c2bd2b2"
+pocl_standalone_jll = "54f56a70-6062-5590-a942-1226658f6c83"
+
+[sources]
+BundleDepot = {path = "../../build/BundleDepot"}
+CNLPLib = {url = "https://github.com/madsuite-org/cnlplib", subdir = "interfaces/CNLPLib.jl", rev = "main"}
+# CUDA_Runtime_jll is MadNLPApp's patched copy; it, CUDA_Compiler_jll and pocl_standalone_jll
+# load a library only when its file is in the bundle (deps/, "MadNLPApp: a library left out"),
+# so that the build can leave out the ones a GPU solve does not use (build.jl)
+CUDA_Compiler_jll = {path = "deps/CUDA_Compiler_jll"}
+CUDA_Runtime_jll = {path = "deps/CUDA_Runtime_jll"}
+CUDSS = {path = "../../build/deps/CUDSS"}
+CUDSS_jll = {path = "../../build/deps/CUDSS_jll"}
+CuMadNLPApp = {path = ".."}
+MadCore = {path = "../../../MadCore"}
+MadNLPCore = {path = "../../../MadNLPCore"}
+cuMadNLP = {path = "../../../cuMadNLP"}
+pocl_standalone_jll = {path = "deps/pocl_standalone_jll"}
+
+[compat]
+JuliaC = "0.3"

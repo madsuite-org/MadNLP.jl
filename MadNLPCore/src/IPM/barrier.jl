@@ -114,6 +114,10 @@ function get_fixed_mu(solver::AbstractMadNLPSolver{T}, barrier::AbstractAdaptive
     return clamp(mu, (barrier.mu_min::T), (barrier.mu_max::T))
 end
 
+_monotone_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where {T} =
+    hasproperty(barrier, :monotone_mu_decrease_max) ? T(barrier.monotone_mu_decrease_max) : T(Inf)
+_kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
+
 function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T
     if !barrier.globalization
         return true
@@ -130,26 +134,41 @@ end
 
 function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
     old_mu = get_mu(solver)
+    state = get_barrier_state(solver)
     progress = _check_progress(barrier, solver)
     # Update state of barrier algorithm
-    if !barrier.free_mode
-        if progress
+    if !state.free_mode
+        # The filter is reset whenever mu changes, so the progress test alone passes right after
+        # a monotone decrease. Leave only after a filter entry and a decrease of the KKT error, or,
+        # when the steps are f-type (theta <= theta_min), once the barrier subproblem is solved.
+        set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
+        entry = length(get_filter(solver)) > 1 && _kkt_error(solver) <= barrier.kkt_reduction * state.kkt_ref
+        subproblem_solved = get_theta(get_c(solver)) <= get_theta_min(solver) &&
+            get_inf_barrier(solver) <= get_opt(solver).barrier_tol_factor * get_mu(solver)
+        if progress && (!barrier.globalization || entry || subproblem_solved)
             @trace(get_logger(solver), "Moving adaptive barrier back to free mode.")
-            barrier.free_mode = true
+            state.free_mode = true
         else
             _update_monotone!(barrier, solver, sc)
+            # at most monotone_mu_decrease_max per iteration
+            mu_floor = old_mu / _monotone_mu_decrease_max(barrier)
+            if get_mu(solver) < mu_floor
+                set_mu!(solver, mu_floor)
+                set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
+            end
         end
     else
         if !progress
             @trace(get_logger(solver), "Moving adaptive barrier to monotone mode.")
-            barrier.free_mode = false
+            state.free_mode = false
+            state.kkt_ref = _kkt_error(solver)
             # Reset barrier parameter using current average complementarity
             set_mu!(solver, get_fixed_mu(solver, barrier))
         else
             @trace(get_logger(solver), "Keeping adaptive barrier in free mode.")
         end
     end
-    if barrier.free_mode
+    if state.free_mode
         set_mu!(solver, get_adaptive_mu(solver, barrier))
     end
     # Update tau and reset filter if barrier has been updated
@@ -318,7 +337,7 @@ function get_adaptive_mu(solver::AbstractMadNLPSolver{T}, barrier::QualityFuncti
     # Run Golden-section search (assume the quality function is unimodal)
     sigma_opt = _run_golden_search!(solver, barrier, sigma_min, sigma_max, step_aff, step_cen, res_primal, res_dual)
     # Increment counter
-    barrier.n_update += 1
+    get_barrier_state(solver).n_update += 1
     return clamp(sigma_opt * mu, barrier.mu_min, barrier.mu_max)
 end
 

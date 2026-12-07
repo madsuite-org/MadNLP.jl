@@ -1,0 +1,795 @@
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "10.2"
+git-tree-sha1 = "5b801eb64970b468494ef68467bc1e36d09bfd01"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "e84b1c1876287376849cd8cee127d27d934585a919f3704829bc5b90b876a073"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.5+0/CUDA_Compiler.v0.6.5.x86_64-linux-gnu-cuda+10.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "10.2"
+cuda_platform = "jetson"
+git-tree-sha1 = "402eb059288d969c56100be76638cfbb483fa9ea"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "9aff0ed321206f0d9e157fba0dedacb29d5f614d006664bb8dc20af656b966bd"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.5+0/CUDA_Compiler.v0.6.5.aarch64-linux-gnu-cuda_platform+jetson-cuda+10.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "10.2"
+git-tree-sha1 = "83a631d3c7a189546fda803a83760bec05193d84"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "c8084865950d8d11e091aee8e706ce0227ace8e7e43b6bb272305dd52c428dc6"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.5+0/CUDA_Compiler.v0.6.5.x86_64-w64-mingw32-cuda+10.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.4"
+git-tree-sha1 = "2936b60761c16d269d08363e97be2da781574bca"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "7a487d86c8d6109fb5ca632b24ff9811805e42c432a177573d8c7c24293a8529"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+11.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "11.4"
+cuda_platform = "sbsa"
+git-tree-sha1 = "8032bbce2dcc81b9d2907ba15eb63d1997b5990a"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "48c378e7dab87b9b65156fa6973ec2e283a072a77d1b0fd30c49c54796a02370"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+11.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.4"
+git-tree-sha1 = "be44c213169895a67f58abd670479bf1512817c8"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "97aac7fe0c621362e0cfa462b64686c1fb8f1e7dd4e160054c146b49dd7a89bd"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+11.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.5"
+git-tree-sha1 = "bb4d30ed88c668c0bcdff2b71552bceaf1d5cf69"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "3cc50614ef633da4a5f95f48bca1d53d479c22b28f7480c0e119e8c6ad58b25c"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+11.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "11.5"
+cuda_platform = "sbsa"
+git-tree-sha1 = "dcb777a0cec06fc17c34e5083f9367f30d28b842"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "8c8df786080675d13e7e19cf88ceea2c4d2795ce281f5191335347b588f67c12"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+11.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.5"
+git-tree-sha1 = "8eb2b74a58a4c0e75a0d0a1914b69252f7174e9b"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "b1dcc830ca62c5b2c6e2ca548628e080ec49b444bec60a06dfc68d4678349bd4"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+11.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.6"
+git-tree-sha1 = "0d894350579d817e0a305f9d103ed43f962ac6d8"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "15dd191e8499c3459170292a75bad7bc15b36ac1c694a6df08fc963ada733b69"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+11.6.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "11.6"
+cuda_platform = "sbsa"
+git-tree-sha1 = "593393008da61585fff16dd073b90a4014d9a88a"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "db4bd478d9a8294e4313df73ba026bdf0f49410f215045e84920533cdf882393"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+11.6.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.6"
+git-tree-sha1 = "e0d2d4e530c508846668286d6737fbeb1ecb0411"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "04ff843a462f48d185802310d5659f5c4612a00c9bf399552cc6714462de0f53"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+11.6.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.7"
+git-tree-sha1 = "dd7984a232b05d2a55ce4331848411c6fe578f87"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "66401d5ce213ae2c29faedee454680d95c58169de9b4efbb47e2cf083b5f905c"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+11.7.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "11.7"
+cuda_platform = "sbsa"
+git-tree-sha1 = "6d64ace713bd6c27a401dee4d7506763689c16a0"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "7eb4f3e7aec77992e13c20d233a61321f42e92a6bb8564094d01bbb8ecf983a0"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+11.7.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.7"
+git-tree-sha1 = "335e0a65693188c0e7074f2392fed418c97e03e7"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "6c4f5866f43632f1ad792676a5aca05c3cb34aba51e3f63e4292568a25ef6657"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+11.7.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.8"
+git-tree-sha1 = "481fe5f261ce5e58d16c9f7bdb2ead49c35052c8"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "a2e1f541bf0b0c0e0a599d7d610c9fa7345443f22bd372a692e60c516229c28b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+11.8.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "11.8"
+cuda_platform = "jetson"
+git-tree-sha1 = "edd6b0a9982259ef45d7f1fb14575f7eef67c8f9"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "48c274e0db1bc4bde6fc5a63bdb4d1f6b252b75f8d6a0ad3fcf7725fa13615d6"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+11.8.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "11.8"
+cuda_platform = "sbsa"
+git-tree-sha1 = "ae5dbe011d6b635d21a93feff608e943a8003cf3"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "5e698fe03d1b661b7cee0563f241c2b64755f0a8f9e83dd723a4fa368d97eb1c"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+11.8.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "11.8"
+git-tree-sha1 = "81f59216f29437b0eabe9abb601534a492cb819d"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "115a98344816ff5a847f729631ce6447606592f4a288fff94ecbb44f42b9613a"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+11.8.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.0"
+git-tree-sha1 = "c294cf87e2c5a1127bca74a622766c07a1299dac"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "4b590acef677ef00999963e5560db68dad38b5cfa40d8e094b77221134cbb5fd"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.0.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.0"
+cuda_platform = "jetson"
+git-tree-sha1 = "3c031559cb2266baae52632c121b6d89f10075a1"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "105a8228b8c24f414cc80bfa67fe57be8d8508a9a1ff483ffa1d7130951c878c"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+12.0.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.0"
+cuda_platform = "sbsa"
+git-tree-sha1 = "bca964984262ccf4871161008953cd28b9940ec7"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "7c0fee8bcc3095d2adc6da089f33700185243b8b86cf3dd8dd5ef8568952a58b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.0.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.0"
+git-tree-sha1 = "156683941255123f578d84ee1bb9d580ab06c75f"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "fc82698a44ed0aaff4607bb2a4bc0fae4d1b2651b9eac38704abfa15111be31f"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.0.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.1"
+git-tree-sha1 = "2145fc5faa89b6ecb496a7fe4718996ea8214943"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "0bc39c0e3c927892194b6e0f87dd3e768772c41268df7bb27b18baf81d630d32"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.1.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.1"
+cuda_platform = "jetson"
+git-tree-sha1 = "afc587be42f4566a967b43e1c82068dba13b1a79"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "ba3137c2fe240bde5165691098c7797b67848d14bfd4a7c091450191fd30310e"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+12.1.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.1"
+cuda_platform = "sbsa"
+git-tree-sha1 = "10c93284d2f2a9ffb9d13f0c56fc14f2ffb9a4d4"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "5791e32a73238928cda0dbf52eab236f30dcc7884fa92fb6f18e4b8ebb36cd5e"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.1.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.1"
+git-tree-sha1 = "e84cb47d71a39021125a010e84de223bf1e70a5d"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "95fd740ce2f2ef67c113589597b9ac426b26d50278620d84e5469461981dc67b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.1.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.2"
+git-tree-sha1 = "5362dedfb2ab8df5a4abfa29881e498dad135a89"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "7f8a349c0bd4f877747c05bc8986c81204cfdd849381eb318d686a109a453bf2"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.2"
+cuda_platform = "jetson"
+git-tree-sha1 = "7225dfd07e8172a00794de1fb45506eee829fda7"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "c62da00b8147c4d6601ce40b6c5f75f0a5407808d296d641a1a90056e9786ebf"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+12.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.2"
+cuda_platform = "sbsa"
+git-tree-sha1 = "16a73c69dae6a693b1edbf436b55898b47f9ee70"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "e04699b027660d02f3ec07c4b65cd3616ca016c8eaec36e882715677f5544461"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.2"
+git-tree-sha1 = "66cc8af58aa19aeae2c618a3db4d5dfcd974a2df"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "31e068b191b400fd1276151d0d92d9b637112a7598c72b92d67eed230c964b84"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.3"
+git-tree-sha1 = "6994f26d8568c2bbae6fc01bb611510c61ac4540"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "e5480c99530945f6d38d22d352d5d79fbe7237b53d3d4f97f6c1382709e78472"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.3.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.3"
+cuda_platform = "sbsa"
+git-tree-sha1 = "9a14467d06efa46b991735d2b8622006a4925442"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "c08238d19875e552595d79e79518937ed39bc0e49598cd83b914568f2165a3f0"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.3.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.3"
+git-tree-sha1 = "5fb3773e08d1f0b4d6b46381dd9af754329665ef"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "d7ff67820a08a6a29b5c60730e596ce14046733f0604fef8223206ac0b94679b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.3.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.4"
+git-tree-sha1 = "978877b3f7f05c36cfefd99869ad9f0e1c7091ee"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "87bdf09d673d166503954fbb51deb7dbb50b85c2c21ea487caf24a9a3663d693"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.4"
+cuda_platform = "jetson"
+git-tree-sha1 = "51e77a9484172fa418b1eb813aec98a5bada99fb"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "9e359692e20409cc0f4e9f5cffd9f8561f927451fc047a9cc9b1aed48edc1781"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+12.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.4"
+cuda_platform = "sbsa"
+git-tree-sha1 = "cc478fde56b9496247d6f6643878069e2b63f373"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "0273cc405b4663d3ed1f24c1e1fbae344e4067aefa77a31d783cb5f664e83664"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.4"
+git-tree-sha1 = "4898595a52bd769d5b30358214ea2874e6a83e2c"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "7e64e46242e06db397b97afc0f95609ceb2b54fccff77bc35b430c347109fce3"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.5"
+git-tree-sha1 = "7fd7c2c9c064131e6123f5a0bb745d903ed3a170"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "ad6797e06e44d0a4ec39f3610e0f8c688fe7599322f616ace94248de3faad0bf"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.5"
+cuda_platform = "jetson"
+git-tree-sha1 = "cbf9f595470573f158fcf73a41921d13549ce15e"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "a03b37f0ec08fc6629acb9b414607dbc902ffef216b160921b031edaaab09de6"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+12.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.5"
+cuda_platform = "sbsa"
+git-tree-sha1 = "b82174896d90904176eb5a81e513411657ff73f9"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "11c0ee49bb90d71025be8d7402748001e4026c2ecc3d8bf1550fb00cb9e8dce6"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.5"
+git-tree-sha1 = "4f94b0e024cd435c63fa348ac569bc4a31d5c9a8"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "d722c47a35cfeff8fef86a929498f039692d1973f2b79c9fa80773d0e1f14aef"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.6"
+git-tree-sha1 = "26be5a067c7a299186ba98ca339aa575bd58d384"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "7a9bf2c5bc3471a541b2605e55e69b812d9b1b36c802e31c5bc3d0599447265b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.6.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.6"
+cuda_platform = "jetson"
+git-tree-sha1 = "d502b1ec9112e3d4d060f81330983fc3be89d9e9"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "e30b3cfb11b6531c6984765f1898fb49928b5b0572217694e4d120376b95f75a"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+12.6.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.6"
+cuda_platform = "sbsa"
+git-tree-sha1 = "e4737e9413cb3fcab31c53b9d1185f1793514ae4"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "e378421946b8a9806fb50eb6dd955d15785fdb14c0fde371eb977fad01c8471e"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.6.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.6"
+git-tree-sha1 = "783493dc8d216c1a00f5daa451ca18288ed68e15"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "b4f57c85de7470be428ff3684976b90f48ac9546567a7c7c434e5a7fb9142b78"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.6.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.8"
+git-tree-sha1 = "2472c7cb282ebb01c99fb3bc745564e077cd21c0"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "772596b19e37feb4244025012c2102b5c94a9da7fc44eae86de4b7b9a0a4c29a"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.8.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.8"
+cuda_platform = "jetson"
+git-tree-sha1 = "039648925db3012231ece9319cced4ad65934201"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "fe9632a9d32a6b86cf0fdca2ed77b84dc5448d4f0b0f7efd33db9f90f786c49a"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+12.8.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.8"
+cuda_platform = "sbsa"
+git-tree-sha1 = "6f1d4cc1b9b940da0708a1a2844b90bc257ddc52"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "29b54bcca321682c834b814417384cd505c90e2a948099bf873b68bfa595a7eb"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.8.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.8"
+git-tree-sha1 = "538a1407eff16c4e332f6e3786e9ad893b5665fc"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "12d0cf17944f1786e1a61863a23b0874b31ea016411e7af3871c35d0938c3e59"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.8.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.9"
+git-tree-sha1 = "19a9bb06aa2a3de5cf4aa6160dc1bdcf8d6906d5"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "974520bdac177d1d10e0744c9d9fda2f82199182e547364655c1fa21f8975460"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+12.9.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.9"
+cuda_platform = "jetson"
+git-tree-sha1 = "dc260e3fdc2c7fdbd6d5831849f2797ad74a1e43"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "d9e596628937f203b0dbb28661cb0fe1f8be030bc2693beffa18be0e7adcfc44"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+jetson-cuda+12.9.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "12.9"
+cuda_platform = "sbsa"
+git-tree-sha1 = "e221a7603f8064a118f6334f479b9f6334ebc011"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "49e35d70562d39bbc75c949215f05cbe0322958c38c1d4afa9600992505b9e0e"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda_platform+sbsa-cuda+12.9.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "12.9"
+git-tree-sha1 = "ae27560adddc1ce921d5d2b7b0af29d947a568c4"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "c1a3095028621ea9fc6039867c311df54e082caf9a6cbab399c5d47e38b9f427"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+12.9.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.0"
+git-tree-sha1 = "fa3b958ead91add96f0c6d67193b25bff9d59643"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "a890bd116c201d9ec8ad5937d678f165d11e039c5f479c9c82b37a55a2d5ad5b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+13.0.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "13.0"
+git-tree-sha1 = "fca5461b1f0a28986a0c0ca937a93079e837c20a"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "19ed0f3e6b4cbc9cffae8cd27e0dfdde84d2a9a92f4a14ce6d53125e968eecfe"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda+13.0.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.0"
+git-tree-sha1 = "b646bc642e2e80e257991680c2e282202ed1d1b3"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "7de2ce48389d36f3fd330d1b82950b4717621666f133987c91f91d130e6643ff"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+13.0.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.1"
+git-tree-sha1 = "834d858da588b436c8cdb20ce40676a4ca0f8dca"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "ba60507ecd46219f8e9d1301ff85015e006cea3d57730d85b8b6337e6fa3a70b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+13.1.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "13.1"
+git-tree-sha1 = "6abdd8ba717b08ade0facff3314c114405cb4702"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "d658e9d19b9bf0ec9e2ba00bcc49833973cd6bd936a4c81a1e0ec1f5152b9e2b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda+13.1.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.1"
+git-tree-sha1 = "5114ac36e46952c8c0fb2ba3c4a4f31fbe8194cd"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "4104799491f0eb2fe37b62c20fc30e0095117cd25bf668e90803d568f274d162"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+13.1.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.2"
+git-tree-sha1 = "9669b7f5d5945309a7838be9f4f6608c4e75d6ec"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "8232424fe42b39021172a374c3e33852e63ac4a99f4677f75d43438ec678368b"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+13.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "13.2"
+git-tree-sha1 = "cad274975cfa58038035faca8d82889c8b3cc3fb"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "c8010706da9d67fa375ca4d9a82a3c2a6e2b4c6f30a61452daaf00a30f10d3f8"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda+13.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.2"
+git-tree-sha1 = "1cd4efceb5d3c431f328936f1c3a4b67ee143171"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "e1807b230d1e3c6cffeaef55cabbc99d1a1dc2bacb0fbb9c6aa402f166526123"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+13.2.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.3"
+git-tree-sha1 = "b108139a620be505f222be2fede49108e3cceaa6"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "20008e6e71142fa6fba171d599b464a5ae94d33b289066f9d85dbd36dc89750c"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+13.3.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "13.3"
+git-tree-sha1 = "46ffccae0324a18b924b04fe78f0940971e8a811"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "7b5bc64d7306cbb3838b5019d894d5bc18c205ba2038dbcabd468f80a104a5ed"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda+13.3.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.3"
+git-tree-sha1 = "bb237bbeb3ef76e383d8f2184fa88c0d42026c73"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "4ac5804aadc0584e06696e6fd4d6cda38905063a14944ed66be3de29e9892609"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+13.3.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.4"
+git-tree-sha1 = "60e78b608d4fcb27bc8b8f97c35bfcbf0e16c882"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "2b18bf64911549b4b463a225474d113d6e809c9bbdf68dce2d0ba64ddd9e3392"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+13.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "13.4"
+git-tree-sha1 = "f114d5ebfb30ca521762610864adda015fc297f8"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "8745d3c3004919c595372539b501266cd76b1dfcd6ea99ea1c0ebef704159e22"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda+13.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.4"
+git-tree-sha1 = "39acfe0065b4cd62ce8c6acb4f307a563cddac7c"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "0028c8a01ed14b95f8882ebd908285d5dc82dc5c2ceb058af119d71492bc0045"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+13.4.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.5"
+git-tree-sha1 = "58e5aa0b3c54a9c6ab718bb9f1df9884d403860a"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "2620aaba448a8eeada0131931d1fba70bf64a4605345e4c8ddd848326dc541d3"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-linux-gnu-cuda+13.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "aarch64"
+cuda = "13.5"
+git-tree-sha1 = "2725ea2f1264c3973cab3f4f0ca9319417f5eaa1"
+lazy = true
+libc = "glibc"
+os = "linux"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "333529264ab2117a41421687bd5a02535122112890092d412051f20af45c8109"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.aarch64-linux-gnu-cuda+13.5.tar.gz"
+[[CUDA_Compiler]]
+arch = "x86_64"
+cuda = "13.5"
+git-tree-sha1 = "ace42d2f54b73d0325b046de5776838e591add53"
+lazy = true
+os = "windows"
+
+    [[CUDA_Compiler.download]]
+    sha256 = "f4676ddfea0c736401f4c6d25818448d5a350302259b0d8858c6ad1900b969de"
+    url = "https://github.com/JuliaBinaryWrappers/CUDA_Compiler_jll.jl/releases/download/CUDA_Compiler-v0.6.8+0/CUDA_Compiler.v0.6.8.x86_64-w64-mingw32-cuda+13.5.tar.gz"

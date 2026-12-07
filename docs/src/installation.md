@@ -14,19 +14,19 @@ On NVIDIA GPUs, install cuMadNLP:
 pkg> add cuMadNLP
 ```
 On AMD GPUs, install rocMadNLP. It uses SparseDirectSolver.jl as its default linear solver,
-needs Julia 1.13, and is not registered yet, so add it from the repository:
+and needs Julia 1.13:
 ```julia
-pkg> add https://github.com/madsuite-org/MadNLP.jl:rocMadNLP
+pkg> add rocMadNLP
 ```
-On Intel GPUs, install oneMadNLP the same way:
+On Intel GPUs, install oneMadNLP, which also needs Julia 1.13:
 ```julia
-pkg> add https://github.com/madsuite-org/MadNLP.jl:oneMadNLP
+pkg> add oneMadNLP
 ```
 Intel Arc GPUs have no `Float64`, so models on them must use `Float32`.
 
-On Apple GPUs, install mtlMadNLP the same way:
+On Apple GPUs, install mtlMadNLP, which also needs Julia 1.13:
 ```julia
-pkg> add https://github.com/madsuite-org/MadNLP.jl:mtlMadNLP
+pkg> add mtlMadNLP
 ```
 Metal has no `Float64`, so models must use `Float32`. Sparse models use SparseDirectSolver.jl, and dense
 models factorize on the host. See [Running MadNLP on Apple silicon](@ref).
@@ -34,7 +34,6 @@ models factorize on the host. See [Running MadNLP on Apple silicon](@ref).
 All of them load MadNLPCore and set the default options for models whose data live on the GPU.
 They do not load MadNLP, so they bring no CPU linear solver: load MadNLP as well to solve
 a model on the CPU or to use `MadNLP.Optimizer` with JuMP.
-MadNLPGPU is deprecated and loads cuMadNLP.
 
 ## HSL linear solvers
 Obtain a license and download [HSL_jll.jl](https://licences.stfc.ac.uk/products/Software/HSL/LibHSL).
