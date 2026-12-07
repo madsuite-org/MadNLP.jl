@@ -95,9 +95,11 @@ end
 # length, which `--trim=safe` rejects).
 text128(s::String) = (b = codeunits(s); ntuple(i -> i < 128 && i <= length(b) ? b[i] : 0x00, Val(128)))
 
-function set_result!(result::Ptr{CNLPResult}, m::Model, x::Vector{Float64}, y::Vector{Float64},
-                     zl::Vector{Float64}, zu::Vector{Float64}, objective::Float64, status::Int64,
-                     iterations::Int64, message::String)
+function set_result!(
+        result::Ptr{CNLPResult}, m::Model, x::Vector{Float64}, y::Vector{Float64},
+        zl::Vector{Float64}, zu::Vector{Float64}, objective::Float64, status::Int64,
+        iterations::Int64, message::String
+    )
     r = unsafe_load(result)
     s = m.meta.minimize ? 1.0 : -1.0
     for i in 1:m.meta.nvar
@@ -149,12 +151,16 @@ function c_solve(problem::Ptr{CNLPProblem}, nopt::Int64, keys::Ptr{Ptr{UInt8}}, 
     return rc
 end
 
-Base.@ccallable function madnlp_solve(problem::Ptr{CNLPProblem}, nopt::Int64, keys::Ptr{Ptr{UInt8}},
-                                      vals::Ptr{Ptr{UInt8}}, result::Ptr{CNLPResult})::Int64
+Base.@ccallable function madnlp_solve(
+        problem::Ptr{CNLPProblem}, nopt::Int64, keys::Ptr{Ptr{UInt8}},
+        vals::Ptr{Ptr{UInt8}}, result::Ptr{CNLPResult}
+    )::Int64
     return c_solve(problem, nopt, keys, vals, result)
 end
-Base.@ccallable function cnlp_solve(problem::Ptr{CNLPProblem}, nopt::Int64, keys::Ptr{Ptr{UInt8}},
-                                    vals::Ptr{Ptr{UInt8}}, result::Ptr{CNLPResult})::Int64
+Base.@ccallable function cnlp_solve(
+        problem::Ptr{CNLPProblem}, nopt::Int64, keys::Ptr{Ptr{UInt8}},
+        vals::Ptr{Ptr{UInt8}}, result::Ptr{CNLPResult}
+    )::Int64
     return c_solve(problem, nopt, keys, vals, result)
 end
 Base.@ccallable madnlp_version(buf::Ptr{UInt8}, cap::Int64)::Int64 = CNLPLib.copyout(VERSION_STRING, buf, cap)

@@ -106,6 +106,7 @@ function clear(dir; keep = String[])
         p = joinpath(root, f)
         relpath(p, dir) in keep || rm(p)
     end
+    return
 end
 clear(joinpath(arts, with("libcuda.so")))
 clear(joinpath(arts, with("libpocl_standalone.so")))

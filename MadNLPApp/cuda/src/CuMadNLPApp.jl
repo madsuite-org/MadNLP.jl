@@ -159,8 +159,10 @@ end
             # a large problem under each preset: the prefix sums and sorts of long arrays take a
             # multi-tile path (AcceleratedKernels: scan_tile, tile_aggregates, merge_pass) that the
             # small problems above never reach, and a large model would compile them at run time
-            MadNLPCore._precompile_solves(like; sizes = (200_000,),
-                presets = (MadNLPCore.ShiftedPreset, MadNLPCore.AugmentedPreset, MadNLPCore.CondensedPreset))
+            MadNLPCore._precompile_solves(
+                like; sizes = (200_000,),
+                presets = (MadNLPCore.ShiftedPreset, MadNLPCore.AugmentedPreset, MadNLPCore.CondensedPreset)
+            )
             # prefix sums of long index arrays (a large model's structure: cumsum and accumulate(+),
             # the multi-tile kernels), for both index types
             for T in (Int32, Int64)

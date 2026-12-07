@@ -18,8 +18,8 @@ function __init__()
         "bin\\poclcc.exe",
     )
 
-    JLLWrappers.@generate_init_footer()
+    return JLLWrappers.@generate_init_footer()
     # Nothing to initialize: the standalone JIT build is fully self-contained
-# (no ICD driver to register, no external tools to locate).
+    # (no ICD driver to register, no external tools to locate).
 
 end  # __init__()

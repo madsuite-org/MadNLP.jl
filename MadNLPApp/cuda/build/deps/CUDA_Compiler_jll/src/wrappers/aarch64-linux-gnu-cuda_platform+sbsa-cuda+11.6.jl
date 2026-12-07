@@ -69,5 +69,5 @@ function __init__()
     )
 
     JLLWrappers.@generate_init_footer()
-    global cuda_version = v"11.6"
+    return global cuda_version = v"11.6"
 end  # __init__()
