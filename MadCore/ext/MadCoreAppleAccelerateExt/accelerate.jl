@@ -1,6 +1,7 @@
 import MadCore
 import AppleAccelerate as AA
-using SparseArrays: SparseMatrixCSC
+using LinearAlgebra: Symmetric, issuccess
+using SparseArrays: SparseMatrixCSC, nzrange, rowvals
 for name in MadCore.defined_names(MadCore)
     @eval import MadCore: $name
 end
@@ -13,7 +14,7 @@ Options of [`AccelerateSolver`](@ref), with the enumerations of AppleAccelerate:
 - `accelerate_factorization`: `SparseFactorizationLDLTTPP` (threshold partial pivoting, the
   only LDLᵀ with an inertia), `SparseFactorizationLDLTSBK`, `SparseFactorizationLDLTUnpivoted`
   or `SparseFactorizationCholesky`.
-- `accelerate_order`: `SparseOrderDefault`, `SparseOrderAMD`, `SparseOrderMetis` or `SparseOrderCOLAMD`.
+- `accelerate_order`: `SparseOrderDefault`, `SparseOrderAMD` or `SparseOrderMetis`.
 - `accelerate_scaling`: `SparseScalingUser` (no scaling, the fastest on PGLib),
   `SparseScalingDefault` or `SparseScalingEquilibriationInf`.
 - `accelerate_pivtol`, `accelerate_pivtolmax`: initial and largest relative pivot threshold.
@@ -33,131 +34,82 @@ Options of [`AccelerateSolver`](@ref), with the enumerations of AppleAccelerate:
 end
 
 mutable struct AccelerateState{T, Ti} <: AbstractLinearSolver{T}
-    tril::SparseMatrixCSC{T, Ti}
-    colptr::Vector{Clong} # 0-based indices; the values are tril.nzval
-    rowval::Vector{Cint}
-    order::Vector{Cint} # 0-based, read with SparseOrderUser
-    matrix::AA.SparseMatrix{T}
-    fact::Base.RefValue{AA.SparseOpaqueFactorization{T}}
-    nfoptions::AA.SparseNumericFactorOptions
-    sfoptions::AA.SparseSymbolicFactorOptions
-    workspace::Vector{UInt8}
-    # libSparse's refactorization keeps the numeric options of the first factorization, so
-    # after improve! changes them, the next factorize! factorizes from scratch.
-    refresh::Bool
+    tril::SparseMatrixCSC{T, Ti}  # MadNLP writes the values here, which the factorization shares
+    fact::AA.AAFactorization{T}
+    workspace::Vector{UInt8}      # for allocation-free solves
+    pivtol::Float64               # raised by improve!
     opt::AccelerateOptions
     logger::MadNLPLogger
 end
 
-# With SparseScalingUser, a NULL scaling vector means no scaling.
-_numeric_options(T, opt, pivtol = opt.accelerate_pivtol) = AA.SparseNumericFactorOptions(
-    AA.SparseNumericFactorOptions(T).control, opt.accelerate_scaling, C_NULL, pivtol, opt.accelerate_zero_tolerance,
-)
-
-# The ordering of the symbolic factorization: `accelerate_order`, or the given pivot order.
-# Accelerate's `order[i]` is the position of variable `i` (0-based), the inverse of the
-# pivot order.
-# The order is kept in the state, which holds the pointer.
-_order(::Nothing, method) = (Cint[], method, C_NULL)
-function _order(perm::Vector{Int}, _)
-    order = Cint.(invperm(perm) .- 1)
-    return order, AA.SparseOrderUser, pointer(order)
-end
-
-# AppleAccelerate's error callback throws through the C++ frames of libSparse; the status
-# of the factorization reports the failure instead.
-_ignore_error(::Cstring) = nothing
-
 function AccelerateState(tril::SparseMatrixCSC{T, Ti}; opt = AccelerateOptions(), logger = MadNLPLogger()) where {T, Ti}
-    n = size(tril, 1)
-    colptr, rowval = Clong.(tril.colptr .- 1), Cint.(tril.rowval .- 1)
-    structure = AA.SparseMatrixStructure(
-        Cint(n), Cint(n), pointer(colptr), pointer(rowval), AA.ATT_SYMMETRIC | AA.ATT_LOWER_TRIANGLE, UInt8(1),
-    )
-    order, order_method, order_ptr = _order(opt.accelerate_user_perm, opt.accelerate_order)
-    d = AA.SparseSymbolicFactorOptions()
-    sfoptions = AA.SparseSymbolicFactorOptions(
-        d.control, order_method, order_ptr, C_NULL, d.malloc, d.free, @cfunction(_ignore_error, Cvoid, (Cstring,)),
-    )
-    M = AccelerateState{T, Ti}(
-        tril, colptr, rowval, order, AA.SparseMatrix(structure, pointer(tril.nzval)), Ref(AA.SparseOpaqueFactorization(T)),
-        _numeric_options(T, opt), sfoptions, UInt8[], false, opt, logger,
-    )
-    return finalizer(M) do M
-        M.fact[].status in (AA.SparseYetToBeFactored, AA.SparseStatusReleased) || AA.SparseCleanup(M.fact[])
-    end
-end
-
-for (T, refactor, getinertia) in (
-        (Float64, :_SparseRefactorSymmetric_Double, :_Z16SparseGetInertia32SparseOpaqueFactorization_DoublePiS0_S0_),
-        (Float32, :_SparseRefactorSymmetric_Float, :_Z16SparseGetInertia31SparseOpaqueFactorization_FloatPiS0_S0_),
-    )
-    @eval begin
-        _refactor!(M::AccelerateState{$T}) = GC.@preserve M ccall(
-            ($(QuoteNode(refactor)), AA.LIBSPARSE), Cvoid,
-            (Ref{AA.SparseMatrix{$T}}, Ptr{AA.SparseOpaqueFactorization{$T}}, Ref{AA.SparseNumericFactorOptions}, Ptr{Cvoid}),
-            M.matrix, M.fact, M.nfoptions, M.workspace,
+    0 <= opt.accelerate_pivtol <= opt.accelerate_pivtolmax <= 0.5 || throw(
+        ArgumentError(
+            "AccelerateSolver needs 0 <= accelerate_pivtol <= accelerate_pivtolmax <= 0.5"
         )
-        function _get_inertia(M::AccelerateState{$T})
-            pos, zero, neg = Ref{Cint}(0), Ref{Cint}(0), Ref{Cint}(0)
-            ccall(
-                ($(QuoteNode(getinertia)), AA.LIBSPARSE), Cint,
-                (AA.SparseOpaqueFactorization{$T}, Ref{Cint}, Ref{Cint}, Ref{Cint}), M.fact[], pos, zero, neg,
-            ) == 0 || return (0, Int(size(M.tril, 1)), 0)
-            return (Int(pos[]), Int(zero[]), Int(neg[]))
-        end
-    end
+    )
+    # libSparse reads only the lower triangle, so entries above the diagonal would be
+    # dropped without notice (checked once, here, on the structure: the values are
+    # written later, and istril would skip the stored zeros)
+    all(j -> all(>=(j), view(rowvals(tril), nzrange(tril, j))), axes(tril, 2)) ||
+        throw(ArgumentError("AccelerateSolver needs a lower-triangular matrix"))
+    # copy_values = false: libSparse reads the values of tril, so factorize! copies nothing
+    matrix = AA.AASparseMatrix(Symmetric(tril, :L); copy_values = false)
+    return AccelerateState{T, Ti}(tril, AA.AAFactorization(matrix), UInt8[], opt.accelerate_pivtol, opt, logger)
 end
 
-# The first factorization is symbolic and numeric; the next ones refactorize the values in
-# place, unless improve! changed the options or the last factorization failed: libSparse
-# ignores new options on an in-place refactorization, and after a failure the options it
-# recorded are not valid.
-function factorize!(M::AccelerateState{T}) where {T}
-    sym = M.fact[].symbolicFactorization
-    if !M.refresh && sym.status == AA.SparseStatusOk && M.fact[].numericFactorization != C_NULL
-        _refactor!(M)
+# the ordering of the first factorization: the user's pivot order, or accelerate_order
+_ordering(opt::AccelerateOptions) = opt.accelerate_user_perm === nothing ?
+    (; order = opt.accelerate_order) : (; perm = opt.accelerate_user_perm)
+
+# The first factorization is symbolic and numeric; the next ones reuse the symbolic one.
+# refactor! applies a pivot threshold raised by improve!, and recovers from a failed
+# factorization.
+function factorize!(M::AccelerateState)
+    options = (; pivot_tolerance = M.pivtol, zero_tolerance = M.opt.accelerate_zero_tolerance, check = false)
+    if !AA.is_factored(M.fact)
+        AA.factor!(
+            M.fact, M.opt.accelerate_factorization;
+            _ordering(M.opt)..., scaling = M.opt.accelerate_scaling, options...,
+        )
     else
-        M.fact[].status in (AA.SparseYetToBeFactored, AA.SparseStatusReleased) || AA.SparseCleanup(M.fact[])
-        M.refresh = false
-        M.fact[] = GC.@preserve M AA.SparseFactor(M.opt.accelerate_factorization, M.matrix, M.sfoptions, M.nfoptions)
-        sym = M.fact[].symbolicFactorization
-        sym.status == AA.SparseStatusOk &&
-            resize!(M.workspace, Int(T == Float64 ? sym.workspaceSize_Double : sym.workspaceSize_Float))
+        AA.refactor!(M.fact; options...)
     end
-    if !is_factorized(M)
-        M.refresh = true
-        @debug(M.logger, "Accelerate factorization failed: $(M.fact[].status)")
-    end
+    is_factorized(M) || @debug(M.logger, "Accelerate factorization failed")
     return M
 end
 
-function solve_linear_system!(M::AccelerateState{T}, rhs::Vector{T}) where {T}
+# One right-hand side or several, solved together. The workspace only grows, so that
+# solves with as many right-hand sides as before allocate nothing.
+function solve_linear_system!(M::AccelerateState{T}, rhs::StridedVecOrMat{T}) where {T}
     # After a failure, the same rhs enters the primal-dual regularization.
-    is_factorized(M) && AA.SparseSolve(M.fact[], rhs)
+    is_factorized(M) || return rhs
+    need = AA.solve_workspace_size(M.fact, size(rhs, 2))
+    length(M.workspace) < need && resize!(M.workspace, need)
+    AA.solve!(M.fact, rhs, M.workspace)
     return rhs
 end
 
-is_factorized(M::AccelerateState) = M.fact[].status == AA.SparseStatusOk
+is_factorized(M::AccelerateState) = issuccess(M.fact)
 const _TPP = (AA.SparseFactorizationLDLT, AA.SparseFactorizationLDLTTPP) # LDLT is TPP
-is_inertia(M::AccelerateState) = M.opt.accelerate_factorization in (AA.SparseFactorizationCholesky, _TPP...)
+is_inertia(M::AccelerateState) = AA.has_inertia(M.opt.accelerate_factorization)
 function inertia(M::AccelerateState)
     n = size(M.tril, 1)
     is_factorized(M) || return (0, n, 0)
-    # A Cholesky factorization succeeds only on positive definite matrices.
-    M.opt.accelerate_factorization == AA.SparseFactorizationCholesky && return (n, 0, 0)
-    M.opt.accelerate_factorization in _TPP || throw(InertiaException())
-    return _get_inertia(M)
+    # a successful Cholesky factorization has the inertia (n, 0, 0)
+    is_inertia(M) || throw(InertiaException())
+    i = AA.inertia(M.fact)
+    return (i.positive, i.zero, i.negative)
 end
 
 # As for the HSL solvers, the new threshold applies from the next factorization.
 function improve!(M::AccelerateState)
-    pivtol = M.nfoptions.pivotTolerance
-    pivtol == M.opt.accelerate_pivtolmax && return false
-    pivtol = min(M.opt.accelerate_pivtolmax, pivtol^0.75)
-    M.nfoptions = _numeric_options(eltype(M.tril), M.opt, pivtol)
-    M.refresh = true
-    @debug(M.logger, "improved quality: pivtol = $pivtol")
+    # only the threshold partial pivoting LDLᵀ uses the pivot threshold
+    M.opt.accelerate_factorization in _TPP || return false
+    M.pivtol == M.opt.accelerate_pivtolmax && return false
+    # from no threshold, the default one: a power of zero would stay zero
+    M.pivtol = min(M.opt.accelerate_pivtolmax, M.pivtol == 0 ? 1.0e-4 : M.pivtol^0.75)
+    @debug(M.logger, "improved quality: pivtol = $(M.pivtol)")
     return true
 end
 

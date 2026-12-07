@@ -69,8 +69,8 @@ Its options take the enumerations of AppleAccelerate (`import AppleAccelerate as
 | Option | Default | Values |
 |--------|---------|--------|
 | `accelerate_factorization` | `AA.SparseFactorizationLDLTTPP` | `SparseFactorizationLDLTSBK`, `SparseFactorizationLDLTUnpivoted`, `SparseFactorizationCholesky` |
-| `accelerate_order` | `AA.SparseOrderDefault` | `SparseOrderAMD`, `SparseOrderMetis`, `SparseOrderCOLAMD` |
-| `accelerate_scaling` | `AA.SparseScalingUser` (no scaling) | `SpraseScalingDefault` (sic), `SparseScalingEquilibriationInf` |
+| `accelerate_order` | `AA.SparseOrderDefault` | `SparseOrderAMD`, `SparseOrderMetis` |
+| `accelerate_scaling` | `AA.SparseScalingUser` (no scaling) | `SparseScalingDefault`, `SparseScalingEquilibriationInf` |
 | `accelerate_pivtol` | `1e-4` | initial relative pivot threshold, raised by MadNLP up to `accelerate_pivtolmax` (`0.1`) when a solve is inaccurate |
 | `accelerate_zero_tolerance` | `1e-20` | pivots smaller in absolute value are zero |
 
