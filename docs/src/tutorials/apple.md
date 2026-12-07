@@ -68,7 +68,7 @@ Its options take the enumerations of AppleAccelerate (`import AppleAccelerate as
 
 | Option | Default | Values |
 |--------|---------|--------|
-| `accelerate_factorization` | `AA.SparseFactorizationLDLTTPP` | `SparseFactorizationLDLTSBK`, `SparseFactorizationLDLTUnpivoted`, `SparseFactorizationCholesky` |
+| `accelerate_factorization` | `AA.SparseFactorizationLDLTTPP`, `AA.SparseFactorizationCholesky` on the condensed system | `SparseFactorizationLDLTSBK`, `SparseFactorizationLDLTUnpivoted`, `SparseFactorizationCholesky` |
 | `accelerate_order` | `AA.SparseOrderDefault` | `SparseOrderAMD`, `SparseOrderMetis` |
 | `accelerate_scaling` | `AA.SparseScalingUser` (no scaling) | `SparseScalingDefault`, `SparseScalingEquilibriationInf` |
 | `accelerate_pivtol` | `1e-4` | initial relative pivot threshold, raised by MadNLP up to `accelerate_pivtolmax` (`0.1`) when a solve is inaccurate |
@@ -77,6 +77,8 @@ Its options take the enumerations of AppleAccelerate (`import AppleAccelerate as
 The defaults were the fastest in our benchmarks: Accelerate's scaling or a smaller pivot threshold make
 the solves less accurate and add refinement steps. Keep threshold partial pivoting (TPP) unless you have a
 reason not to: the other LDLᵀ variants report no inertia, so MadNLP falls back to its slower inertia-free regularization.
+On the condensed system (`kkt_system = SparseCondensedKKTSystem`, as in [`CondensedPreset`](@ref MadNLPCore.CondensedPreset)),
+which is positive definite, `AccelerateSolver` factorizes by Cholesky, as `CHOLMODSolver` does.
 
 ## Dense models on the CPU: `LapackCPUSolver`
 

@@ -13,7 +13,8 @@ Options of [`AccelerateSolver`](@ref), with the enumerations of AppleAccelerate:
 
 - `accelerate_factorization`: `SparseFactorizationLDLTTPP` (threshold partial pivoting, the
   only LDLᵀ with an inertia), `SparseFactorizationLDLTSBK`, `SparseFactorizationLDLTUnpivoted`
-  or `SparseFactorizationCholesky`.
+  or `SparseFactorizationCholesky`, the default on the condensed system
+  (`SparseCondensedKKTSystem`), which is positive definite.
 - `accelerate_order`: `SparseOrderDefault`, `SparseOrderAMD` or `SparseOrderMetis`.
 - `accelerate_scaling`: `SparseScalingUser` (no scaling, the fastest on PGLib),
   `SparseScalingDefault` or `SparseScalingEquilibriationInf`.
@@ -116,6 +117,9 @@ end
 introduce(M::AccelerateState) = "Apple Accelerate ($(M.opt.accelerate_factorization))"
 
 MadCore.default_options(::Type{AccelerateState}) = AccelerateOptions()
+MadCore.default_options(
+    ::MadCore.AbstractNLPModel, ::Type{MadCore.SparseCondensedKKTSystem}, ::Type{MadCore.AccelerateSolver},
+) = AccelerateOptions(accelerate_factorization = AA.SparseFactorizationCholesky)
 MadCore.set_permutation!(opt::AccelerateOptions, perm) = (opt.accelerate_user_perm = perm; opt)
 MadCore.input_type(::Type{AccelerateState}) = :csc
 MadCore.is_supported(::Type{AccelerateState}, ::Type{T}) where {T <: AbstractFloat} = T in (Float32, Float64)

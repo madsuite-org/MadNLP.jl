@@ -201,6 +201,19 @@ const AA = AppleAccelerate
         @test r.objective ≈ r0.objective
     end
 
+    @testset "CondensedPreset factorizes by Cholesky" begin
+        nlp = MadNLPTests.HS15Model()
+        # HS15 has two local minima: the reference is CondensedPreset with CHOLMOD
+        snlp = MadNLP.SparseWrapperModel(Vector{Float64}, nlp)
+        opts = (; preset = MadNLP.CondensedPreset, print_level = MadNLP.ERROR)
+        r0 = madnlp(snlp; linear_solver = MadNLP.CHOLMODSolver, opts...)
+        s = MadNLP.MadNLPSolver(snlp; linear_solver = MadNLP.AccelerateSolver, opts...)
+        @test s.kkt.linear_solver.inner.opt.accelerate_factorization == AA.SparseFactorizationCholesky
+        r = MadNLP.solve!(s)
+        @test r.status == MadNLP.SOLVE_SUCCEEDED
+        @test r.objective ≈ r0.objective
+    end
+
     MadNLPTests.test_madnlp(
         "AccelerateSolver",
         () -> MadNLP.Optimizer(linear_solver = MadNLP.AccelerateSolver, print_level = MadNLP.ERROR),

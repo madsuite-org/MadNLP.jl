@@ -98,9 +98,10 @@ backend_package(::Type{CHOLMODSolver}) = "SuiteSparse"
 """
     AccelerateSolver
 
-Select the sparse LDLᵀ factorization of Apple Accelerate (threshold partial pivoting by
-default), which reports the inertia on macOS 13 and later. Implemented in the extension
-loaded by `AppleAccelerate`, on macOS only.
+Select the sparse factorizations of Apple Accelerate: LDLᵀ with threshold partial pivoting by
+default, which reports the inertia on macOS 13 and later, and Cholesky on the condensed system
+(`SparseCondensedKKTSystem`), which is positive definite. Implemented in the extension loaded
+by `AppleAccelerate`, on macOS only.
 """
 struct AccelerateSolver <: AbstractSolverMarker end
 backend_package(::Type{AccelerateSolver}) = "AppleAccelerate"
