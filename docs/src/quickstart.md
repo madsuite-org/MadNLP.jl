@@ -73,9 +73,6 @@ model = Model(optimizer_with_attributes(
 ))
 ```
 
-For models written with the legacy `@NLobjective` and `@NLconstraint` macros,
-use JuMP's `@objective` and `@constraint` syntax as shown above.
-
 ## Using MadNLP with NLPModels
 
 Alternatively, we can compute the derivatives manually in an `AbstractNLPModel`.
