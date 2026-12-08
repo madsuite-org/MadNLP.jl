@@ -1,7 +1,9 @@
 """
     Optimizer()
 
-Create a new MadNLP optimizer.
+Create a new MadNLP optimizer. The default automatic-differentiation backend is
+`MOI.Nonlinear.SparseReverseMode()`. Set `MOI.AutomaticDifferentiationBackend()`
+before adding model data if the new backend uses a different model type.
 """
 mutable struct Optimizer <: MOI.AbstractOptimizer
     solver::Union{Nothing,MadNLP.MadNLPSolver}
@@ -22,20 +24,9 @@ mutable struct Optimizer <: MOI.AbstractOptimizer
     name_to_variable::Union{Nothing, Dict{String, Union{Nothing, MOI.VariableIndex}}}
     name_to_constraint_index::Union{Nothing, Dict{String, Union{Nothing, MOI.ConstraintIndex}}}
 
-    # The evaluator of `model`, rebuilt in `_setup_model`.
-    evaluator::Union{Nothing, MOI.AbstractNLPEvaluator}
     ad_backend::MOI.Nonlinear.AbstractAutomaticDifferentiation
-
-    jrows::Vector{Int}
-    jcols::Vector{Int}
-    hrows::Vector{Int}
-    hcols::Vector{Int}
-    needs_new_nlp::Bool
     has_only_linear_constraints::Bool
     objective_type::Type
-    jprod_available::Bool
-    hprod_available::Bool
-    hess_available::Bool
 end
 
 function Optimizer(; kwargs...)
@@ -60,33 +51,11 @@ function Optimizer(; kwargs...)
         Dict{MOI.ConstraintIndex, String}(),
         nothing,
         nothing,
-        nothing,
         backend,
-        Int[],
-        Int[],
-        Int[],
-        Int[],
         true,
-        true,
-        Nothing,
-        false,
-        false,
-        false,
+        MOI.ScalarAffineFunction{Float64},
     )
 end
-
-const _SETS = Union{
-    MOI.GreaterThan{Float64},
-    MOI.LessThan{Float64},
-    MOI.EqualTo{Float64},
-    MOI.Interval{Float64},
-}
-
-const _FUNCTIONS = Union{
-    MOI.ScalarAffineFunction{Float64},
-    MOI.ScalarQuadraticFunction{Float64},
-    MOI.ScalarNonlinearFunction,
-}
 
 MOI.get(::Optimizer, ::MOI.SolverVersion) = MadNLP.version()
 
@@ -97,24 +66,14 @@ function MOI.empty!(model::Optimizer)
     model.invalid_model = false
     model.solve_time = NaN
     model.solve_iterations = 0
-    model.model = MOI.Nonlinear.model(model.ad_backend)
+    MOI.empty!(model.model)
     empty!(model.variable_primal_start)
     empty!(model.variable_names)
     empty!(model.constraint_names)
     model.name_to_variable = nothing
     model.name_to_constraint_index = nothing
-    model.evaluator = nothing
-    # SKIP: model.ad_backend
-    empty!(model.jrows)
-    empty!(model.jcols)
-    empty!(model.hrows)
-    empty!(model.hcols)
-    model.needs_new_nlp = true
     model.has_only_linear_constraints = true
-    model.objective_type = Nothing
-    model.jprod_available = false
-    model.hprod_available = false
-    model.hess_available = false
+    model.objective_type = MOI.ScalarAffineFunction{Float64}
     return
 end
 
@@ -122,7 +81,9 @@ function MOI.is_empty(model::Optimizer)
     return MOI.is_empty(model.model)
 end
 
-MOI.supports_incremental_interface(::Optimizer) = true
+function MOI.supports_incremental_interface(model::Optimizer)
+    return MOI.supports_incremental_interface(model.model)
+end
 
 function MOI.copy_to(model::Optimizer, src::MOI.ModelLike)
     return MOI.Utilities.default_copy_to(model, src)
@@ -148,7 +109,7 @@ function MOI.supports_constraint(
     return MOI.supports_constraint(model.model, F, S)
 end
 
-function MOI.get(model::Optimizer, attr::MOI.ListOfConstraintTypesPresent)
+function MOI.get(model::Optimizer, attr::MOI.AbstractModelAttribute)
     return MOI.get(model.model, attr)
 end
 
@@ -232,27 +193,12 @@ function MOI.is_valid(
     )
     return MOI.is_valid(model.model, index)
 end
-function MOI.get(model::Optimizer, attr::MOI.ListOfVariableIndices)
-    return MOI.get(model.model, attr)
-end
-function MOI.get(model::Optimizer, attr::MOI.NumberOfVariables)
-    return MOI.get(model.model, attr)
-end
-function MOI.get(
-    model::Optimizer,
-        attr::Union{MOI.NumberOfConstraints, MOI.ListOfConstraintIndices},
-    )
-    return MOI.get(model.model, attr)
-end
-function MOI.get(
-    model::Optimizer,
-    attr::Union{MOI.ConstraintFunction,MOI.ConstraintSet},
-        ci::MOI.ConstraintIndex,
-    )
+
+function MOI.get(model::Optimizer, attr::MOI.AbstractConstraintAttribute, ci::MOI.ConstraintIndex)
     return MOI.get(model.model, attr, ci)
 end
 
-_is_linear(F::Type) = F <: Union{Nothing, MOI.VariableIndex, MOI.ScalarAffineFunction}
+_is_linear(F::Type) = F <: Union{MOI.VariableIndex, MOI.ScalarAffineFunction}
 
 function MOI.add_constraint(model::Optimizer, f::MOI.AbstractFunction, set::MOI.AbstractSet)
     ci = MOI.add_constraint(model.model, f, set)
@@ -261,20 +207,15 @@ function MOI.add_constraint(model::Optimizer, f::MOI.AbstractFunction, set::MOI.
     return ci
 end
 
-function MOI.delete(model::Optimizer, ci::MOI.ConstraintIndex{MOI.VariableIndex, <:_SETS})
-    # MOI 1.55 does not forward bound deletion through its QP layer.
-    if model.model isa MOI.Nonlinear.ModelWithQuad
-        MOI.delete(model.model.variables, ci)
-    else
-        MOI.delete(model.model, ci)
-    end
+function MOI.delete(model::Optimizer, ci::MOI.ConstraintIndex{MOI.VariableIndex})
+    MOI.delete(model.model, ci)
     model.solver = nothing
     return
 end
 
-function MOI.set(model::Optimizer, attr::MOI.ConstraintSet, ci::MOI.ConstraintIndex, set)
+function MOI.set(model::Optimizer, attr::MOI.ConstraintSet, ci::MOI.ConstraintIndex{F, S}, set::S) where {F, S}
     MOI.set(model.model, attr, ci, set)
-    model.needs_new_nlp = true
+    model.solver = nothing
     return
 end
 
@@ -291,6 +232,7 @@ function MOI.get(
         attr::Union{MOI.ConstraintDualStart, MOI.LagrangeMultiplierStart},
         ci::MOI.ConstraintIndex,
 )
+    MOI.throw_if_not_valid(model, ci)
     return MOI.get(model.model, attr, ci)
 end
 
@@ -300,8 +242,8 @@ function MOI.set(
         ci::MOI.ConstraintIndex,
         value,
 )
+    MOI.throw_if_not_valid(model, ci)
     MOI.set(model.model, attr, ci, value)
-    model.needs_new_nlp = true
     return
 end
 
@@ -355,7 +297,6 @@ function MOI.set(
     end
     MOI.throw_if_not_valid(model, vi)
     model.variable_primal_start[column(vi)] = value
-    model.needs_new_nlp = true
     return
 end
 
@@ -414,22 +355,23 @@ end
 
 ### MOI.ConstraintName
 
-# The constraint types that may carry a name: the scalar function/set blocks,
-# which map one ConstraintIndex to exactly one KKT row. `VariableIndex`-in-set
-# (bound) constraints are excluded so that MOI's fallback throws
-# `VariableIndexConstraintNameError`, mirroring Gurobi.jl/Xpress.jl. Vector
-# constraints (VectorNonlinearOracle) are excluded on purpose: a single name
-# would label a whole block of `output_dimension` rows.
-const _NAMED_CONSTRAINT = MOI.ConstraintIndex{<:_FUNCTIONS, <:_SETS}
+# Each named scalar constraint corresponds to one row of the NLP.
+const _NAMED_CONSTRAINT = MOI.ConstraintIndex{<:MOI.AbstractScalarFunction}
 
-MOI.supports(::Optimizer, ::MOI.ConstraintName, ::Type{<:_NAMED_CONSTRAINT}) = true
+function MOI.supports(::Optimizer, ::MOI.ConstraintName, ::Type{MOI.ConstraintIndex{F, S}}) where {F <: MOI.AbstractScalarFunction, S}
+    if F == MOI.VariableIndex
+        throw(MOI.VariableIndexConstraintNameError())
+    end
+    return true
+end
 
 function MOI.set(
         model::Optimizer,
-        ::MOI.ConstraintName,
+        attr::MOI.ConstraintName,
         ci::_NAMED_CONSTRAINT,
         name::String,
     )
+    MOI.supports(model, attr, typeof(ci))
     MOI.throw_if_not_valid(model, ci)
     if isempty(name)
         delete!(model.constraint_names, ci)
@@ -440,7 +382,8 @@ function MOI.set(
     return
 end
 
-function MOI.get(model::Optimizer, ::MOI.ConstraintName, ci::_NAMED_CONSTRAINT)
+function MOI.get(model::Optimizer, attr::MOI.ConstraintName, ci::_NAMED_CONSTRAINT)
+    MOI.supports(model, attr, typeof(ci))
     MOI.throw_if_not_valid(model, ci)
     return get(model.constraint_names, ci, "")
 end
@@ -477,12 +420,7 @@ function MOI.supports(model::Optimizer, attr::Union{MOI.ObjectiveSense, MOI.Obje
     return MOI.supports(model.model, attr)
 end
 
-function MOI.get(
-    model::Optimizer,
-        attr::Union{MOI.ObjectiveSense, MOI.ObjectiveFunctionType, MOI.ObjectiveFunction},
-    )
-    return MOI.get(model.model, attr)
-end
+MOI.get(model::Optimizer, ::MOI.ObjectiveFunctionType) = model.objective_type
 
 function MOI.set(model::Optimizer, attr::MOI.ObjectiveSense, sense::MOI.OptimizationSense)
     MOI.set(model.model, attr, sense)
@@ -490,9 +428,9 @@ function MOI.set(model::Optimizer, attr::MOI.ObjectiveSense, sense::MOI.Optimiza
     return
 end
 
-function MOI.set(model::Optimizer, attr::MOI.ObjectiveFunction, f)
+function MOI.set(model::Optimizer, attr::MOI.ObjectiveFunction{F}, f::F) where {F <: MOI.AbstractScalarFunction}
     MOI.set(model.model, attr, f)
-    model.objective_type = typeof(f)
+    model.objective_type = F
     model.solver = nothing
     return
 end
@@ -501,44 +439,6 @@ end
 function _objective_sign(model::Optimizer)
     sense = MOI.get(model, MOI.ObjectiveSense())
     return sense == MOI.MAX_SENSE ? -1.0 : sense == MOI.MIN_SENSE ? 1.0 : 0.0
-end
-
-function MOI.eval_objective(model::Optimizer, x)
-    return MOI.eval_objective(model.evaluator, x)
-end
-
-function MOI.eval_objective_gradient(model::Optimizer, grad, x)
-    return MOI.eval_objective_gradient(model.evaluator, grad, x)
-end
-
-function MOI.eval_constraint(model::Optimizer, g, x)
-    return MOI.eval_constraint(model.evaluator, g, x)
-end
-
-function MOI.eval_constraint_jacobian(model::Optimizer, values, x)
-    return MOI.eval_constraint_jacobian(model.evaluator, values, x)
-end
-
-function MOI.eval_constraint_jacobian_transpose_product(model::Optimizer, Jtv, x, v)
-    return MOI.eval_constraint_jacobian_transpose_product(model.evaluator, Jtv, x, v)
-end
-
-function MOI.eval_constraint_jacobian_product(model::Optimizer, Jv, x, v)
-    return MOI.eval_constraint_jacobian_product(model.evaluator, Jv, x, v)
-end
-
-function MOI.hessian_lagrangian_structure(model::Optimizer)
-    return MOI.hessian_lagrangian_structure(model.evaluator)
-end
-
-MOI.jacobian_structure(model::Optimizer) = MOI.jacobian_structure(model.evaluator)
-
-function MOI.eval_hessian_lagrangian(model::Optimizer, H, x, σ, μ)
-    return MOI.eval_hessian_lagrangian(model.evaluator, H, x, σ, μ)
-end
-
-function MOI.eval_hessian_lagrangian_product(model::Optimizer, Hv, x, v, σ, μ)
-    return MOI.eval_hessian_lagrangian_product(model.evaluator, Hv, x, v, σ, μ)
 end
 
 ### MOI.AutomaticDifferentiationBackend
@@ -570,75 +470,91 @@ function MOI.set(
 end
 
 ### NLPModels wrapper
-struct MOIModel{T} <: NLPModels.AbstractNLPModel{T,Vector{T}}
+struct MOIModel{T, E <: MOI.AbstractNLPEvaluator} <: NLPModels.AbstractNLPModel{T, Vector{T}}
     meta::NLPModels.NLPModelMeta{T, Vector{T}}
-    model::Optimizer
+    evaluator::E
+    jacobian::Vector{Tuple{Int, Int}}
+    hessian::Vector{Tuple{Int, Int}}
     counters::NLPModels.Counters
 end
 
-NLPModels.obj(nlp::MOIModel, x::AbstractVector{Float64}) = MOI.eval_objective(nlp.model,x)
+NLPModels.obj(nlp::MOIModel, x::AbstractVector{Float64}) = MOI.eval_objective(nlp.evaluator, x)
 
 function NLPModels.grad!(nlp::MOIModel, x::AbstractVector{Float64}, g::AbstractVector{Float64})
-    MOI.eval_objective_gradient(nlp.model, g, x)
+    MOI.eval_objective_gradient(nlp.evaluator, g, x)
+    return g
 end
 
 function NLPModels.cons!(nlp::MOIModel, x::AbstractVector{Float64}, c::AbstractVector{Float64})
-    MOI.eval_constraint(nlp.model, c, x)
+    if !isempty(c)
+        MOI.eval_constraint(nlp.evaluator, c, x)
+    end
+    return c
 end
 
 function NLPModels.jac_coord!(nlp::MOIModel, x::AbstractVector{Float64}, jac::AbstractVector{Float64})
-    MOI.eval_constraint_jacobian(nlp.model, jac, x)
+    if !isempty(jac)
+        MOI.eval_constraint_jacobian(nlp.evaluator, jac, x)
+    end
+    return jac
 end
 
 function NLPModels.jprod!(nlp::MOIModel, x::AbstractVector{Float64}, v::AbstractVector{Float64}, Jv::AbstractVector{Float64})
-    MOI.eval_constraint_jacobian_product(nlp.model, Jv, x, v)
+    if !isempty(Jv)
+        MOI.eval_constraint_jacobian_product(nlp.evaluator, Jv, x, v)
+    end
+    return Jv
 end
 
-function NLPModels.jtprod!(nlp::MOIModel, x::AbstractVector{Float64}, v::Vector{Float64}, Jtv::AbstractVector{Float64})
-    MOI.eval_constraint_jacobian_transpose_product(nlp.model, Jtv, x, v)
+function NLPModels.jtprod!(nlp::MOIModel, x::AbstractVector{Float64}, v::AbstractVector{Float64}, Jtv::AbstractVector{Float64})
+    if isempty(v)
+        return fill!(Jtv, 0.0)
+    elseif !nlp.meta.jprod_available
+        # MadNLP also needs this product for fixed-variable duals and quasi-Newton updates.
+        rows, cols = NLPModels.jac_structure(nlp)
+        return NLPModels.jtprod!(nlp, rows, cols, NLPModels.jac_coord(nlp, x), v, Jtv)
+    end
+    MOI.eval_constraint_jacobian_transpose_product(nlp.evaluator, Jtv, x, v)
+    return Jtv
 end
 
 function NLPModels.hess_coord!(nlp::MOIModel, x::AbstractVector{Float64}, l::AbstractVector{Float64}, hess::AbstractVector{Float64}; obj_weight::Float64=1.0)
-    MOI.eval_hessian_lagrangian(nlp.model, hess, x, obj_weight, l)
+    MOI.eval_hessian_lagrangian(nlp.evaluator, hess, x, obj_weight, l)
+    return hess
 end
 
 function NLPModels.hprod!(nlp::MOIModel, x::AbstractVector{Float64}, l::AbstractVector{Float64}, v::AbstractVector{Float64}, Hv::AbstractVector{Float64}; obj_weight::Float64=1.0)
-  MOI.eval_hessian_lagrangian_product(nlp.model, Hv, x, v, obj_weight, l)
+    MOI.eval_hessian_lagrangian_product(nlp.evaluator, Hv, x, v, obj_weight, l)
+    return Hv
 end
 
 function NLPModels.hess_structure!(nlp::MOIModel, I::AbstractVector{T}, J::AbstractVector{T}) where T
-    @assert length(I) == length(J) == length(nlp.model.hrows) == length(nlp.model.hcols)
-    copyto!(I, nlp.model.hrows)
-    copyto!(J, nlp.model.hcols)
-    return
+    I .= first.(nlp.hessian)
+    J .= last.(nlp.hessian)
+    return I, J
 end
 
 function NLPModels.jac_structure!(nlp::MOIModel, I::AbstractVector{T}, J::AbstractVector{T}) where T
-    @assert length(I) == length(J) == length(nlp.model.jrows) == length(nlp.model.jcols)
-    copyto!(I, nlp.model.jrows)
-    copyto!(J, nlp.model.jcols)
-    return
+    I .= first.(nlp.jacobian)
+    J .= last.(nlp.jacobian)
+    return I, J
 end
 
 ### MOI.optimize!
 
 function _setup_model(model::Optimizer)
-    nvar = length(model.variable_primal_start)
-    model.invalid_model = iszero(nvar)
+    vars = filter(x -> !_is_parameter(model, x), MOI.get(model.model, MOI.ListOfVariableIndices()))
+    model.invalid_model = isempty(vars)
     if model.invalid_model
         return
     end
-    vars = MOI.VariableIndex.(1:nvar)
-    model.evaluator = MOI.Nonlinear.Evaluator(model.model, model.ad_backend, vars)
-    ncon = length(MOIU.constraint_bounds(model.model).lower)
-    features = MOI.features_available(model.evaluator)
+    evaluator = MOI.Nonlinear.Evaluator(model.model, model.ad_backend, vars)
+    bounds = MOIU.constraint_bounds(model.model)
+    ncon = length(bounds.lower)
+    features = MOI.features_available(evaluator)
     has_hessian = :Hess in features
-    has_jacobian_operator = :JacVec in features
+    has_jacobian_operator = ncon > 0 && :JacVec in features
     has_hessian_operator = :HessVec in features
-
-    model.jprod_available = has_jacobian_operator
-    model.hprod_available = has_hessian_operator
-    model.hess_available = has_hessian
 
     # Initialize evaluator using model's structure.
     init_feat = [:Grad]
@@ -654,96 +570,36 @@ function _setup_model(model::Optimizer)
     if has_jacobian_operator
         push!(init_feat, :JacVec)
     end
-    MOI.initialize(model.evaluator, init_feat)
-
-    # Sparsity
-    jacobian_sparsity = MOI.jacobian_structure(model)
-    nnzj = length(jacobian_sparsity)
-    jrows = Vector{Int}(undef, nnzj)
-    jcols = Vector{Int}(undef, nnzj)
-    for k in 1:nnzj
-        jrows[k], jcols[k] = jacobian_sparsity[k]
-    end
-    model.jrows = jrows
-    model.jcols = jcols
-
-    hessian_sparsity = has_hessian ? MOI.hessian_lagrangian_structure(model) : Tuple{Int,Int}[]
-    nnzh = length(hessian_sparsity)
-    hrows = Vector{Int}(undef, nnzh)
-    hcols = Vector{Int}(undef, nnzh)
-    for k in 1:nnzh
-        hrows[k], hcols[k] = hessian_sparsity[k]
-    end
-    model.hrows = hrows
-    model.hcols = hcols
-
-    model.needs_new_nlp = true
-    return
-end
-
-function _setup_nlp(model::Optimizer; array_type = nothing)
-    if !model.needs_new_nlp
-        return model.nlp
-    end
-
-    # Number of nonzeros for the jacobian and hessian of the Lagrangian
-    nnzj = length(model.jrows)
-    nnzh = length(model.hrows)
-
-    # Initial variable
+    MOI.initialize(evaluator, init_feat)
+    jacobian = ncon > 0 ? MOI.jacobian_structure(evaluator) : Tuple{Int, Int}[]
+    hessian = has_hessian ? MOI.hessian_lagrangian_structure(evaluator) : Tuple{Int, Int}[]
     variable_bounds = MOIU.variable_bounds(model.model)
-    nvar = length(variable_bounds.lower)
-    x0 = zeros(Float64, nvar)
-    for i in 1:length(model.variable_primal_start)
-        x0[i] = if model.variable_primal_start[i] !== nothing
-            model.variable_primal_start[i]
-        else
-            clamp(0.0, variable_bounds.lower[i], variable_bounds.upper[i])
-        end
-    end
-
-    bounds = MOIU.constraint_bounds(model.model)
-    g_L, g_U = bounds.lower, bounds.upper
-    ncon = length(g_L)
-    starts = MOI.Nonlinear.constraint_dual_starts(model.model)
-    y0 = zeros(Float64, ncon)
-    for (i, start) in enumerate(starts)
-        y0[i] = -something(start, 0.0)
-    end
     islp = model.has_only_linear_constraints && _is_linear(model.objective_type)
-    nlp = MOIModel(
+    model.nlp = MOIModel(
         NLPModels.NLPModelMeta(
-            nvar,
-            x0 = x0,
+            length(vars),
             lvar = variable_bounds.lower,
             uvar = variable_bounds.upper,
             ncon = ncon,
-            y0 = y0,
-            lcon = g_L,
-            ucon = g_U,
-            nnzj = nnzj,
-            nnzh = nnzh,
+            lcon = bounds.lower,
+            ucon = bounds.upper,
+            nnzj = length(jacobian),
+            nnzh = length(hessian),
             minimize = true,
             islp = islp,
             name = "MOIModel",
             variable_bounds_analysis=false,
             constraint_bounds_analysis=false,
-            jprod_available = model.jprod_available,
-            hprod_available = model.hprod_available,
-            hess_available = model.hess_available,
+            jprod_available = has_jacobian_operator,
+            hprod_available = has_hessian_operator,
+            hess_available = has_hessian,
         ),
-        model,
+        evaluator,
+        jacobian,
+        hessian,
         NLPModels.Counters(),
     )
-
-    model.nlp = if isnothing(array_type)
-        nlp
-    else
-        MadNLP.SparseWrapperModel(array_type, nlp)
-    end
-
-    model.needs_new_nlp = false
-    return model.nlp
+    return
 end
 
 function MOI.optimize!(model::Optimizer)
@@ -754,15 +610,21 @@ function MOI.optimize!(model::Optimizer)
         return
     end
 
-    array_type = pop!(model.options, :array_type, nothing)
-    _setup_nlp(model; array_type = array_type)
-
-    if model.silent
-        model.options[:print_level] = MadNLP.ERROR
+    meta = model.nlp.meta
+    for (i, start) in enumerate(model.variable_primal_start)
+        meta.x0[i] = isnothing(start) ? clamp(0.0, meta.lvar[i], meta.uvar[i]) : start
     end
+    starts = MOI.Nonlinear.constraint_dual_starts(model.model)
+    meta.y0 .= .-something.(starts, 0.0)
+
     options = copy(model.options)
+    array_type = pop!(options, :array_type, nothing)
+    nlp = isnothing(array_type) ? model.nlp : MadNLP.SparseWrapperModel(array_type, model.nlp)
+    if model.silent
+        options[:print_level] = MadNLP.ERROR
+    end
     # Specific options depending on problem's structure.
-    if !model.hess_available
+    if !meta.hess_available
         options[:hessian_approximation] = MadNLP.CompactLBFGS
     end
     # Set Jacobian to constant if all constraints are linear.
@@ -770,12 +632,11 @@ function MOI.optimize!(model::Optimizer)
         options[:jacobian_constant] = true
     end
     # Instantiate MadNLP.
-    model.solver = MadNLP.MadNLPSolver(model.nlp; options...)
+    model.solver = MadNLP.MadNLPSolver(nlp; options...)
     result = MadNLP.solve!(model.solver)
     model.result = if isnothing(array_type)
         result
     else
-        model.options[:array_type] = array_type
         copy_result_to_cpu(result)
     end
     model.solve_time = model.solver.cnt.total_time
@@ -919,7 +780,7 @@ end
 function MOI.get(
     model::Optimizer,
     attr::MOI.ConstraintPrimal,
-    ci::MOI.ConstraintIndex{<:_FUNCTIONS,<:_SETS},
+        ci::MOI.ConstraintIndex{<:MOI.AbstractScalarFunction},
 )
     MOI.check_result_index_bounds(model, attr)
     MOI.throw_if_not_valid(model, ci)
@@ -929,11 +790,11 @@ end
 function MOI.get(
     model::Optimizer,
     attr::MOI.ConstraintPrimal,
-    ci::MOI.ConstraintIndex{MOI.VariableIndex,<:_SETS},
+        ci::MOI.ConstraintIndex{MOI.VariableIndex},
 )
     MOI.check_result_index_bounds(model, attr)
     MOI.throw_if_not_valid(model, ci)
-    return model.result.solution[ci.value]
+    return MOI.get(model, MOI.VariablePrimal(attr.result_index), MOI.VariableIndex(ci.value))
 end
 
 ### MOI.ConstraintDual
@@ -954,9 +815,8 @@ function MOI.get(
         ci::MOI.ConstraintIndex{MOI.VectorOfVariables, MOI.VectorNonlinearOracle{Float64}},
     )
     λ = MOI.get(model, MOI.LagrangeMultiplier(attr.result_index), ci)
-    f = MOI.get(model.model, MOI.ConstraintFunction(), ci)
     set = MOI.get(model.model, MOI.ConstraintSet(), ci)
-    x = MOI.get.(model, MOI.VariablePrimal(attr.result_index), f.variables)
+    x = MOI.get(model, MOI.ConstraintPrimal(attr.result_index), ci)
     values = zeros(length(set.jacobian_structure))
     set.eval_jacobian(values, x)
     dual = zeros(length(x))
@@ -969,17 +829,21 @@ end
 function MOI.get(
     model::Optimizer,
     attr::MOI.ConstraintDual,
-    ci::MOI.ConstraintIndex{<:_FUNCTIONS,<:_SETS},
+        ci::MOI.ConstraintIndex{<:MOI.AbstractScalarFunction},
 )
     MOI.check_result_index_bounds(model, attr)
     MOI.throw_if_not_valid(model, ci)
     return -model.result.multipliers[MOIU.rows(model.model, ci)]
 end
 
+function MOI.get(model::Optimizer, attr::MOI.ConstraintDual, ci::MOI.ConstraintIndex{MOI.VariableIndex})
+    return MOI.get_fallback(model, attr, ci)
+end
+
 function MOI.get(
     model::Optimizer,
     attr::MOI.ConstraintDual,
-    ci::MOI.ConstraintIndex{MOI.VariableIndex,MOI.LessThan{Float64}},
+        ci::MOI.ConstraintIndex{MOI.VariableIndex, MOI.LessThan{Float64}},
 )
     MOI.check_result_index_bounds(model, attr)
     MOI.throw_if_not_valid(model, ci)
@@ -989,7 +853,7 @@ end
 function MOI.get(
     model::Optimizer,
     attr::MOI.ConstraintDual,
-    ci::MOI.ConstraintIndex{MOI.VariableIndex,MOI.GreaterThan{Float64}},
+        ci::MOI.ConstraintIndex{MOI.VariableIndex, MOI.GreaterThan{Float64}},
 )
     MOI.check_result_index_bounds(model, attr)
     MOI.throw_if_not_valid(model, ci)
@@ -999,18 +863,8 @@ end
 function MOI.get(
     model::Optimizer,
     attr::MOI.ConstraintDual,
-    ci::MOI.ConstraintIndex{MOI.VariableIndex,MOI.EqualTo{Float64}},
-)
-    MOI.check_result_index_bounds(model, attr)
-    MOI.throw_if_not_valid(model, ci)
-    return model.result.multipliers_L[ci.value] - model.result.multipliers_U[ci.value]
-end
-
-function MOI.get(
-    model::Optimizer,
-    attr::MOI.ConstraintDual,
-    ci::MOI.ConstraintIndex{MOI.VariableIndex,MOI.Interval{Float64}},
-)
+        ci::MOI.ConstraintIndex{MOI.VariableIndex, S},
+    ) where {S <: Union{MOI.EqualTo{Float64}, MOI.Interval{Float64}}}
     MOI.check_result_index_bounds(model, attr)
     MOI.throw_if_not_valid(model, ci)
     return model.result.multipliers_L[ci.value] - model.result.multipliers_U[ci.value]
