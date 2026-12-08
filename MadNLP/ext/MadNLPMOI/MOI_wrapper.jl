@@ -22,10 +22,6 @@ mutable struct Optimizer <: MOI.AbstractOptimizer
     name_to_variable::Union{Nothing, Dict{String, Union{Nothing, MOI.VariableIndex}}}
     name_to_constraint_index::Union{Nothing, Dict{String, Union{Nothing, MOI.ConstraintIndex}}}
 
-    nlp_data::MOI.NLPBlockData
-    uses_nlp_block::Bool
-    nlp_dual_start::Union{Nothing, Vector{Float64}}
-
     # The evaluator of `model`, rebuilt in `_setup_model`.
     evaluator::Union{Nothing, MOI.AbstractNLPEvaluator}
     ad_backend::MOI.Nonlinear.AbstractAutomaticDifferentiation
@@ -64,9 +60,6 @@ function Optimizer(; kwargs...)
         Dict{MOI.ConstraintIndex, String}(),
         nothing,
         nothing,
-        MOI.NLPBlockData([], _EmptyNLPEvaluator(), false),
-        false,
-        nothing,
         nothing,
         backend,
         Int[],
@@ -97,21 +90,6 @@ const _FUNCTIONS = Union{
 
 MOI.get(::Optimizer, ::MOI.SolverVersion) = MadNLP.version()
 
-### _EmptyNLPEvaluator
-
-struct _EmptyNLPEvaluator <: MOI.AbstractNLPEvaluator end
-
-MOI.features_available(::_EmptyNLPEvaluator) = [:Grad, :Jac, :Hess, :JacVec, :HessVec]
-MOI.initialize(::_EmptyNLPEvaluator, ::Any) = nothing
-MOI.eval_constraint(::_EmptyNLPEvaluator, g, x) = nothing
-MOI.jacobian_structure(::_EmptyNLPEvaluator) = Tuple{Int64,Int64}[]
-MOI.hessian_lagrangian_structure(::_EmptyNLPEvaluator) = Tuple{Int64,Int64}[]
-MOI.eval_constraint_jacobian(::_EmptyNLPEvaluator, J, x) = nothing
-MOI.eval_hessian_lagrangian(::_EmptyNLPEvaluator, H, x, σ, μ) = nothing
-MOI.eval_constraint_jacobian_product(d::_EmptyNLPEvaluator, Jv, x, v) = nothing
-MOI.eval_constraint_jacobian_transpose_product(::_EmptyNLPEvaluator, Jtv, x, v) = nothing
-MOI.eval_hessian_lagrangian_product(::_EmptyNLPEvaluator, Hv, x, v, σ, μ) = nothing
-
 function MOI.empty!(model::Optimizer)
     model.solver = nothing
     model.nlp = nothing
@@ -125,9 +103,6 @@ function MOI.empty!(model::Optimizer)
     empty!(model.constraint_names)
     model.name_to_variable = nothing
     model.name_to_constraint_index = nothing
-    model.nlp_data = MOI.NLPBlockData([], _EmptyNLPEvaluator(), false)
-    model.uses_nlp_block = false
-    model.nlp_dual_start = nothing
     model.evaluator = nothing
     # SKIP: model.ad_backend
     empty!(model.jrows)
@@ -144,7 +119,7 @@ function MOI.empty!(model::Optimizer)
 end
 
 function MOI.is_empty(model::Optimizer)
-    return MOI.is_empty(model.model) && !model.uses_nlp_block
+    return MOI.is_empty(model.model)
 end
 
 MOI.supports_incremental_interface(::Optimizer) = true
@@ -155,19 +130,11 @@ end
 
 MOI.get(::Optimizer, ::MOI.SolverName) = "MadNLP"
 
-function _check_no_nlp_block(model)
-    if model.uses_nlp_block
-        error("Cannot mix the new and legacy nonlinear APIs")
-    end
-    return
-end
-
 function MOI.supports_add_constrained_variable(model::Optimizer, S::Type{MOI.Parameter{Float64}})
     return MOI.supports_add_constrained_variable(model.model, S)
 end
 
 function MOI.add_constrained_variable(model::Optimizer, set::MOI.Parameter{Float64})
-    _check_no_nlp_block(model)
     result = MOI.add_constrained_variable(model.model, set)
     model.solver = nothing
     return result
@@ -288,9 +255,6 @@ end
 _is_linear(F::Type) = F <: Union{Nothing, MOI.VariableIndex, MOI.ScalarAffineFunction}
 
 function MOI.add_constraint(model::Optimizer, f::MOI.AbstractFunction, set::MOI.AbstractSet)
-    if f isa MOI.ScalarNonlinearFunction
-        _check_no_nlp_block(model)
-    end
     ci = MOI.add_constraint(model.model, f, set)
     model.has_only_linear_constraints &= _is_linear(typeof(f))
     model.solver = nothing
@@ -346,12 +310,10 @@ function MOI.supports(model::Optimizer, attr::MOI.UserDefinedFunction)
 end
 
 function MOI.set(model::Optimizer, attr::MOI.UserDefinedFunction, value)
-    _check_no_nlp_block(model)
     return MOI.set(model.model, attr, value)
 end
 
 function MOI.get(model::Optimizer, attr::MOI.ListOfSupportedNonlinearOperators)
-    _check_no_nlp_block(model)
     return MOI.get(model.model, attr)
 end
 
@@ -509,68 +471,6 @@ function _rebuild_name_to_constraint_index(model::Optimizer)
     return
 end
 
-### MOI.NLPBlockDualStart
-
-MOI.supports(::Optimizer, ::MOI.NLPBlockDualStart) = true
-
-function MOI.set(
-        model::Optimizer,
-        ::MOI.NLPBlockDualStart,
-        values::Union{Nothing, Vector},
-    )
-    model.nlp_dual_start = values
-    model.needs_new_nlp = true
-    return
-end
-
-MOI.get(model::Optimizer, ::MOI.NLPBlockDualStart) = model.nlp_dual_start
-
-### MOI.NLPBlock
-
-MOI.supports(::Optimizer, ::MOI.NLPBlock) = true
-
-function MOI.get(model::Optimizer, ::MOI.NLPBlock)
-    if model.uses_nlp_block || model.solver === nothing
-        return model.nlp_data
-    end
-    return MOI.NLPBlockData(model.evaluator)
-end
-
-function MOI.set(model::Optimizer, ::MOI.NLPBlock, data::MOI.NLPBlockData)
-    types = MOI.get(model.model, MOI.ListOfConstraintTypesPresent())
-    if model.objective_type == MOI.ScalarNonlinearFunction ||
-            any(F == MOI.ScalarNonlinearFunction || S == MOI.Parameter{Float64} for (F, S) in types)
-        error("Cannot mix the new and legacy nonlinear APIs")
-    end
-    model.nlp_data = data
-    model.uses_nlp_block = !(data.evaluator isa _EmptyNLPEvaluator)
-    model.solver = nothing
-    return
-end
-
-# Insert the supplied evaluator into MOI's built-in oracle and quadratic layers.
-function _legacy_evaluator(model::Optimizer, vars)
-    data = model.nlp_data
-    quad = model.model
-    block_model = MOI.Nonlinear.Model()
-    if data.has_objective
-        MOI.set(block_model, MOI.ObjectiveSense(), MOI.get(model, MOI.ObjectiveSense()))
-        qp = quad.qp
-        # Keep the overridden objective out of the QP Hessian.
-        if model.objective_type !== Nothing
-            qp = deepcopy(qp)
-            F = MOI.ScalarAffineFunction{Float64}
-            MOI.set(qp, MOI.ObjectiveFunction{F}(), zero(F))
-        end
-        quad = MOI.Nonlinear.ModelWithQuad{Float64}(
-            qp, quad.inner; objective_sink = MOI.Nonlinear._INNER,
-        )
-    end
-    block = MOI.Nonlinear.Evaluator(block_model, data.evaluator)
-    oracles = MOI.Nonlinear.EvaluatorWithOracles(quad.inner, block, vars)
-    return MOI.Nonlinear.EvaluatorWithQuad(quad, oracles)
-end
-
 ### Objective forwarding
 
 function MOI.supports(model::Optimizer, attr::Union{MOI.ObjectiveSense, MOI.ObjectiveFunction})
@@ -591,9 +491,6 @@ function MOI.set(model::Optimizer, attr::MOI.ObjectiveSense, sense::MOI.Optimiza
 end
 
 function MOI.set(model::Optimizer, attr::MOI.ObjectiveFunction, f)
-    if f isa MOI.ScalarNonlinearFunction
-        _check_no_nlp_block(model)
-    end
     MOI.set(model.model, attr, f)
     model.objective_type = typeof(f)
     model.solver = nothing
@@ -732,11 +629,7 @@ function _setup_model(model::Optimizer)
         return
     end
     vars = MOI.VariableIndex.(1:nvar)
-    model.evaluator = if model.uses_nlp_block
-        _legacy_evaluator(model, vars)
-    else
-        MOI.Nonlinear.Evaluator(model.model, model.ad_backend, vars)
-    end
+    model.evaluator = MOI.Nonlinear.Evaluator(model.model, model.ad_backend, vars)
     ncon = length(MOIU.constraint_bounds(model.model).lower)
     features = MOI.features_available(model.evaluator)
     has_hessian = :Hess in features
@@ -755,7 +648,7 @@ function _setup_model(model::Optimizer)
     if has_hessian_operator
         push!(init_feat, :HessVec)
     end
-    if ncon > 0 || !isempty(model.nlp_data.constraint_bounds)
+    if ncon > 0
         push!(init_feat, :Jac)
     end
     if has_jacobian_operator
@@ -788,10 +681,6 @@ function _setup_model(model::Optimizer)
     return
 end
 
-function _has_linear_constraints(model::Optimizer)
-    return model.has_only_linear_constraints && isempty(model.nlp_data.constraint_bounds)
-end
-
 function _setup_nlp(model::Optimizer; array_type = nothing)
     if !model.needs_new_nlp
         return model.nlp
@@ -815,23 +704,13 @@ function _setup_nlp(model::Optimizer; array_type = nothing)
 
     bounds = MOIU.constraint_bounds(model.model)
     g_L, g_U = bounds.lower, bounds.upper
-    if model.uses_nlp_block
-        legacy = model.nlp_data.constraint_bounds
-        g_L = vcat(g_L, getfield.(legacy, :lower))
-        g_U = vcat(g_U, getfield.(legacy, :upper))
-    end
     ncon = length(g_L)
     starts = MOI.Nonlinear.constraint_dual_starts(model.model)
     y0 = zeros(Float64, ncon)
     for (i, start) in enumerate(starts)
         y0[i] = -something(start, 0.0)
     end
-    if model.uses_nlp_block && model.nlp_dual_start !== nothing
-        y0[(length(starts) + 1):end] .= .-model.nlp_dual_start
-    end
-
-    islp = _has_linear_constraints(model) && _is_linear(model.objective_type) &&
-        !model.nlp_data.has_objective
+    islp = model.has_only_linear_constraints && _is_linear(model.objective_type)
     nlp = MOIModel(
         NLPModels.NLPModelMeta(
             nvar,
@@ -887,7 +766,7 @@ function MOI.optimize!(model::Optimizer)
         options[:hessian_approximation] = MadNLP.CompactLBFGS
     end
     # Set Jacobian to constant if all constraints are linear.
-    if _has_linear_constraints(model)
+    if model.has_only_linear_constraints
         options[:jacobian_constant] = true
     end
     # Instantiate MadNLP.
@@ -1135,15 +1014,4 @@ function MOI.get(
     MOI.check_result_index_bounds(model, attr)
     MOI.throw_if_not_valid(model, ci)
     return model.result.multipliers_L[ci.value] - model.result.multipliers_U[ci.value]
-end
-
-### MOI.NLPBlockDual
-
-function MOI.get(model::Optimizer, attr::MOI.NLPBlockDual)
-    MOI.check_result_index_bounds(model, attr)
-    if !model.uses_nlp_block
-        return -model.result.multipliers
-    end
-    offset = length(model.result.multipliers) - length(model.nlp_data.constraint_bounds)
-    return -model.result.multipliers[(offset + 1):end]
 end

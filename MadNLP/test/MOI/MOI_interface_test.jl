@@ -90,8 +90,8 @@ end
 
         first = _TestAD(Ref(0))
         MOI.set(model, attr, first)
-        @test MOI.supports(model, MOI.NLPBlock())
-        @test MOI.supports(model, MOI.NLPBlockDualStart())
+        @test !MOI.supports(model, MOI.NLPBlock())
+        @test !MOI.supports(model, MOI.NLPBlockDualStart())
         storage = model.model
         @test typeof(storage) == typeof(MOI.Nonlinear.model(first))
         x = MOI.add_variable(model)
@@ -122,17 +122,8 @@ end
         MOI.set(model, attr, default)
         @test typeof(model.model) == typeof(MOI.Nonlinear.model(default))
         block = MOI.NLPBlockData(MOI.Nonlinear.Evaluator(MOI.Nonlinear.Model()))
-        MOI.set(model, MOI.NLPBlock(), block)
-        MOI.set(model, attr, MOI.Nonlinear.SymbolicMode())
-        @test MOI.supports(model, MOI.NLPBlock())
-        @test_throws err MOI.set(model, attr, first)
-        MOI.empty!(model)
-        MOI.set(model, attr, first)
-        MOI.set(model, MOI.NLPBlock(), block)
-        MOI.set(model, MOI.NLPBlockDualStart(), Float64[])
-        MOI.set(model, attr, second)
-        @test MOI.get(model, MOI.NLPBlock()) === block
-        @test MOI.get(model, MOI.NLPBlockDualStart()) == Float64[]
+        @test_throws MOI.UnsupportedAttribute MOI.set(model, MOI.NLPBlock(), block)
+        @test_throws MOI.UnsupportedAttribute MOI.set(model, MOI.NLPBlockDualStart(), Float64[])
         return
     end
 
@@ -157,11 +148,10 @@ function test_invalid_number_in_hessian_lagrangian()
     x = MOI.add_variable(model)
     y = MOI.add_variable(model)
     MOI.set(model, MOI.ObjectiveSense(), MOI.MIN_SENSE)
-    nlp = MOI.Nonlinear.Model()
-    MOI.Nonlinear.set_objective(nlp, :(($x - 5)^2 + ($y - 8)^2))
-    MOI.Nonlinear.add_constraint(nlp, :($x * $y), MOI.EqualTo(5.0))
-    ev = MOI.Nonlinear.Evaluator(nlp, MOI.Nonlinear.SparseReverseMode(), [x, y])
-    MOI.set(model, MOI.NLPBlock(), MOI.NLPBlockData(ev))
+        f = MOI.ScalarNonlinearFunction(:+, Any[(x - 5)^2, (y - 8)^2])
+        MOI.set(model, MOI.ObjectiveFunction{typeof(f)}(), f)
+        g = MOI.ScalarNonlinearFunction(:*, Any[x, y])
+        MOI.add_constraint(model, g, MOI.EqualTo(5.0))
     MOI.optimize!(model)
     @test MOI.get(model, MOI.TerminationStatus()) == MOI.LOCALLY_SOLVED
     return
