@@ -10,7 +10,8 @@ _same_solve(a, b) = a.status == b.status && a.iter == b.iter && a.solution == b.
 # Never compared: the linear solvers (tested on their own), timings, the logger, and scratch space that
 # may hold uninitialized memory after a solve (a new buffer of this kind must be added here).
 _skip_field(a, f) = f in (:linear_solver, :scenario_solvers, :logger, :timer, :start_time, :_w1, :_w2, :_w3, :_w4, :buffer3, :wy_eq_buf, :workspace) ||
-    endswith(string(f), "_time") || (a isa MadNLP.WatchdogState && occursin("_ref", string(f)))
+    endswith(string(f), "_time") || (a isa MadNLP.WatchdogState && occursin("_ref", string(f))) ||
+    a isa MadNLP.InertiaFree    # its vectors are written before they are read, at each inertia-free step
 # Compared only after a solve: scratch space that the first iteration writes before reading, and the
 # watchdog's and the restoration's states, created at their first use.
 const _ITERATION_SCRATCH = (
@@ -355,6 +356,38 @@ end
             (;
                 name = "QP with fixed variables (MakeParameter)", nlp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8]),
                 options = (; sparse_kkt..., fixed_variable_treatment = MadNLP.MakeParameter), change! = nlp -> (nlp.meta.lvar[7] = nlp.meta.uvar[7] = 0.25),
+            ),
+            (;
+                name = "Pirnay, sparse, scales ≠ 1", nlp = WarmPirnayModel([4.5, 1.0]), options = (; sparse_kkt..., nlp_scaling_max_gradient = 0.1),
+                ran = solver -> MadNLP.get_cb(solver).con_scale[3] != 1, change! = new_θ!,
+            ),
+            (; name = "Pirnay, inertia-free", nlp = WarmPirnayModel([4.5, 1.0]), options = (; inertia_correction_method = MadNLP.InertiaFree), change! = new_θ!),
+            (; name = "Pirnay, LOQO barrier", nlp = WarmPirnayModel([4.5, 1.0]), options = (; barrier = MadNLP.LOQOUpdate{Float64}()), change! = new_θ!),
+            (;
+                name = "Pirnay, dense condensed", nlp = WarmPirnayModel([4.5, 1.0]),
+                options = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseCondensedKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
+                change! = new_θ!,
+            ),
+            (;
+                name = "Pirnay, unreduced KKT system", nlp = WarmPirnayModel([4.5, 1.0]),
+                options = (; sparse_kkt..., kkt_system = MadNLP.SparseUnreducedKKTSystem), change! = new_θ!,
+            ),
+            (;
+                name = "Pirnay, scaled KKT system", nlp = WarmPirnayModel([4.5, 1.0]),
+                options = (; sparse_kkt..., kkt_system = MadNLP.ScaledSparseKKTSystem), change! = new_θ!,
+            ),
+            (;
+                name = "Pirnay, LDLFactorizations, AMD ordering, Jacobi scaling, shifts", nlp = WarmPirnayModel([4.5, 1.0]),
+                options = (;
+                    sparse_kkt..., linear_solver = MadNLP.LDLSolver, kkt_ordering = MadNLP.AMDOrdering(), kkt_scaler = MadNLP.JacobiScaler(),
+                    primal_shift = 1.0e-10, dual_shift = 1.0e-10,
+                ),
+                change! = new_θ!,
+            ),
+            (;
+                name = "Pirnay, condensed, CHOLMOD", nlp = WarmPirnayModel([4.5, 1.0]),
+                options = (; kkt_system = MadNLP.SparseCondensedKKTSystem, linear_solver = MadNLP.CHOLMODSolver),
+                change! = new_θ!,
             ),
             (;
                 name = "QP with fixed variables (RelaxBound), equalities relaxed", nlp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8]),
