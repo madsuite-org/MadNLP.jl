@@ -10,8 +10,32 @@ model is reused for any other model with the same element and vector types. Pass
 `specialize_model = true` to compile the solver for the concrete model type instead
 (needed for `juliac --trim`, which requires static dispatch).
 
+`nlp_scaling_method` selects the scaling of the problem:
+- `:gradient` (the default): the gradient-based scaling of the solver (options `nlp_scaling`,
+  `nlp_scaling_max_gradient`, …);
+- `:ruiz`, `:geomean` or `:geomean_ruiz` (experimental): the solver works on the [`ScaledNLPModel`](@ref)
+  of `model`, built with this equilibration `method` and the keyword arguments in
+  `nlp_scaling_options`. The result is mapped back with [`unscale_solution`](@ref), and the
+  gradient-based scaling is turned off unless the option `nlp_scaling` is given. The solver
+  state seen by an `intermediate_callback` is that of the scaled model.
+
 """
-function madnlp(@nospecialize(model::AbstractNLPModel); specialize_model::Bool = false, kwargs...)
+function madnlp(
+    @nospecialize(model::AbstractNLPModel);
+    specialize_model::Bool = false,
+    nlp_scaling_method::Symbol = :gradient,
+    nlp_scaling_options = (;),
+    kwargs...,
+)
+    if nlp_scaling_method !== :gradient
+        nlp_scaling_method in (:ruiz, :geomean, :geomean_ruiz) || throw(ArgumentError(
+            "unknown nlp_scaling_method $nlp_scaling_method: use :gradient, :ruiz, :geomean or :geomean_ruiz",
+        ))
+        scaled = ScaledNLPModel(model; method = nlp_scaling_method, nlp_scaling_options...)
+        options = haskey(kwargs, :nlp_scaling) ? kwargs : (; nlp_scaling = false, kwargs...)
+        stats = madnlp(scaled; specialize_model, options...)
+        return unscale_solution(scaled, stats)
+    end
     # By default the model is wrapped in a ModelBarrier, so the solver's type does not
     # depend on the model type and its compiled code is shared across models. The
     # specialized path goes through invokelatest so that the default path never compiles
@@ -65,7 +89,10 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where T
             get_y(solver),
             get_rhs(solver),
             get_ind_ineq(solver),
-            opt.nlp_scaling_max_gradient
+            opt.nlp_scaling_max_gradient;
+            min_value = opt.nlp_scaling_min_value,
+            obj_target_gradient = opt.nlp_scaling_obj_target_gradient,
+            constr_target_gradient = opt.nlp_scaling_constr_target_gradient,
         )
     end
 

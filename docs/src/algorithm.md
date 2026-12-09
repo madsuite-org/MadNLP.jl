@@ -105,6 +105,15 @@ Once the problem has been reformulated, MadNLP scales the objective
 and the constraints to ensure that the gradient and the rows of the Jacobian
 have all a norm being less than `nlp_scaling_max_gradient` (by default equal to `100.0`).
 The lower the value of `nlp_scaling_max_gradient`, the more aggressive the scaling gets.
+The gradients are evaluated at the starting point, and a function is only scaled down.
+
+A positive `nlp_scaling_obj_target_gradient` (resp. `nlp_scaling_constr_target_gradient`)
+replaces this rule for the objective (resp. the constraints): the function is then scaled,
+up or down, so that its gradient has this infinity norm at the starting point.
+In both cases, the scaling factors are at least `nlp_scaling_min_value` (by default `1e-8`),
+so that a huge gradient at the starting point does not make a function vanish from the
+scaled problem, and a function whose gradient is zero, infinite or `NaN` at the starting
+point is not scaled.
 
 The scaling can be deactivated by setting `nlp_scaling=false`.
 

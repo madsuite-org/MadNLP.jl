@@ -244,6 +244,9 @@ bound\\_push                   | 1e-2                 | minimum absolute distanc
 bound\\_fac                    | 1e-2                 | minimum relative distance from the initial point to bound
 nlp\\_scaling                  | true                 | scale nonlinear program
 nlp\\_scaling\\_max\\_gradient | 100.0                | maximum gradient after NLP scaling
+nlp\\_scaling\\_min\\_value   | 1e-8                 | lower bound on the NLP scaling factors
+nlp\\_scaling\\_obj\\_target\\_gradient | 0.0     | if positive, the objective is scaled (up or down) so that its gradient at the starting point has this infinity norm, in place of `nlp_scaling_max_gradient`
+nlp\\_scaling\\_constr\\_target\\_gradient | 0.0  | if positive, each constraint is scaled (up or down) so that its gradient at the starting point has this infinity norm, in place of `nlp_scaling_max_gradient`
 ||
 __Hessian perturbation__||
 ||
@@ -389,6 +392,11 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     bound_fac::T = 1e-2
     nlp_scaling::Bool = true
     nlp_scaling_max_gradient::T = 100.
+    # Ipopt's nlp_scaling_min_value, nlp_scaling_obj_target_gradient and
+    # nlp_scaling_constr_target_gradient (a target of 0 is no target)
+    nlp_scaling_min_value::T = 1e-8
+    nlp_scaling_obj_target_gradient::T = 0.
+    nlp_scaling_constr_target_gradient::T = 0.
 
     # Hessian Perturbation
     min_hessian_perturbation::T = 1e-20

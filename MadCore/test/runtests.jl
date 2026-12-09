@@ -156,4 +156,39 @@ using Test, MadCore, SparseArrays, LinearAlgebra
         M = MadCore.LapackCPUSolver(As)
         @test M isa MadCore.LapackCPUSolver && M.fact isa Matrix{Float64}
     end
+
+    @testset "equilibration_factors" begin
+        # a badly scaled 3 × 3 matrix, with an explicit zero, an Inf and an empty column
+        I = [1, 1, 2, 2, 3, 3, 3]
+        J = [1, 2, 1, 2, 2, 1, 4]
+        V = [1.0e4, 1.0e-2, 3.0, 0.0, 5.0e2, Inf, 2.0e-3]
+        A = zeros(3, 4)
+        for k in eachindex(V)
+            isfinite(V[k]) && (A[I[k], J[k]] += V[k])
+        end
+        for method in (:ruiz, :geomean, :geomean_ruiz)
+            Dr, Dc = MadCore.equilibration_factors(I, J, V, 3, 4; method, max_iter = 100, tol = 1.0e-8, pow2 = false)
+            S = Dr .* A .* Dc'
+            @test all(isfinite, Dr) && all(isfinite, Dc) && all(>(0), Dr) && all(>(0), Dc)
+            @test Dc[3] == 1 # empty column
+            if method !== :geomean
+                # Ruiz brings the ∞-norm of every nonempty row and column to one
+                @test all(i -> maximum(abs, S[i, :]) ≈ 1, 1:3)
+                @test all(j -> maximum(abs, S[:, j]) ≈ 1, (1, 2, 4))
+            else
+                # the nonzeros form a tree (no cycle), so the geometric mean scaling can
+                # bring them all to one
+                nz = filter(!iszero, abs.(S))
+                @test all(≈(1; rtol = 1.0e-6), nz)
+            end
+        end
+        # powers of two, rows only
+        Dr, Dc = MadCore.equilibration_factors(I, J, V, 3, 4; scale_cols = false)
+        @test all(==(1), Dc)
+        @test all(d -> d == exp2(round(log2(d))), Dr)
+        # an empty matrix and the element type
+        Dr, Dc = MadCore.equilibration_factors(Int[], Int[], Float32[], 2, 3)
+        @test Dr == ones(Float32, 2) && Dc == ones(Float32, 3)
+        @test_throws ArgumentError MadCore.equilibration_factors(I, J, V, 3, 4; method = :foo)
+    end
 end

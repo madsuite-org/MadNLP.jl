@@ -63,6 +63,7 @@ Scaling, and conversion of a solution back to the original model:
 
 ```@docs
 set_scaling!
+nlp_scale_factor
 set_obj_scale!
 set_con_scale_sparse!
 set_jac_scale_sparse!
@@ -71,6 +72,15 @@ unpack_y!
 unpack_z!
 unpack_cons!
 update_z!
+```
+
+Equilibration and scaled models (experimental, used by `madnlp` with `nlp_scaling_method = :ruiz` or `:geomean`):
+
+```@docs
+equilibration_factors
+nlp_scaling_factors
+ScaledNLPModel
+unscale_solution
 ```
 
 Other functions:

@@ -50,6 +50,8 @@ include(joinpath("IPM", "api.jl"))
 include(joinpath("IPM", "kernels.jl"))
 include(joinpath("IPM", "callbacks.jl"))
 include(joinpath("IPM", "factorization.jl"))
+include(joinpath("Scaling", "equilibration.jl"))
+include(joinpath("Scaling", "scaled_model.jl"))
 include("event_timer.jl")
 
 include("public.jl")

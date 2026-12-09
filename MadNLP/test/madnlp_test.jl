@@ -871,3 +871,158 @@ end
     y = MadNLP.unpack_y!(zeros(NLPModels.get_ncon(nlp)), MadNLP.get_cb(solver), MadNLP.get_y(solver))
     @test y ≈ sol.multipliers
 end
+
+@testset "NLP scaling: lower bound, target gradient and degenerate norms" begin
+    f = MadNLP.nlp_scale_factor
+    # default rule: only scale down, to at most max_gradient
+    @test f(1.0e3, 100.0) == 0.1
+    @test f(10.0, 100.0) == 1.0
+    # lower bound on the factor
+    @test f(1.0e15, 100.0) == 1.0e-8
+    @test f(1.0e15, 100.0; min_value = 0.0) ≈ 1.0e-13
+    # a target scales up as well as down
+    @test f(1.0e-3, 100.0; target_gradient = 1.0) ≈ 1.0e3
+    @test f(1.0e3, 100.0; target_gradient = 1.0) ≈ 1.0e-3
+    @test f(1.0e15, 100.0; target_gradient = 1.0) == 1.0e-8
+    # a zero, infinite or NaN norm leaves the function unscaled
+    for g in (0.0, Inf, NaN)
+        @test f(g, 100.0) == 1.0
+        @test f(g, 100.0; target_gradient = 1.0) == 1.0
+    end
+    @test f(1.0f3, 100.0) isa Float32
+
+    # rows: sparse (COO) and dense Jacobians give the same factors
+    J = [1.0e3 0.0; 0.0 1.0e-3; 0.0 0.0; Inf 1.0; 1.0e15 0.0]
+    jac_I = [1, 2, 4, 4, 5]
+    jac_V = [1.0e3, 1.0e-3, Inf, 1.0, 1.0e15]
+    for (kw, expected) in [
+            ((;), [0.1, 1.0, 1.0, 1.0, 1.0e-8]),
+            ((; target_gradient = 1.0), [1.0e-3, 1.0e3, 1.0, 1.0, 1.0e-8]),
+        ]
+        sparse = MadNLP.set_con_scale_sparse!(zeros(5), jac_I, jac_V, 100.0; kw...)
+        dense = MadNLP.set_con_scale_dense!(zeros(5), J, 100.0; kw...)
+        @test sparse ≈ expected
+        @test dense ≈ expected
+    end
+    obj_scale = Ref(1.0)
+    MadNLP.set_obj_scale!(obj_scale, [Inf, 1.0], 100.0)
+    @test obj_scale[] == 1.0
+    MadNLP.set_obj_scale!(obj_scale, [1.0e-4, 1.0], 100.0; target_gradient = 10.0)
+    @test obj_scale[] ≈ 10.0
+
+    # the options reach the callback (HS15 at x0 = (-2, 1), well inside the bound x1 <= 0.5)
+    x0 = [-2.0, 1.0]
+    nlp = MadNLPTests.HS15Model(; x0)
+    solver = MadNLPSolver(
+        nlp; print_level = MadNLP.ERROR,
+        nlp_scaling_obj_target_gradient = 1.0, nlp_scaling_constr_target_gradient = 1.0,
+    )
+    MadNLP.initialize!(solver)
+    cb = MadNLP.get_cb(solver)
+    @test cb.obj_scale[] ≈ 1 / maximum(abs, NLPModels.grad(nlp, x0))
+    @test cb.con_scale ≈ 1 ./ vec(maximum(abs, NLPModels.jac(nlp, x0); dims = 2))
+    # at x0 = 0, the first row of the Jacobian of HS15 is zero: it is not scaled, and the
+    # others are clamped to the lower bound
+    solver = MadNLPSolver(
+        MadNLPTests.HS15Model(); print_level = MadNLP.ERROR,
+        nlp_scaling_max_gradient = 1.0e-12, nlp_scaling_min_value = 1.0e-3,
+    )
+    MadNLP.initialize!(solver)
+    cb = MadNLP.get_cb(solver)
+    @test cb.obj_scale[] == 1.0e-3
+    @test cb.con_scale == [1.0, 1.0e-3]
+
+    # on a strictly convex QP, scaling up converges to the same solution
+    qp() = MadNLPTests.DenseDummyQP(zeros(10); m = 4)
+    ref = madnlp(qp(); print_level = MadNLP.ERROR)
+    sol = madnlp(
+        qp(); print_level = MadNLP.ERROR,
+        nlp_scaling_obj_target_gradient = 1.0e3, nlp_scaling_constr_target_gradient = 1.0e2,
+    )
+    @test sol.status == MadNLP.SOLVE_SUCCEEDED
+    @test sol.solution ≈ ref.solution atol = 1.0e-6
+    @test sol.objective ≈ ref.objective atol = 1.0e-6
+end
+
+@testset "ScaledNLPModel: derivatives, factors and solution" begin
+    # dense J and full symmetric H from coordinates
+    function coo_dense(I, J, V, m, n; symmetric = false)
+        A = zeros(m, n)
+        for k in eachindex(V)
+            A[I[k], J[k]] += V[k]
+            symmetric && I[k] != J[k] && (A[J[k], I[k]] += V[k])
+        end
+        return A
+    end
+    # HS15 made badly scaled by explicit factors, then rescaled by the computed ones
+    hs15 = MadNLPTests.HS15Model(; x0 = [-2.0, 1.0])
+    bad = MadNLP.ScaledNLPModel(hs15, [1.0e3, 1.0e-3], [1.0e4, 1.0e-2], 1.0e5)
+    for model in (bad, MadNLP.ScaledNLPModel(bad), MadNLP.ScaledNLPModel(bad; method = :geomean, pow2 = false))
+        inner, Dx, Dc, σ = model.inner, model.Dx, model.Dc, model.obj_scale
+        n, m = NLPModels.get_nvar(model), NLPModels.get_ncon(model)
+        xt, yt, v, w = [0.3, -0.7] ./ Dx, [2.0, -1.5], [1.0, 2.0], [-1.0, 0.5]
+        x = Dx .* xt
+        @test NLPModels.obj(model, xt) ≈ σ * NLPModels.obj(inner, x)
+        @test NLPModels.grad(model, xt) ≈ σ .* Dx .* NLPModels.grad(inner, x)
+        @test NLPModels.cons(model, xt) ≈ Dc .* NLPModels.cons(inner, x)
+        Jin = coo_dense(NLPModels.jac_structure(inner)..., NLPModels.jac_coord(inner, x), m, n)
+        Jt = Dc .* Jin .* Dx'
+        @test coo_dense(NLPModels.jac_structure(model)..., NLPModels.jac_coord(model, xt), m, n) ≈ Jt
+        @test NLPModels.jac_dense!(model, xt, zeros(m, n)) ≈ Jt
+        @test NLPModels.jprod(model, xt, v) ≈ Jt * v
+        @test NLPModels.jtprod(model, xt, w) ≈ Jt' * w
+        Hin = coo_dense(NLPModels.hess_structure(inner)..., NLPModels.hess_coord(inner, x, Dc .* yt; obj_weight = 2σ), n, n; symmetric = true)
+        Ht = Dx .* Hin .* Dx'
+        @test coo_dense(NLPModels.hess_structure(model)..., NLPModels.hess_coord(model, xt, yt; obj_weight = 2.0), n, n; symmetric = true) ≈ Ht
+        lower(A) = [A[i, j] for i in 1:n for j in 1:i]
+        @test lower(NLPModels.hess_dense!(model, xt, yt, zeros(n, n); obj_weight = 2.0)) ≈ lower(Ht)
+        @test NLPModels.get_lvar(model) == NLPModels.get_lvar(inner) ./ Dx
+        @test NLPModels.get_uvar(model)[1] == NLPModels.get_uvar(inner)[1] / Dx[1] && isinf(NLPModels.get_uvar(model)[2])
+        @test NLPModels.get_lcon(model) == Dc .* NLPModels.get_lcon(inner)
+    end
+
+    # the computed factors undo the bad scaling: J Dx has unit rows, and the solve matches HS15
+    Dx, Dc, σ = MadNLP.nlp_scaling_factors(bad)
+    @test all(d -> d == exp2(round(log2(d))), [Dx; Dc; σ])
+    model = MadNLP.ScaledNLPModel(bad, Dx, Dc, σ)
+    x̂ = NLPModels.get_x0(model)
+    J = coo_dense(NLPModels.jac_structure(model)..., NLPModels.jac_coord(model, x̂), 2, 2)
+    @test all(i -> 0.5 <= maximum(abs, J[i, :]) <= 2, 1:2)
+    # The solution of `bad` is HS15's through the known factors. (The gradient-based scaling
+    # alone stops 4e-5 away from it on `bad`: its tolerance is met in the scaled space only.)
+    ref = madnlp(hs15; print_level = MadNLP.ERROR)
+    for method in (:ruiz, :geomean)
+        sol = madnlp(bad; print_level = MadNLP.ERROR, nlp_scaling_method = method)
+        @test sol.status == MadNLP.SOLVE_SUCCEEDED
+        # unscale_solution returns the solution, multipliers and residuals of `bad`
+        @test sol.solution .* [1.0e3, 1.0e-3] ≈ ref.solution atol = 1.0e-6
+        # the second constraint is inactive: its multiplier is complementarity noise
+        @test sol.multipliers[1] ≈ 1.0e5 * ref.multipliers[1] / 1.0e4 rtol = 1.0e-5
+        @test sol.objective ≈ 1.0e5 * ref.objective rtol = 1.0e-7
+        @test sol.constraints ≈ [1.0e4, 1.0e-2] .* NLPModels.cons(hs15, ref.solution) rtol = 1.0e-5
+        # residuals of `bad`, whose first constraint is scaled by 1e4 and gradient is ~1e10
+        @test sol.primal_feas <= 1.0e-8 * 1.0e4 * 10
+        @test sol.dual_feas <= 1.0e-8 * maximum(abs, NLPModels.grad(bad, sol.solution))
+    end
+
+    # variables without constraints, empty rows and the options
+    qp = MadNLPTests.DenseDummyQP(zeros(10); m = 4)
+    for kw in [(; var_scaling = false), (; row_scaling = :down), (; method = :geomean, pow2 = false)]
+        Dx, Dc, σ = MadNLP.nlp_scaling_factors(qp; kw...)
+        @test all(isfinite, Dx) && all(>(0), Dx) && all(isfinite, Dc) && all(>(0), Dc)
+        haskey(kw, :var_scaling) && @test all(==(1), Dx)
+        haskey(kw, :row_scaling) && @test all(<=(1), Dc)
+        sol = madnlp(qp; print_level = MadNLP.ERROR, nlp_scaling_method = get(kw, :method, :ruiz), nlp_scaling_options = Base.structdiff(kw, (; method = 0)))
+        @test sol.status == MadNLP.SOLVE_SUCCEEDED
+    end
+    # the dead band leaves the factors near one at one: the variables and constraints of HS15
+    # are left as they are (its objective, whose gradient is ~2e3 at x0, is still scaled down),
+    # those of `bad` are not
+    Dx, Dc, σ = MadNLP.nlp_scaling_factors(hs15; deadband = 10.0)
+    @test all(==(1), Dx) && all(==(1), Dc) && σ == MadNLP.nlp_scaling_factors(hs15)[3] < 1
+    Dx, Dc, σ = MadNLP.nlp_scaling_factors(bad; deadband = 10.0)
+    @test Dx[2] >= 1.0e2 && σ <= 1.0e-2
+    @test_throws ArgumentError MadNLP.nlp_scaling_factors(qp; deadband = 0.5)
+    @test_throws ArgumentError madnlp(qp; print_level = MadNLP.ERROR, nlp_scaling_method = :foo)
+    @test_throws ArgumentError MadNLP.ScaledNLPModel(qp, zeros(10), ones(4), 1.0)
+end

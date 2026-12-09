@@ -234,31 +234,71 @@ create_array(cb::AbstractCallback, args...) = similar(get_x0(cb.nlp), args...)
     Scaling
 =#
 """
-    set_obj_scale!(obj_scale, f, max_gradient)
+    nlp_scale_factor(gmax, max_gradient; target_gradient = 0, min_value = 1e-8)
 
-Set `obj_scale[]` so that the scaled objective gradient `f` has an infinity norm of at
-most `max_gradient`. The scaling factor is at most 1.
+Return the scaling factor of a function whose gradient has the infinity norm `gmax`, as in
+Ipopt's `gradient-based` NLP scaling:
+- with `target_gradient > 0`, the factor `target_gradient / gmax`, which may scale the function
+  up (Ipopt's `nlp_scaling_obj_target_gradient` and `nlp_scaling_constr_target_gradient`);
+- otherwise the factor `min(1, max_gradient / gmax)`, which only scales the function down.
+
+The factor is at least `min_value` (Ipopt's `nlp_scaling_min_value`), so that a huge gradient at
+the starting point does not make the function vanish from the scaled problem. A zero, infinite
+or `NaN` norm says nothing of the scale of the function: the factor is then 1.
 """
-function set_obj_scale!(obj_scale, f::VT, max_gradient) where {T,VT<:AbstractVector{T}}
-    return obj_scale[] = min(one(T), max_gradient / norm(f, Inf))
+@inline function nlp_scale_factor(
+    gmax::T,
+    max_gradient,
+    target_gradient,
+    min_value,
+) where {T}
+    (isfinite(gmax) && gmax > zero(T)) || return one(T)
+    s = target_gradient > 0 ? T(target_gradient) / gmax : min(one(T), T(max_gradient) / gmax)
+    return max(s, T(min_value))
+end
+nlp_scale_factor(gmax, max_gradient; target_gradient = 0, min_value = 1e-8) =
+    nlp_scale_factor(gmax, max_gradient, target_gradient, min_value)
+
+"""
+    set_obj_scale!(obj_scale, f, max_gradient; target_gradient = 0, min_value = 1e-8)
+
+Set `obj_scale[]` to the scaling factor [`nlp_scale_factor`](@ref) of the objective, whose
+gradient is `f`: by default the scaled gradient has an infinity norm of at most
+`max_gradient`, and the factor is at most 1.
+"""
+function set_obj_scale!(
+    obj_scale,
+    f::VT,
+    max_gradient;
+    target_gradient = 0,
+    min_value = 1e-8,
+) where {T,VT<:AbstractVector{T}}
+    return obj_scale[] = nlp_scale_factor(norm(f, Inf), max_gradient, target_gradient, min_value)
 end
 
 """
-    set_con_scale_sparse!(con_scale, jac_I, jac_buffer, max_gradient)
+    set_con_scale_sparse!(con_scale, jac_I, jac_buffer, max_gradient; target_gradient = 0, min_value = 1e-8)
 
-Set `con_scale` so that each row of the Jacobian, stored in coordinate format with row
-indices `jac_I` and values `jac_buffer`, has an infinity norm of at most `max_gradient`.
-The scaling factors are at most 1.
+Set `con_scale` to the scaling factors [`nlp_scale_factor`](@ref) of the rows of the Jacobian,
+stored in coordinate format with row indices `jac_I` and values `jac_buffer`: by default each
+scaled row has an infinity norm of at most `max_gradient`, and the factors are at most 1.
 """
 function set_con_scale_sparse!(
     con_scale::VT,
     jac_I,
     jac_buffer,
-    max_gradient,
+    max_gradient;
+    target_gradient = 0,
+    min_value = 1e-8,
 ) where {T,VT<:AbstractVector{T}}
-    fill!(con_scale, one(T))
+    # the infinity norm of each row; an empty row keeps 0, and is not scaled
+    fill!(con_scale, zero(T))
     update_con_scale_sparse!(con_scale, jac_I, jac_buffer)
-    return map!(x -> min(one(T), max_gradient / x), con_scale, con_scale)
+    return map!(
+        x -> nlp_scale_factor(x, max_gradient, target_gradient, min_value),
+        con_scale,
+        con_scale,
+    )
 end
 function update_con_scale_sparse!(con_scale, jac_I, jac_buffer)
     @inbounds @simd for i in 1:length(jac_I)
@@ -283,12 +323,16 @@ end
 function set_con_scale_dense!(
     con_scale::VT,
     jac_buffer,
-    max_gradient,
+    max_gradient;
+    target_gradient = 0,
+    min_value = 1e-8,
 ) where {T,VT<:AbstractVector{T}}
     return con_scale .=
-        min.(
-            one(T),
-            max_gradient ./ mapreduce(abs, max, jac_buffer, dims = 2, init = one(T)),
+        nlp_scale_factor.(
+            vec(mapreduce(abs, max, jac_buffer, dims = 2, init = zero(T))),
+            max_gradient,
+            target_gradient,
+            min_value,
         )
 end
 
@@ -811,10 +855,14 @@ end
 _scale_bound(bound, scale) = isfinite(bound) ? bound * scale : bound
 
 """
-    set_scaling!(cb::AbstractCallback, x, xl, xu, y, rhs, ind_ineq, nlp_scaling_max_gradient)
+    set_scaling!(cb::AbstractCallback, x, xl, xu, y, rhs, ind_ineq, nlp_scaling_max_gradient;
+                 min_value = 1e-8, obj_target_gradient = 0, constr_target_gradient = 0)
 
 Compute the scaling of the objective and the constraints of `cb` from the gradient and the
-Jacobian at `x`, and apply it to `y`, `rhs` and the slacks of `x`, `xl` and `xu`.
+Jacobian at `x`, and apply it to `y`, `rhs` and the slacks of `x`, `xl` and `xu`. Each factor
+is the [`nlp_scale_factor`](@ref) of the infinity norm of the gradient of its function, with
+the target `obj_target_gradient` for the objective and `constr_target_gradient` for the
+constraints (no target when 0), and the lower bound `min_value`.
 """
 function set_scaling!(
     cb::SparseCallback,
@@ -824,7 +872,10 @@ function set_scaling!(
     y0,
     rhs,
     ind_ineq,
-    nlp_scaling_max_gradient,
+    nlp_scaling_max_gradient;
+    min_value = 1e-8,
+    obj_target_gradient = 0,
+    constr_target_gradient = 0,
 )
     x0 = variable(x)
 
@@ -838,11 +889,11 @@ function set_scaling!(
     # Set scaling
     jac = similar(con_buffer, cb.nnzj)
     eval_jac_callback!(cb, x0, jac)
-    set_con_scale_sparse!(con_scale, cb.jac_I, jac, nlp_scaling_max_gradient)
+    set_con_scale_sparse!(con_scale, cb.jac_I, jac, nlp_scaling_max_gradient; target_gradient = constr_target_gradient, min_value)
     set_jac_scale_sparse!(jac_scale, con_scale, cb.jac_I)
 
     eval_grad_f_callback!(cb, x0, grad_buffer)
-    set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
+    set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient; target_gradient = obj_target_gradient, min_value)
 
     con_scale_slk = @inbounds(view(con_scale, ind_ineq))
     y0 .*= obj_scale[] ./ con_scale
@@ -861,7 +912,10 @@ function set_scaling!(
     y0,
     rhs,
     ind_ineq,
-    nlp_scaling_max_gradient,
+    nlp_scaling_max_gradient;
+    min_value = 1e-8,
+    obj_target_gradient = 0,
+    constr_target_gradient = 0,
 )
     x0 = variable(x)
 
@@ -877,11 +931,11 @@ function set_scaling!(
     # Set scaling
     NLPModels.jac_dense!(nlp, x0, jac_buffer)
     _drop_fixed_columns!(cb.fixed_handler, jac_buffer)
-    set_con_scale_dense!(con_scale, jac_buffer, nlp_scaling_max_gradient)
+    set_con_scale_dense!(con_scale, jac_buffer, nlp_scaling_max_gradient; target_gradient = constr_target_gradient, min_value)
 
     NLPModels.grad!(nlp, x0, grad_buffer)
     _drop_fixed_columns!(cb.fixed_handler, grad_buffer)
-    set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
+    set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient; target_gradient = obj_target_gradient, min_value)
 
     con_scale_slk = @inbounds(view(con_scale, ind_ineq))
     y0 .*= obj_scale[] ./ con_scale
