@@ -124,7 +124,7 @@ mutable struct CUDSSState{T, V} <: MadCore.AbstractLinearSolver{T}
     user_perm::Vector{Cint}         # read by every analysis
     analyzed::Bool
     improved::Bool                  # improve! already ran since the last factorize!
-    reanalysis_cnt::Int             # analyses redone by improve! over the solver's life
+    reanalysis_cnt::Int             # analyses redone by improve! in this solve (reset! clears it)
 
     opt::CudssSolverOptions
     logger::MadCore.MadNLPLogger
@@ -258,6 +258,8 @@ end
 function MadCore.reset!(M::CUDSSState; reanalyze::Bool = false)
     M.inner.fresh_factorization = true
     M.analyzed &= !reanalyze
+    M.improved = false
+    M.reanalysis_cnt = 0
     return M
 end
 MadCore.is_supported(::Type{CUDSSState}, ::Type{Float32}) = true
