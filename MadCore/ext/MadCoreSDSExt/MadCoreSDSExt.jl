@@ -77,7 +77,7 @@ mutable struct SDSState{T, K <: SDS.KKTSolver, M} <: MadCore.AbstractLinearSolve
     csc::M
     improved::Bool          # improve! ran since the last factorize!
     reanalyze::Bool         # the next factorize! redoes the analysis (reset!)
-    reanalysis_cnt::Int
+    reanalysis_cnt::Int     # analyses redone by improve! in this solve (reset! clears it)
     opt::SDSSolverOptions
     logger::MadCore.MadNLPLogger
 end
@@ -150,7 +150,7 @@ function MadCore.improve!(M::SDSState)
     SDS.analyze!(M.inner)
     return true
 end
-MadCore.reset!(M::SDSState; reanalyze::Bool = false) = (M.reanalyze |= reanalyze; M)
+MadCore.reset!(M::SDSState; reanalyze::Bool = false) = (M.reanalyze |= reanalyze; M.improved = false; M.reanalysis_cnt = 0; M)
 function MadCore.introduce(M::SDSState)
     pipeline = SDS.pipeline(M.inner) === :fused ? "fused" : "stock"
     return "SparseDirectSolver.jl ($(M.opt.sds_factorization), $(pipeline) pipeline)"

@@ -8,8 +8,10 @@ import SparseArrays
     M = CUDSSState(CUDA.CUSPARSE.CuSparseMatrixCSC(A))
     MadCore.factorize!(M)
     @test !M.inner.fresh_factorization
+    M.improved = true; M.reanalysis_cnt = 2     # as left by improve! in an earlier solve
     @test MadCore.reset!(M) === M
     @test M.inner.fresh_factorization
+    @test !M.improved && M.reanalysis_cnt == 0
     # with reanalyze, the next factorization also redoes the analysis
     @test M.analyzed
     @test MadCore.reset!(M; reanalyze = true) === M
