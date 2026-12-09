@@ -357,6 +357,11 @@ end
                 options = (; sparse_kkt..., fixed_variable_treatment = MadNLP.MakeParameter), change! = nlp -> (nlp.meta.lvar[7] = nlp.meta.uvar[7] = 0.25),
             ),
             (;
+                name = "QP with fixed variables (RelaxBound), equalities relaxed", nlp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8]),
+                options = (; sparse_kkt..., fixed_variable_treatment = MadNLP.RelaxBound, equality_treatment = MadNLP.RelaxEquality),
+                change! = nlp -> (nlp.meta.lvar[7] = nlp.meta.uvar[7] = 0.25),
+            ),
+            (;
                 name = "nonconvex, equalities, CondensedPreset", nlp = NonconvexEqQP(), options = (; preset = MadNLP.CondensedPreset),
                 ran = solver -> MadNLP.get_kkt(solver).eq_shift.step >= 0,    # the equality shift was retried
                 change! = nlp -> (nlp.meta.lcon[1] = nlp.meta.ucon[1] = 0.6),
