@@ -166,7 +166,9 @@ iterations from zero and its wall-time limit from `reset!`.
 Change the model in place before calling `reset!`: its function values (e.g. parameters), objective
 sense, starting point, initial multipliers and bound values, but not its structure (dimensions,
 sparsity patterns, which variables are fixed, which constraints are equalities, which bounds are
-finite or inconsistent). A wrapper model's data is copied from its inner model.
+finite or inconsistent). Under `fixed_variable_treatment = RelaxBound`, which variables are fixed
+may change, and under `equality_treatment = RelaxEquality`, which constraints are equalities: these
+treatments build nothing on them. A wrapper model's data is copied from its inner model.
 
 Options keep their current values, including those passed to an earlier `solve!(solver; kwargs...)`,
 but options read only at construction keep the effect they had then: those that select or configure
@@ -193,6 +195,7 @@ function reset!(
     check_structure && _check_structure(cb)
     file = opt.output_file == "" ? nothing : open(opt.output_file, "w+")
     _copy_meta!(cb.nlp)
+    _update_bounds!(cb)
     reset!(get_kkt(solver); reanalyze)
     reset!(get_iterator(solver))
     reset!(get_cnt(solver); start_time)

@@ -22,7 +22,7 @@ import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIt
     get_theta, get_varphi, get_varphi_d, get_rel_search_norm, get_barrier_term,
     get_convergence_values, get_line_search_values, get_trial_values, get_quality_steps, get_quality_compl,
     get_unscaled_values,
-    _copy_meta!, _check_structure
+    _copy_meta!, _check_structure, _update_bounds!
 import NLPModels: AbstractNLPModel, get_x0, obj
 import Printf: @sprintf
 

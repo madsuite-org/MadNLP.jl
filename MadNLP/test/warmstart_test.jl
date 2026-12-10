@@ -255,6 +255,39 @@ end
             @test_throws "which bounds are inconsistent" MadNLP.reset!(s)
             qp.meta.lvar[i], qp.meta.uvar[i] = l, u
         end
+        # under RelaxBound and RelaxEquality, which variables are fixed and which constraints are
+        # equalities are bound values: x₇ becomes free, x₁ fixed, an equality a range and a range an
+        # equality, and the reset solver solves as a new one would; which bounds are finite or
+        # inconsistent still count
+        relaxed = (; sparse_kkt..., fixed_variable_treatment = MadNLP.RelaxBound, equality_treatment = MadNLP.RelaxEquality)
+        for check in (:default, :relaxed)
+            qp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8], equality_cons = [1])
+            s = check == :relaxed ? _solved(qp; relaxed...) : _solved(qp; sparse_kkt...)
+            qp.meta.lvar[7] = 0.0
+            qp.meta.lvar[1] = qp.meta.uvar[1] = 0.5
+            qp.meta.ucon[1] = 1.0
+            qp.meta.ucon[2] = 0.0
+            if check == :default
+                @test_throws "which variables are fixed" MadNLP.reset!(s)
+                continue
+            end
+            MadNLP.initialize!(MadNLP.reset!(s))
+            new_solver = _solver(qp; relaxed...)
+            MadNLP.initialize!(new_solver)
+            @test _state_diff(s, new_solver; skip = _ITERATION_SCRATCH) == String[]
+            @test MadNLP.get_ind_fixed(s) == [1, 8]
+            again = MadNLP.solve!(MadNLP.reset!(s))
+            new_solver = _solver(qp; relaxed...)
+            @test _same_solve(again, MadNLP.solve!(new_solver))
+            @test _state_diff(s, new_solver) == String[]
+            @test again.status == MadNLP.SOLVE_SUCCEEDED && isapprox(again.solution[[1, 7]], [0.5, 0.0]; atol = 1.0e-6)
+            for (v, i, value) in ((qp.meta.uvar, 2, Inf), (qp.meta.lvar, 3, 2.0))
+                old = v[i]
+                v[i] = value
+                @test_throws "which bounds are finite or which bounds are inconsistent" MadNLP.reset!(s)
+                v[i] = old
+            end
+        end
         # the dimensions (also a variable more and a constraint less), and the numbers of nonzeros
         circ = CircQP(1.0)
         s = _solver(circ)
@@ -443,10 +476,19 @@ end
         # and after the solve, scratch space included
         MadNLP.solve!(MadNLP.reset!(solver))
         @test _state_diff(solver, reference) == String[]
-        # after solving another instance, the new instance's solve
+        # after solving another instance, the new instance's state and solve: a model changed in place
+        # gives the state a new solver built for it would have (bounds relaxed and pushed, slacks,
+        # scaling, fixed variables), field by field, right after initialization and after the solve
         case.change!(nlp)
+        MadNLP.initialize!(MadNLP.reset!(used))
+        unused = _solver(nlp; options...)
+        MadNLP.initialize!(unused)
+        @test _state_diff(used, unused; skip = _ITERATION_SCRATCH) == String[]
         again = MadNLP.solve!(MadNLP.reset!(solver))
-        @test _same_solve(again, MadNLP.solve!(_solver(nlp; options...)))
+        reference = _solver(nlp; options...)
+        @test _same_solve(again, MadNLP.solve!(reference))
+        # a restoration phase that an earlier instance entered stays allocated for reuse
+        @test _state_diff(solver, reference; skip = MadNLP.get_RR(reference) === nothing ? (:RR,) : ()) == String[]
         @test get(case, :solved, Returns(true))(nlp, again)
     end
 end

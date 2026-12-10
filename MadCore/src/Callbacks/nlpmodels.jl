@@ -104,6 +104,11 @@ constraints only up to a tolerance ``ϵ``.
 """
 struct RelaxEquality <: AbstractEqualityTreatment end
 
+const BoundKind = @NamedTuple{lower_finite::Bool, upper_finite::Bool, equal::Bool, consistent::Bool}
+function _bound_kind(l::T, u::T) where {T}
+    return BoundKind((l != -T(Inf), u != T(Inf), l == u, l <= u))
+end
+
 """
     AbstractCallback{T, VT, FH}
 
@@ -151,6 +156,7 @@ struct SparseCallback{
     I<:AbstractNLPModel{T,VT},
     FH<:AbstractFixedVariableTreatment,
     EH<:AbstractEqualityTreatment,
+        VK <: AbstractVector{BoundKind},
 } <: AbstractCallback{T,VT, FH}
     nlp::I
     nvar::Int
@@ -183,7 +189,7 @@ struct SparseCallback{
     ind_ub::VI
     ind_llb::VI
     ind_uub::VI
-    bound_kinds::VI
+    bound_kinds::VK
 end
 
 """
@@ -199,6 +205,7 @@ struct DenseCallback{
     I<:AbstractNLPModel{T,VT},
     FH<:AbstractFixedVariableTreatment,
     EH<:AbstractEqualityTreatment,
+        VK <: AbstractVector{BoundKind},
 } <: AbstractCallback{T,VT, FH}
     nlp::I
     nvar::Int
@@ -221,7 +228,7 @@ struct DenseCallback{
     ind_ub::VI
     ind_llb::VI
     ind_uub::VI
-    bound_kinds::VI
+    bound_kinds::VK
 end
 
 """
@@ -558,7 +565,7 @@ function create_callback(
         indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
-        _bound_kinds(nlp),
+        _built_kinds(nlp),
     )
 end
 
@@ -622,7 +629,7 @@ function create_callback(
         indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
-        _bound_kinds(nlp),
+        _built_kinds(nlp),
     )
 end
 
@@ -670,10 +677,16 @@ function treat_fixed_variable_initialize!(
     return
 end
 
-# `l < u` tells a free variable from one that `MakeParameter` treats as neither free nor fixed
-_bound_kind(l::T, u::T) where {T} = (l != -T(Inf)) + 2 * (u != T(Inf)) + 4 * (l == u) + 8 * (l < u)
-# The kinds of the bounds of `nlp`, from its own data: at construction, those the solver was built from
-_bound_kinds(nlp) = [_bound_kind.(get_lvar(nlp), get_uvar(nlp)); _bound_kind.(get_lcon(nlp), get_ucon(nlp))]
+function _built_kinds(nlp)
+    kinds = _bound_kinds!(similar(get_lvar(nlp), BoundKind, get_nvar(nlp) + get_ncon(nlp)), nlp)
+    return copyto!(similar(get_lvar(_user_model(nlp)), BoundKind, length(kinds)), kinds)
+end
+function _bound_kinds!(kinds, nlp)
+    nvar = get_nvar(nlp)
+    map!(_bound_kind, view(kinds, 1:nvar), get_lvar(nlp), get_uvar(nlp))
+    map!(_bound_kind, view(kinds, (nvar + 1):length(kinds)), get_lcon(nlp), get_ucon(nlp))
+    return kinds
+end
 
 # The patterns are queried through `cb.nlp`, so that they come in the solver's array type
 _check_sparsity(cb::DenseCallback, nlp) = nothing
@@ -697,15 +710,52 @@ function _same_pattern(fixed_handler::MakeParameter, cb, jac_I, jac_J, hess_I, h
         Ji == cb.jac_I && Jj == cb.jac_J && Hi == cb.hess_I && Hj == cb.hess_J
 end
 
-# Checks the user's model, inside any wrapper models. `bound_kinds` covers every variable (fixed ones
-# included) and every constraint, so its length also records the dimensions.
+# `reset!` checks the model's bounds against the kinds recorded at construction
+# (`_check_structure`), then records the new kinds (`_update_bounds!`). For each variable and
+# constraint, whether its lower and upper bounds are finite and whether `l ≤ u` must stay the same.
+# Whether `l == u`, that is, which variables are fixed and which constraints are equalities, must
+# also stay the same, except under the treatments that relax them into narrow ranges (`RelaxBound`,
+# `RelaxEquality`; see `_equal_counts`). Under `RelaxBound`, `_update_bounds!` also recomputes
+# `ind_fixed`.
+_structural_kind(kind::BoundKind, equal_counts::Bool) = equal_counts ? kind : merge(kind, (; equal = false))
+_equal_counts(::AbstractFixedVariableTreatment) = true
+_equal_counts(::RelaxBound) = false
+_equal_counts(::AbstractEqualityTreatment) = true
+_equal_counts(::RelaxEquality) = false
+function _same_kinds(kinds, l, u, treatment)
+    # the kernel may capture only bits types; a treatment can hold device arrays (`MakeParameter`)
+    equal_counts = _equal_counts(treatment)
+    return _all(kinds, l, u) do kind, l, u
+        _structural_kind(kind, equal_counts) == _structural_kind(_bound_kind(l, u), equal_counts)
+    end
+end
+# `all(f.(As...))` without allocating `f.(As...)`: `mapreduce` over the lazy broadcast reduces it
+# in place, on the CPU and on a GPU (where `all` would index element by element)
+_all(f, As...) = mapreduce(identity, &, Broadcast.instantiate(Broadcast.broadcasted(f, As...)); init = true)
+
 function _check_structure(cb::AbstractCallback)
     nlp = _user_model(cb.nlp)
-    get_nvar(nlp) + get_ncon(nlp) == length(cb.bound_kinds) && get_ncon(nlp) == cb.ncon ||
+    nvar, ncon = get_nvar(nlp), get_ncon(nlp)
+    nvar + ncon == length(cb.bound_kinds) && ncon == cb.ncon ||
         throw(ArgumentError("the numbers of variables or constraints differ from those the solver was built for; build a new solver for the changed model"))
-    copyto!(similar(cb.bound_kinds), _bound_kinds(nlp)) == cb.bound_kinds ||
-        throw(ArgumentError("which variables are fixed, which constraints are equalities, which bounds are finite or which bounds are inconsistent (a lower bound above its upper bound, or NaN) differ from what the solver was built for; build a new solver for the changed model"))
+    vars, cons = view(cb.bound_kinds, 1:nvar), view(cb.bound_kinds, (nvar + 1):(nvar + ncon))
+    _same_kinds(vars, get_lvar(nlp), get_uvar(nlp), cb.fixed_handler) &&
+        _same_kinds(cons, get_lcon(nlp), get_ucon(nlp), cb.equality_handler) ||
+        throw(ArgumentError("which variables are fixed, which constraints are equalities, which bounds are finite or which bounds are inconsistent (a lower bound above its upper bound, or NaN) differ from what the solver was built for; build a new solver for the changed model (under `fixed_variable_treatment = RelaxBound` which variables are fixed may change, and under `equality_treatment = RelaxEquality` which constraints are equalities)"))
     _check_sparsity(cb, nlp)
+    return
+end
+
+function _update_bounds!(cb::AbstractCallback)
+    nlp = _user_model(cb.nlp)
+    get_nvar(nlp) + get_ncon(nlp) == length(cb.bound_kinds) && _bound_kinds!(cb.bound_kinds, nlp)
+    _update_fixed!(cb, cb.fixed_handler)
+    return
+end
+_update_fixed!(cb::AbstractCallback, ::AbstractFixedVariableTreatment) = nothing
+function _update_fixed!(cb::AbstractCallback, ::RelaxBound)
+    ind_fixed = findall(get_lvar(cb.nlp) .== get_uvar(cb.nlp))
+    copyto!(resize!(cb.ind_fixed, length(ind_fixed)), ind_fixed)
     return
 end
 
