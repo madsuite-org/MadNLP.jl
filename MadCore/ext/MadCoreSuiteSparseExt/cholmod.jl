@@ -102,7 +102,12 @@ function CHOLMODState(
     s = unsafe_load(CHOLMOD.typedpointer(A))
     Ax = unsafe_wrap(Array, Ptr{Float64}(s.x), nnz(csc); own = false)
     B = CHOLMOD.Dense(zeros(Float64, csc.n))
-    Bx = unsafe_wrap(Array, Ptr{Float64}(unsafe_load(pointer(B)).x), csc.n; own = false)
+    @static if VERSION ≥ v"1.14"
+        # Starting from 1.14 pointer(Dense{Tv}) returns a pointer to the data not to the julia structure.
+        Bx = unsafe_wrap(Array, pointer(B), csc.n; own = false)
+    else
+        Bx = unsafe_wrap(Array, Ptr{Float64}(unsafe_load(pointer(B)).x), csc.n; own = false)
+    end
     null() = Ref(Ptr{cholmod_dense}(C_NULL))
     d = Vector{Float64}(undef, csc.n)
     M = CHOLMODState{T, Ti}(
