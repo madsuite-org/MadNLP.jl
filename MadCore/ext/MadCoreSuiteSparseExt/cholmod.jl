@@ -102,7 +102,7 @@ function CHOLMODState(
     s = unsafe_load(CHOLMOD.typedpointer(A))
     Ax = unsafe_wrap(Array, Ptr{Float64}(s.x), nnz(csc); own = false)
     B = CHOLMOD.Dense(zeros(Float64, csc.n))
-    @static if VERSION ≥ v"1.14"
+    @static if VERSION > v"1.13"
         # Starting from 1.14 pointer(Dense{Tv}) returns a pointer to the data not to the julia structure.
         Bx = unsafe_wrap(Array, pointer(B), csc.n; own = false)
     else
@@ -164,7 +164,7 @@ function solve_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where {T, 
             Bx[i] = rhs[perm[i]]
         end
         status = _cholmod_solve2(
-            Ti, CHOLMOD.CHOLMOD_A, CHOLMOD.typedpointer(M.inner), pointer(M.B), C_NULL,
+            Ti, CHOLMOD.CHOLMOD_A, M.inner, M.B, C_NULL,
             M.X, C_NULL, M.Y, M.E, CHOLMOD.getcommon(Ti),
         )
         status == 1 || error("[CHOLMOD] cholmod_solve2 failed")
