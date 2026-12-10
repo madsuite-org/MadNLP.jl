@@ -61,6 +61,9 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where {T}
     @trace(get_logger(solver), "Initializing variables.")
     _initialize_callback!(solver)
     fill!(get_jacl(solver), zero(T))
+    # the multipliers of the variables without bounds are zero, also of those held since an earlier solve
+    fill!(full(get_zl(solver)), zero(T))
+    fill!(full(get_zu(solver)), zero(T))
     fill!(get_zl_r(solver), T(opt.bound_mult_init_val))
     fill!(get_zu_r(solver), T(opt.bound_mult_init_val))
 
@@ -162,9 +165,11 @@ Change the model in place before calling `reset!`: its function values (e.g. par
 sense, starting point, initial multipliers and bound values, but not its structure (dimensions,
 sparsity patterns, which variables are fixed, which constraints are equalities, which bounds are
 finite). Bounds must be consistent, as when the solver is built: no lower bound above its upper
-bound once both are relaxed by `bound_relax_factor`, and none NaN. Under `fixed_variable_treatment = RelaxBound`, which variables are fixed
-may change, and under `equality_treatment = RelaxEquality`, which constraints are equalities: these
-treatments build nothing on them. A wrapper model's data is copied from its inner model.
+bound once both are relaxed by `bound_relax_factor`, and none NaN. Under `fixed_variable_treatment = RelaxBound` or `HoldFixed`, which
+variables are fixed may change, and under `equality_treatment = RelaxEquality` or `HoldEquality`,
+which constraints are equalities: `RelaxBound` and `RelaxEquality` build nothing on them, and
+`HoldFixed` and `HoldEquality` keep room for every bound and refill their index sets in place.
+A wrapper model's data is copied from its inner model.
 
 Options keep their current values, including those passed to an earlier `solve!(solver; kwargs...)`,
 but options read only at construction keep the effect they had then: those that select or configure
@@ -214,6 +219,11 @@ function reset!(
         )
     )
     fill!(full(get_f(solver)), zero(T))
+    # the KKT vectors, zero as in a new solver: under HoldFixed and HoldEquality, the bound blocks
+    # have room past their active entries, which must stay zero when the bounds change
+    for v in (get_d(solver), get_p(solver), get__w1(solver), get__w2(solver), get__w3(solver), get__w4(solver))
+        fill!(full(v), zero(T))
+    end
     set_ftype!(solver, " ")
     empty!(get_filter(solver))
     empty!(get_output(solver))
@@ -422,6 +432,7 @@ function check_convergence!(solver::AbstractMadNLPSolver, inf_total, compl)
         full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), get_c(solver),
         full(get_x(solver)), full(get_xl(solver)), full(get_xu(solver)),
         cb.ind_eq, get_ind_ineq(solver), cb.con_scale, length(variable(get_x(solver))),
+        MadCore._keep_slacks(cb),
     )
     inf_du /= obj_scale
     inf_compl = compl / obj_scale

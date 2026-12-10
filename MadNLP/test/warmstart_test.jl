@@ -16,7 +16,7 @@ _skip_field(a, f) = f in (:linear_solver, :scenario_solvers, :logger, :timer, :s
 # watchdog's and the restoration's states, created at their first use.
 const _ITERATION_SCRATCH = (
     :x_trial, :c_trial, :x_trial_lr, :x_trial_ur, :d, :p, :dx_lr, :dx_ur,
-    :buffer, :buffer2, :aug_com, :diag_buffer, :g_full, :sk, :yk, :bsk, :last_jv, :U, :V, :watchdog, :RR,
+    :buffer, :buffer2, :aug_com, :diag_buffer, :g_full, :jtv_full, :sk, :yk, :bsk, :last_jv, :U, :V, :watchdog, :RR,
 )
 function _state_diff(a, b, path = "", seen = IdDict{Any, Nothing}(), out = String[]; skip = ())
     typeof(a) == typeof(b) || return push!(out, "$path (type)")
@@ -137,6 +137,9 @@ struct WatchdogSeen <: MadNLP.AbstractUserCallback
     seen::Base.RefValue{Bool}
 end
 (cb::WatchdogSeen)(solver, mode) = (cb.seen[] |= MadNLP.watchdog_active(solver); true)
+
+# x₇ freed, x₁ fixed, an equality a range and a range an equality
+_hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1] = 0.5; nlp.meta.ucon[1] = 1.0; nlp.meta.ucon[2] = 0.0)
 
 @testset "reset!" begin
     @testset "reset!: the linear solver is reset (improve!, reanalyze)" begin
@@ -270,14 +273,23 @@ end
         qp.meta.lvar[1], qp.meta.uvar[1] = 0.5 + 1.0e-9, 0.5
         @test MadNLP.reset!(s) === s
         qp.meta.lvar[1], qp.meta.uvar[1] = l, u
-        # under RelaxBound and RelaxEquality, which variables are fixed and which constraints are
-        # equalities are bound values: x₇ becomes free, x₁ fixed, an equality a range and a range an
-        # equality, and the reset solver solves as a new one would; which bounds are finite still
-        # counts
-        relaxed = (; sparse_kkt..., fixed_variable_treatment = MadNLP.RelaxBound, equality_treatment = MadNLP.RelaxEquality)
-        for check in (:default, :relaxed)
+        # under RelaxBound and RelaxEquality, and under HoldFixed and HoldEquality, which variables are
+        # fixed and which constraints are equalities are bound values: x₇ becomes free, x₁ fixed, an
+        # equality a range and a range an equality, and the reset solver solves as a new one would;
+        # which bounds are finite still counts
+        treatments = (;
+            default = sparse_kkt,
+            relaxed = (; sparse_kkt..., fixed_variable_treatment = MadNLP.RelaxBound, equality_treatment = MadNLP.RelaxEquality),
+            held = (; sparse_kkt..., fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality),
+            held_scaled = (;
+                sparse_kkt..., kkt_system = MadNLP.ScaledSparseKKTSystem,
+                fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality,
+            ),
+        )
+        for check in keys(treatments)
+            options = treatments[check]
             qp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8], equality_cons = [1])
-            s = check == :relaxed ? _solved(qp; relaxed...) : _solved(qp; sparse_kkt...)
+            s = _solved(qp; options...)
             qp.meta.lvar[7] = 0.0
             qp.meta.lvar[1] = qp.meta.uvar[1] = 0.5
             qp.meta.ucon[1] = 1.0
@@ -287,15 +299,26 @@ end
                 continue
             end
             MadNLP.initialize!(MadNLP.reset!(s))
-            new_solver = _solver(qp; relaxed...)
+            new_solver = _solver(qp; options...)
             MadNLP.initialize!(new_solver)
             @test _state_diff(s, new_solver; skip = _ITERATION_SCRATCH) == String[]
             @test MadNLP.get_ind_fixed(s) == [1, 8]
+            # held, without bounds: x₁ and x₈, and the slack of row 2
+            if startswith(string(check), "held")
+                cb = MadNLP.get_cb(s)
+                @test findall(iszero, MadNLP._keep_slacks(cb)) == [2] && 1 ∉ cb.ind_lb && 8 ∉ cb.ind_lb && 7 ∈ cb.ind_lb
+                @test MadNLP.variable(MadNLP.get_x(s))[[1, 8]] == qp.meta.lvar[[1, 8]]
+            end
             again = MadNLP.solve!(MadNLP.reset!(s))
-            new_solver = _solver(qp; relaxed...)
+            new_solver = _solver(qp; options...)
             @test _same_solve(again, MadNLP.solve!(new_solver))
             @test _state_diff(s, new_solver) == String[]
             @test again.status == MadNLP.SOLVE_SUCCEEDED && isapprox(again.solution[[1, 7]], [0.5, 0.0]; atol = 1.0e-6)
+            # held: exactly at the fixed values, and the new equality to the tolerance
+            if startswith(string(check), "held")
+                @test again.solution[[1, 8]] == qp.meta.lvar[[1, 8]]
+                @test isapprox(again.constraints[2], qp.meta.ucon[2]; atol = 1.0e-8)
+            end
             qp.meta.uvar[2] = Inf
             @test_throws "which bounds are finite" MadNLP.reset!(s)
             qp.meta.uvar[2] = 1.0
@@ -474,6 +497,39 @@ end
                 change! = nlp -> (nlp.meta.lvar[7] = nlp.meta.uvar[7] = 0.25),
             ),
             (;
+                name = "QP with fixed variables and equalities held (HoldFixed, HoldEquality)",
+                nlp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8], equality_cons = [1]),
+                options = (; sparse_kkt..., fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality),
+                change! = _hold_change!,
+            ),
+            (;
+                name = "QP, held, ShiftedPreset (Krylov iterator, slack reset)",
+                nlp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8], equality_cons = [1]),
+                options = (;
+                    sparse_kkt..., preset = MadNLP.ShiftedPreset,
+                    fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality,
+                ),
+                ran = solver -> hasproperty(MadNLP.get_iterator(solver), :op), change! = _hold_change!,
+            ),
+            (;
+                name = "QP, held, inertia-free",
+                nlp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8], equality_cons = [1]),
+                options = (;
+                    sparse_kkt..., inertia_correction_method = MadNLP.InertiaFree,
+                    fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality,
+                ),
+                change! = _hold_change!,
+            ),
+            (;
+                name = "QP, fixed variables held, dense",
+                nlp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8], equality_cons = [1]),
+                options = (;
+                    callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseKKTSystem, linear_solver = MadNLP.LapackCPUSolver,
+                    fixed_variable_treatment = MadNLP.HoldFixed,
+                ),
+                change! = nlp -> (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1] = 0.5),
+            ),
+            (;
                 name = "nonconvex, equalities, CondensedPreset", nlp = NonconvexEqQP(), options = (; preset = MadNLP.CondensedPreset),
                 ran = solver -> MadNLP.get_kkt(solver).eq_shift.step >= 0,    # the equality shift was retried
                 change! = nlp -> (nlp.meta.lcon[1] = nlp.meta.ucon[1] = 0.6),
@@ -537,4 +593,94 @@ end
         @test _state_diff(solver, reference; skip = MadNLP.get_RR(reference) === nothing ? (:RR,) : ()) == String[]
         @test get(case, :solved, Returns(true))(nlp, again)
     end
+end
+
+@testset "HoldFixed and HoldEquality solve as MakeParameter and EnforceEquality" begin
+    qp() = MadNLPTests.DenseDummyQP(zeros(10); m = 4, fixed_variables = [3, 9], equality_cons = [1, 3])
+    sparse = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem)
+    dense = (; callback = MadNLP.DenseCallback, linear_solver = MadNLP.LapackCPUSolver)
+    # each against the same options with MakeParameter, and EnforceEquality unless the equalities are relaxed
+    for (options, treatments) in [
+                (sparse, [(MadNLP.HoldFixed, MadNLP.EnforceEquality), (MadNLP.MakeParameter, MadNLP.HoldEquality), (MadNLP.HoldFixed, MadNLP.HoldEquality)]),
+                ((; sparse..., kkt_system = MadNLP.ScaledSparseKKTSystem), [(MadNLP.HoldFixed, MadNLP.HoldEquality)]),
+                ((; sparse..., kkt_system = MadNLP.SparseCondensedKKTSystem), [(MadNLP.HoldFixed, MadNLP.RelaxEquality)]),
+                ((; dense..., kkt_system = MadNLP.DenseKKTSystem), [(MadNLP.HoldFixed, MadNLP.EnforceEquality)]),
+                ((; dense..., kkt_system = MadNLP.DenseCondensedKKTSystem), [(MadNLP.HoldFixed, MadNLP.EnforceEquality)]),
+                ((; sparse..., preset = MadNLP.ShiftedPreset), [(MadNLP.HoldFixed, MadNLP.HoldEquality)]),
+            ], (fixed, equality) in treatments
+        solve(fixed, equality) = madnlp(qp(); print_level = MadNLP.ERROR, options..., fixed_variable_treatment = fixed, equality_treatment = equality)
+        reference = solve(MadNLP.MakeParameter, equality == MadNLP.RelaxEquality ? equality : MadNLP.EnforceEquality)
+        result = solve(fixed, equality)
+        @test result.status == reference.status == MadNLP.SOLVE_SUCCEEDED
+        # the shifted preset's iterates differ with the slacks: at the bounds, by the barrier's order
+        @test isapprox(result.solution, reference.solution; atol = haskey(options, :preset) ? 1.0e-6 : 1.0e-8)
+        # the multipliers of the bounds of the fixed variables recovered as from MakeParameter: the
+        # stationarity of the Lagrangian
+        nlp = qp()
+        g, jtv = zeros(10), zeros(10)
+        NLPModels.grad!(nlp, result.solution, g)
+        NLPModels.jtprod!(nlp, result.solution, result.multipliers, jtv)
+        @test norm(g .+ jtv .- result.multipliers_L .+ result.multipliers_U, Inf) <= 1.0e-8
+        # the active constraints and bounds (11 on 10 variables) do not determine the multipliers:
+        # the shifted preset's iterates, which differ with the slacks, end at others
+        if !haskey(options, :preset)
+            @test isapprox(result.multipliers, reference.multipliers; atol = 1.0e-9)
+            @test isapprox(result.multipliers_L, reference.multipliers_L; atol = 1.0e-9)
+            @test isapprox(result.multipliers_U, reference.multipliers_U; atol = 1.0e-9)
+        end
+        fixed == MadNLP.HoldFixed && @test result.solution[[3, 9]] == nlp.meta.lvar[[3, 9]]
+        # held, the slacks are exact, and the equalities hold to the tolerance
+        equality == MadNLP.HoldEquality && @test isapprox(result.constraints[[1, 3]], zeros(2); atol = 1.0e-8)
+    end
+    # the KKT systems that cannot hold variables or slacks
+    @test_throws "HoldEquality is not supported" MadNLPSolver(qp(); sparse..., kkt_system = MadNLP.SparseCondensedKKTSystem, equality_treatment = MadNLP.HoldEquality)
+    @test_throws "HoldEquality is not supported" MadNLPSolver(qp(); dense..., kkt_system = MadNLP.DenseKKTSystem, equality_treatment = MadNLP.HoldEquality)
+    @test_throws "HoldFixed is not supported" MadNLPSolver(qp(); sparse..., kkt_system = MadNLP.SparseUnreducedKKTSystem, fixed_variable_treatment = MadNLP.HoldFixed)
+    # reset! refills the index sets in place: without allocating on the CPU
+    nlp = qp()
+    solver = MadNLPSolver(nlp; print_level = MadNLP.ERROR, sparse..., fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality)
+    cb = MadNLP.get_cb(solver)
+    MadNLP._update_bounds!(cb)
+    nlp.meta.lvar[3] = 0.0
+    nlp.meta.ucon[1] = 1.0
+    @test (@allocated MadNLP._update_bounds!(cb)) == 0
+    @test cb.ind_fixed == [9] && findall(iszero, MadNLP._keep_slacks(cb)) == [3] && 3 ∈ cb.ind_lb && 10 + 1 ∈ cb.ind_ub
+end
+
+# min ½ ‖x − 1‖²  s.t.  x₁ + x₂ = b,  x free. At x = (1, 1) with y = 0, as after a solve in which the
+# equality was inactive (b = 2), the Lagrangian is stationary and there is no bound, so only the
+# equality's violation |2 − b| stops the solve from ending there.
+struct ShiftedEqualityQP <: NLPModels.AbstractNLPModel{Float64, Vector{Float64}}
+    meta::NLPModels.NLPModelMeta{Float64, Vector{Float64}}
+    counters::NLPModels.Counters
+end
+ShiftedEqualityQP(b) = ShiftedEqualityQP(
+    NLPModels.NLPModelMeta(2; ncon = 1, nnzj = 2, nnzh = 2, x0 = [1.0, 1.0], y0 = [0.0], lcon = [b], ucon = [b]),
+    NLPModels.Counters(),
+)
+NLPModels.obj(::ShiftedEqualityQP, x::AbstractVector) = sum(abs2, x .- 1) / 2
+NLPModels.grad!(::ShiftedEqualityQP, x::AbstractVector, g::AbstractVector) = (g .= x .- 1; g)
+NLPModels.cons!(::ShiftedEqualityQP, x::AbstractVector, c::AbstractVector) = (c[1] = x[1] + x[2]; c)
+NLPModels.jac_structure!(::ShiftedEqualityQP, I::AbstractVector, J::AbstractVector) = (I .= 1; J .= [1, 2]; (I, J))
+NLPModels.jac_coord!(::ShiftedEqualityQP, x::AbstractVector, J::AbstractVector) = (J .= 1.0; J)
+NLPModels.hess_structure!(::ShiftedEqualityQP, I::AbstractVector, J::AbstractVector) = (I .= [1, 2]; J .= [1, 2]; (I, J))
+NLPModels.hess_coord!(::ShiftedEqualityQP, x, y, H::AbstractVector; obj_weight = 1.0) = (H .= obj_weight; H)
+
+@testset "HoldEquality: a violated equality with a zero multiplier stops no solve ($kkt_system)" for kkt_system in
+    (MadNLP.SparseKKTSystem, MadNLP.SparseUnreducedKKTSystem)
+    held = (; print_level = MadNLP.ERROR, kkt_system, equality_treatment = MadNLP.HoldEquality, dual_initialized = true)
+    result = madnlp(ShiftedEqualityQP(3.0); held...)
+    @test result.status == MadNLP.SOLVE_SUCCEEDED && result.iter > 0
+    @test result.solution ≈ [1.5, 1.5] atol = 1.0e-8
+    # a reused solver, from the solution of b = 2 (inactive equality, y = 0) to b = 3
+    nlp = ShiftedEqualityQP(2.0)
+    solver = MadNLPSolver(nlp; held...)
+    first = MadNLP.solve!(solver)
+    @test first.status == MadNLP.SOLVE_SUCCEEDED && first.multipliers == [0.0]
+    nlp.meta.lcon[1] = nlp.meta.ucon[1] = 3.0
+    nlp.meta.x0 .= first.solution
+    nlp.meta.y0 .= first.multipliers
+    again = MadNLP.solve!(MadNLP.reset!(solver))
+    @test again.status == MadNLP.SOLVE_SUCCEEDED && again.iter > 0
+    @test again.solution ≈ [1.5, 1.5] atol = 1.0e-8
 end

@@ -57,7 +57,7 @@ mutable struct MadNLPSolver{
     rhs::VT
 
     ind_ineq::VI
-    ind_fixed::VI
+    ind_fixed::ActiveVector{Int, VI}
     ind_llb::ActiveVector{Int, VI}
     ind_uub::ActiveVector{Int, VI}
 
@@ -199,6 +199,7 @@ function _build_solver(
     set_blas_num_threads(ipm_opt.blas_num_threads; permanent=true)
     @trace(logger,"Initializing variables.")
 
+    _check_holds(ipm_opt.kkt_system, cb)
     ind_lb = cb.ind_lb
     ind_ub = cb.ind_ub
 
@@ -288,3 +289,14 @@ end
 
 include("line_search.jl")
 include("solver.jl")
+
+# HoldFixed and HoldEquality need a KKT system that holds variables or slacks
+function _check_holds(kkt_system, cb)
+    if cb.fixed_handler isa HoldFixed && !holds_variables(kkt_system)
+        throw(ArgumentError("fixed_variable_treatment = HoldFixed is not supported by $kkt_system"))
+    end
+    if cb.equality_handler isa HoldEquality && !holds_slacks(kkt_system)
+        throw(ArgumentError("equality_treatment = HoldEquality is not supported by $kkt_system"))
+    end
+    return
+end

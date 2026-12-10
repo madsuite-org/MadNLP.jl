@@ -199,6 +199,46 @@ length follows that of `ind`: an array sized by the bound index set `ind`.
 similar_active(::Type{VT}, ind::ActiveVector) where {VT} = active_vector(VT(undef, active_capacity(ind)), active_count(ind))
 
 """
+    refill_active!(ind::ActiveVector, masks...)
+
+Refill the index set `ind` with the positions at which the masks are `true`, mask after mask:
+the positions in a mask are shifted by the lengths of the masks before it, as in the
+concatenation of the masks. A mask is a vector of `Bool`s or a lazy broadcast. The positions must
+fit in the capacity of `ind`. On the CPU, `refill_active!` does not allocate.
+"""
+function refill_active!(ind::ActiveVector, masks...)
+    buffer = parent(ind)
+    k = offset = 0
+    for mask in masks
+        found = findall(Broadcast.materialize(mask))
+        nfound = length(found)
+        k + nfound <= length(buffer) || throw(ArgumentError("refill_active!: more positions than the capacity $(length(buffer))"))
+        view(buffer, (k + 1):(k + nfound)) .= found .+ offset
+        k += nfound
+        offset += length(mask)
+    end
+    active_count(ind)[] = k
+    return ind
+end
+function refill_active!(ind::ActiveVector{Int, Vector{Int}}, masks...)
+    active_count(ind)[] = _refill!(parent(ind), 0, 0, masks...)
+    return ind
+end
+_refill!(buffer, k, offset) = k
+function _refill!(buffer, k, offset, mask, masks...)
+    for i in eachindex(mask)
+        if @inbounds mask[i]
+            k < length(buffer) || throw(ArgumentError("refill_active!: more positions than the capacity $(length(buffer))"))
+            @inbounds buffer[k += 1] = i + offset
+        end
+    end
+    return _refill!(buffer, k, offset + length(mask), masks...)
+end
+
+# An index set with room for `capacity` indices, none of them active
+empty_active(template, capacity) = active_vector(fill!(similar(template, Int, capacity), 0), Ref(0))
+
+"""
     AbstractTimer
 
 Accumulates the time spent in a code region into a `Float64` field of

@@ -427,6 +427,14 @@ function test_phase_values(Arr)
             h, d = unscaled(Vector), unscaled(Arr)
             @test h.inf_du > 0 && h.constr_viol > 0
             @test all(isapprox.(collect(d), collect(h); rtol = 1.0e-10, atol = 1.0e-12))
+            # with slacks held at the right-hand side of their row
+            keep = [isodd(k) ? 1.0 : 0.0 for k in 1:ns]
+            unscaled_held(A) = (
+                a = args(A);
+                MC.get_unscaled_values(a.F, a.ZL, a.ZU, a.JACL, a.C, A(xs), a.XL, a.XU, A(ind_eq), A(ind_ineq), A(con_scale), n - ns, A(keep))
+            )
+            h, d = unscaled_held(Vector), unscaled_held(Arr)
+            @test all(isapprox.(collect(d), collect(h); rtol = 1.0e-10, atol = 1.0e-12))
         end
     end
     return

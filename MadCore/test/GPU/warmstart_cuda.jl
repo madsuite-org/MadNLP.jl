@@ -40,3 +40,43 @@ end
         @test same(again.solution, fresh.solution) && same(again.multipliers, fresh.multipliers)
     end
 end
+
+@testset "MadNLP -- HoldFixed and HoldEquality with cuDSS: solves, and reset! as the bounds change" begin
+    # x₃ and x₉ fixed, rows 1 and 3 equalities; then x₃ freed, x₁ fixed, row 1 a range and row 2 an
+    # equality. Index sets refilled on the device; `cudss_deterministic = true` throughout.
+    qp() = MadNLPTests.DenseDummyQP(zeros(10); m = 4, fixed_variables = [3, 9], equality_cons = [1, 3])
+    change!(nlp) = (nlp.meta.lvar[3] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1] = 0.5; nlp.meta.ucon[1] = 1.0; nlp.meta.ucon[2] = 0.0)
+    held = (; fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality)
+    cpu_opts = (; print_level = MadNLP.ERROR, callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem, held...)
+    gpu_opts = (;
+        print_level = MadNLP.ERROR, kkt_system = MadNLP.SparseKKTSystem, linear_solver = MadNLP.CUDSSSolver,
+        cudss_deterministic = true, held...,
+    )
+    for presolve! in (identity, change!)
+        nlp = qp()
+        presolve!(nlp)
+        cpu = madnlp(nlp; cpu_opts...)
+        gpu = madnlp(MadNLP.SparseWrapperModel(CuVector, nlp); gpu_opts...)
+        @test cpu.status == gpu.status == MadNLP.SOLVE_SUCCEEDED
+        @test isapprox(Array(gpu.solution), cpu.solution; atol = 1.0e-6)
+        @test Array(gpu.solution)[presolve! === identity ? [3, 9] : [1, 9]] == nlp.meta.lvar[presolve! === identity ? [3, 9] : [1, 9]]
+    end
+    # The analysis kept by `reset!` was computed from the matrix before the change, so the solve
+    # matches a fresh one bit for bit only when `reset!` redoes it
+    changed = qp()
+    change!(changed)
+    fresh = madnlp(MadNLP.SparseWrapperModel(CuVector, changed); gpu_opts...)
+    for reanalyze in (false, true)
+        nlp = qp()
+        solver = MadNLPSolver(MadNLP.SparseWrapperModel(CuVector, nlp); gpu_opts...)
+        MadNLP.solve!(solver)
+        change!(nlp)
+        again = MadNLP.solve!(MadNLP.reset!(solver; reanalyze))
+        cb = MadNLP.get_cb(solver)
+        @test Array(cb.ind_fixed) == [1, 9] && findall(iszero, Array(MadNLP._keep_slacks(cb))) == [2, 3]
+        @test again.status == fresh.status == MadNLP.SOLVE_SUCCEEDED && again.iter == fresh.iter
+        same(a, b) = reanalyze ? Array(a) == Array(b) : isapprox(Array(a), Array(b); atol = 1.0e-12)
+        @test same(again.solution, fresh.solution) && same(again.multipliers, fresh.multipliers)
+        @test same(again.multipliers_L, fresh.multipliers_L) && same(again.multipliers_U, fresh.multipliers_U)
+    end
+end

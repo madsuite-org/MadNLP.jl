@@ -98,9 +98,8 @@ function jtprod!(y::AbstractVector, kkt::ScaledSparseKKTSystem, x::AbstractVecto
     mul!(y, kkt.jac_com', x)
 end
 
-function compress_jacobian!(kkt::ScaledSparseKKTSystem{T}) where T
-    ns = length(kkt.ind_ineq)
-    kkt.jac[end-ns+1:end] .= -one(T)
+function compress_jacobian!(kkt::ScaledSparseKKTSystem, keep_slacks = nothing)
+    couple_slacks!(kkt.jac, length(kkt.ind_ineq), keep_slacks)
     transfer!(kkt.jac_com, kkt.jac_raw, kkt.jac_csc_map)
 end
 

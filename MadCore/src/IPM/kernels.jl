@@ -426,16 +426,18 @@ end
 get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu) = (; theta = get_theta(c), varphi = get_varphi(obj_val, x_lr, xl_r, xu_r, x_ur, mu))
 
 """
-    get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar)
+    get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar, keep = nothing)
 
 `(; inf_du, constr_viol)` of the unscaled problem, for the termination test, before the division
 of `inf_du` by the objective scaling. `inf_du` is the ∞-norm of `f - zl + zu + jacl` with the
 entry of each slack (after the first `nvar`) multiplied by the scaling of its row. `constr_viol`
 is the ∞-norm over the rows of `|c| / con_scale` on the equality rows `ind_eq` and, on the
 inequality rows `ind_ineq`, of the violation of the slack bounds by `c + s` divided by
-`con_scale`. Both come from one reduction, on the device of `f` for a GPU array.
+`con_scale`. `keep`, if given, is zero for each slack held by [`HoldEquality`](@ref), which has no
+bounds but stays at the right-hand side of its row: its violation is `|c|`, as on the equality
+rows. Both come from one reduction, on the device of `f` for a GPU array.
 """
-function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar)
+function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar, keep = nothing)
     T = eltype(f)
     n, ne, ns = length(f), length(ind_eq), length(ind_ineq)
     o = zero(T)
@@ -452,7 +454,7 @@ function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, co
                 k = i - n - ne
                 r, j = ind_ineq[k], nvar + k
                 g = c[r] + x[j]
-                (o, max(xl[j] - g, g - xu[j], o) / con_scale[r])
+                (o, (_is_slack_held(keep, k) ? abs(c[r]) : max(xl[j] - g, g - xu[j], o)) / con_scale[r])
             end
         end,
         (a, b) -> (max(a[1], b[1]), max(a[2], b[2])),
@@ -461,6 +463,9 @@ function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, co
     )
     return (; inf_du, constr_viol)
 end
+
+_is_slack_held(::Nothing, k) = false
+_is_slack_held(keep, k) = @inbounds iszero(keep[k])
 
 # `mapreduce(f, op, itr; init)` over an index range `itr` whose mapped function reads arrays like
 # `x`; MadCoreGPUExt runs it on the device of a GPU array `x`.

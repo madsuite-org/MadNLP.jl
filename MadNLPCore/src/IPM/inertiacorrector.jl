@@ -18,3 +18,4 @@ end
 
 reset!(ic::AbstractInertiaCorrector) = ic
 reset!(ic::InertiaBased) = (ic.degen_iters = 0; ic.jac_degenerate = false; ic)
+reset!(ic::InertiaFree{T}) where {T} = (fill!(full(ic.p0), zero(T)); fill!(full(ic.d0), zero(T)); ic)

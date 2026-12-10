@@ -373,3 +373,18 @@ struct KKTOperators{H, HT, J, JT}
     jac::J
     jac_t::JT
 end
+
+"""
+    holds_variables(kkt_system::Type)
+    holds_slacks(kkt_system::Type)
+
+Whether the KKT systems of type `kkt_system` can hold variables at their values, as under
+[`HoldFixed`](@ref), or slacks, as under [`HoldEquality`](@ref): with zero rows and columns but
+the diagonal, set by [`hold_diagonal!`](@ref), and for a slack, a zero coupling with its
+constraint, set by [`couple_slacks!`](@ref). The unreduced KKT system cannot: its pattern
+depends on the number of bounds.
+"""
+holds_variables(::Type) = false
+holds_slacks(::Type) = false
+holds_variables(::Type{<:Union{SparseKKTSystem, ScaledSparseKKTSystem, SparseCondensedKKTSystem, DenseKKTSystem, DenseCondensedKKTSystem}}) = true
+holds_slacks(::Type{<:Union{SparseKKTSystem, ScaledSparseKKTSystem}}) = true

@@ -83,7 +83,7 @@ function eval_jac_wrapper!(solver::AbstractMadNLPSolver, kkt::AbstractKKTSystem,
         variable(x),
         jac,
         )
-    compress_jacobian!(kkt)
+    _compress_jacobian!(kkt, _keep_slacks(get_cb(solver)))
     cnt.con_jac_cnt += 1
     if cnt.con_jac_cnt == 1 && !is_valid(jac)
         throw(InvalidNumberException(:jac))
@@ -91,6 +91,10 @@ function eval_jac_wrapper!(solver::AbstractMadNLPSolver, kkt::AbstractKKTSystem,
     @trace(get_logger(solver),"Constraint Jacobian evaluation finished.")
     return jac
 end
+
+# Under HoldEquality, the held slacks are not coupled with their constraints
+_compress_jacobian!(kkt, ::Nothing) = compress_jacobian!(kkt)
+_compress_jacobian!(kkt, keep_slacks) = compress_jacobian!(kkt, keep_slacks)
 
 """
     eval_lag_hess_wrapper!(solver::AbstractMadNLPSolver, kkt::AbstractKKTSystem, x::PrimalVector, l; is_resto = false)
