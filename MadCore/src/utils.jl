@@ -133,6 +133,72 @@ end
 const SubVector{Tv,VT, VI} = SubArray{Tv, 1, VT, Tuple{VI}, false}
 
 """
+    ActiveOneTo(count::Base.RefValue{Int})
+
+The range `1:count[]`, whose length follows `count`. A view `view(buffer, ActiveOneTo(count))` holds
+the first `count[]` entries of `buffer`, its active entries, whatever `count[]` was when the view was
+made: the bound index sets and the arrays sized by them change length within the capacity of their
+buffers, without allocating and without rebuilding the views that index with them. On a GPU, a
+kernel sees `Base.OneTo(count[])`.
+"""
+struct ActiveOneTo <: AbstractUnitRange{Int}
+    count::Base.RefValue{Int}
+end
+Base.first(::ActiveOneTo) = 1
+Base.last(r::ActiveOneTo) = r.count[]
+
+# A view of the active entries of a buffer
+const ActiveVector{T, VT} = SubArray{T, 1, VT, Tuple{ActiveOneTo}, true}
+
+"""
+    active_vector(buffer, count = Ref(length(buffer)))
+
+Return the view of the first `count[]` entries of `buffer`, whose length follows `count`.
+"""
+function active_vector(buffer::AbstractVector, count::Base.RefValue{Int} = Ref(length(buffer)))
+    # `SubArray` rather than `view`: on a GPU, `view` turns a contiguous range into an array of fixed length
+    return SubArray(buffer, (ActiveOneTo(count),))
+end
+
+# The copy that a view or a broadcast takes of indices that may share memory with its destination: of
+# the whole buffer, with the same count. The generic method for views is not inferred for
+# `ActiveOneTo`, which `juliac --trim` needs.
+Base.unaliascopy(v::ActiveVector{T, VT}) where {T, VT <: Array} = SubArray(copy(parent(v)), parentindices(v))
+
+"""
+    active_count(v::ActiveVector)
+
+Return the `Ref` that holds the number of active entries of `v`, shared by the views made with it.
+"""
+active_count(v::ActiveVector) = parentindices(v)[1].count
+
+"""
+    active_capacity(v::ActiveVector)
+
+Return the most entries `v` can hold: the length of its buffer.
+"""
+active_capacity(v::ActiveVector) = length(parent(v))
+
+"""
+    active_indices(ind, capacity = length(ind))
+
+Return an [`ActiveVector`](@ref) whose buffer has room for `capacity` indices, holding `ind`.
+"""
+function active_indices(ind::AbstractVector{Int}, capacity::Int = length(ind))
+    buffer = fill!(similar(ind, capacity), 0)
+    copyto!(buffer, 1, ind, 1, length(ind))
+    return active_vector(buffer, Ref(length(ind)))
+end
+
+"""
+    similar_active(::Type{VT}, ind::ActiveVector)
+
+Return an [`ActiveVector`](@ref) with a buffer of type `VT` and the capacity of `ind`, whose
+length follows that of `ind`: an array sized by the bound index set `ind`.
+"""
+similar_active(::Type{VT}, ind::ActiveVector) where {VT} = active_vector(VT(undef, active_capacity(ind)), active_count(ind))
+
+"""
     AbstractTimer
 
 Accumulates the time spent in a code region into a `Float64` field of

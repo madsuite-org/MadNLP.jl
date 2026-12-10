@@ -50,10 +50,10 @@ struct SparseCondensedKKTSystem{T, VT, MT, QN, LS, VI, VI32, VTu1, VTu2, EXT, OP
     reg::VT
     pr_diag::VT
     du_diag::VT
-    l_diag::VT
-    u_diag::VT
-    l_lower::VT
-    u_lower::VT
+    l_diag::ActiveVector{T, VT}
+    u_diag::ActiveVector{T, VT}
+    l_lower::ActiveVector{T, VT}
+    u_lower::ActiveVector{T, VT}
 
     # buffer
     buffer::VT
@@ -77,8 +77,8 @@ struct SparseCondensedKKTSystem{T, VT, MT, QN, LS, VI, VI32, VTu1, VTu2, EXT, OP
     ind_eq::VI
     # the equality rows are condensed with the weight D = 1 / (δ - Σd), δ the equality shift
     eq_shift::EqualityShift{T}
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
 
     # extra
     ext::EXT
@@ -144,10 +144,10 @@ function create_kkt_system(
     reg = VT(undef, n_tot)
     pr_diag = VT(undef, n_tot)
     du_diag = VT(undef, m)
-    l_diag = VT(undef, nlb)
-    u_diag = VT(undef, nub)
-    l_lower = VT(undef, nlb)
-    u_lower = VT(undef, nub)
+    l_diag = similar_active(VT, cb.ind_lb)
+    u_diag = similar_active(VT, cb.ind_ub)
+    l_lower = similar_active(VT, cb.ind_lb)
+    u_lower = similar_active(VT, cb.ind_ub)
     buffer = VT(undef, m)
     buffer2 = VT(undef, m)
     buffer3 = VT(undef, m)

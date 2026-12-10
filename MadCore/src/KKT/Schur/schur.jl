@@ -99,10 +99,10 @@ struct SchurComplementKKTSystem{
     reg::VT                         # n_total + n_ineq
     pr_diag::VT                     # n_total + n_ineq
     du_diag::VT                     # m_total
-    l_diag::VT                      # nlb
-    u_diag::VT                      # nub
-    l_lower::VT                     # nlb
-    u_lower::VT                     # nub
+    l_diag::ActiveVector{T, VT}     # nlb
+    u_diag::ActiveVector{T, VT}     # nub
+    l_lower::ActiveVector{T, VT}    # nlb
+    u_lower::ActiveVector{T, VT}    # nub
 
     # Two-stage dimensions
     ns::Int
@@ -144,8 +144,8 @@ struct SchurComplementKKTSystem{
     ind_eq::VI
     n_ineq::Int
     ind_ineq::VI
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
 
     # Solvers
     scenario_solvers::Vector{LS2}
@@ -841,10 +841,10 @@ function create_kkt_system(
     reg     = VT(undef, n + ns_ineq)
     pr_diag = VT(undef, n + ns_ineq)
     du_diag = VT(undef, m)
-    l_diag  = fill!(VT(undef, nlb), one(T))
-    u_diag  = fill!(VT(undef, nub), one(T))
-    l_lower = fill!(VT(undef, nlb), zero(T))
-    u_lower = fill!(VT(undef, nub), zero(T))
+    l_diag = fill!(similar_active(VT, cb.ind_lb), one(T))
+    u_diag = fill!(similar_active(VT, cb.ind_ub), one(T))
+    l_lower = fill!(similar_active(VT, cb.ind_lb), zero(T))
+    u_lower = fill!(similar_active(VT, cb.ind_ub), zero(T))
 
     # --- Buffers ---
     diag_buffer = VT(undef, ns_ineq)

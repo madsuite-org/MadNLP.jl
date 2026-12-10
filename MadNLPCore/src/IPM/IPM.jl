@@ -27,18 +27,16 @@ mutable struct MadNLPSolver{
 
     n::Int # number of variables (after reformulation)
     m::Int # number of cons
-    nlb::Int
-    nub::Int
 
-    x::PrimalVector{T, VT, VI} # primal (after reformulation)
+    x::PrimalVector{T, VT, ActiveVector{Int, VI}} # primal (after reformulation)
     y::VT # dual
-    zl::PrimalVector{T, VT, VI} # dual (after reformulation)
-    zu::PrimalVector{T, VT, VI} # dual (after reformulation)
-    xl::PrimalVector{T, VT, VI} # primal lower bound (after reformulation)
-    xu::PrimalVector{T, VT, VI} # primal upper bound (after reformulation)
+    zl::PrimalVector{T, VT, ActiveVector{Int, VI}} # dual (after reformulation)
+    zu::PrimalVector{T, VT, ActiveVector{Int, VI}} # dual (after reformulation)
+    xl::PrimalVector{T, VT, ActiveVector{Int, VI}} # primal lower bound (after reformulation)
+    xu::PrimalVector{T, VT, ActiveVector{Int, VI}} # primal upper bound (after reformulation)
 
     obj_val::T
-    f::PrimalVector{T, VT, VI}
+    f::PrimalVector{T, VT, ActiveVector{Int, VI}}
     c::VT
 
     jacl::VT
@@ -51,7 +49,7 @@ mutable struct MadNLPSolver{
     _w3::KKTVec
     _w4::KKTVec
 
-    x_trial::PrimalVector{T, VT, VI}
+    x_trial::PrimalVector{T, VT, ActiveVector{Int, VI}}
     c_trial::VT
     obj_val_trial::T
 
@@ -60,19 +58,19 @@ mutable struct MadNLPSolver{
 
     ind_ineq::VI
     ind_fixed::VI
-    ind_llb::VI
-    ind_uub::VI
+    ind_llb::ActiveVector{Int, VI}
+    ind_uub::ActiveVector{Int, VI}
 
-    x_lr::SubVector{T,VT,VI}
-    x_ur::SubVector{T,VT,VI}
-    xl_r::SubVector{T,VT,VI}
-    xu_r::SubVector{T,VT,VI}
-    zl_r::SubVector{T,VT,VI}
-    zu_r::SubVector{T,VT,VI}
-    dx_lr::SubVector{T,VT,VI}
-    dx_ur::SubVector{T,VT,VI}
-    x_trial_lr::SubVector{T,VT,VI}
-    x_trial_ur::SubVector{T,VT,VI}
+    x_lr::SubVector{T, VT, ActiveVector{Int, VI}}
+    x_ur::SubVector{T, VT, ActiveVector{Int, VI}}
+    xl_r::SubVector{T, VT, ActiveVector{Int, VI}}
+    xu_r::SubVector{T, VT, ActiveVector{Int, VI}}
+    zl_r::SubVector{T, VT, ActiveVector{Int, VI}}
+    zu_r::SubVector{T, VT, ActiveVector{Int, VI}}
+    dx_lr::SubVector{T, VT, ActiveVector{Int, VI}}
+    dx_ur::SubVector{T, VT, ActiveVector{Int, VI}}
+    x_trial_lr::SubVector{T, VT, ActiveVector{Int, VI}}
+    x_trial_ur::SubVector{T, VT, ActiveVector{Int, VI}}
 
     iterator::Iterator
 
@@ -208,8 +206,6 @@ function _build_solver(
     nx = n_variables(cb)
     n = nx+ns
     m = n_constraints(cb)
-    nlb = length(ind_lb)
-    nub = length(ind_ub)
 
     @trace(logger,"Initializing KKT system.")
     kkt = create_kkt_system(KKT, cb, LS, HA, options.linear_solver, ipm_opt.quasi_newton_options; kkt_options...)
@@ -227,12 +223,12 @@ function _build_solver(
     f = PrimalVector(VT, nx, ns, ind_lb, ind_ub)
     x_trial = PrimalVector(VT, nx, ns, ind_lb, ind_ub)
 
-    d = UnreducedKKTVector(VT, n, m, nlb, nub, ind_lb, ind_ub)
-    p = UnreducedKKTVector(VT, n, m, nlb, nub, ind_lb, ind_ub)
-    _w1 = UnreducedKKTVector(VT, n, m, nlb, nub, ind_lb, ind_ub)
-    _w2 = UnreducedKKTVector(VT, n, m, nlb, nub, ind_lb, ind_ub)
-    _w3 = UnreducedKKTVector(VT, n, m, nlb, nub, ind_lb, ind_ub)
-    _w4 = UnreducedKKTVector(VT, n, m, nlb, nub, ind_lb, ind_ub)
+    d = UnreducedKKTVector(VT, n, m, ind_lb, ind_ub)
+    p = UnreducedKKTVector(VT, n, m, ind_lb, ind_ub)
+    _w1 = UnreducedKKTVector(VT, n, m, ind_lb, ind_ub)
+    _w2 = UnreducedKKTVector(VT, n, m, ind_lb, ind_ub)
+    _w3 = UnreducedKKTVector(VT, n, m, ind_lb, ind_ub)
+    _w4 = UnreducedKKTVector(VT, n, m, ind_lb, ind_ub)
 
     jacl = VT(undef,n)
     c_trial = VT(undef, m)
@@ -261,7 +257,7 @@ function _build_solver(
     inertia_corrector = build_inertia_corrector(
         inertia_correction_method,
         VT,
-        n, m, nlb, nub, ind_lb, ind_ub
+        n, m, ind_lb, ind_ub
     )
 
     cnt.init_time = _now() - cnt.start_time
@@ -269,7 +265,7 @@ function _build_solver(
     return MadNLPSolver(
         nlp, cb, kkt,
         ipm_opt, barrier, cnt, options.logger,
-        n, m, nlb, nub,
+        n, m,
         x, y, zl, zu, xl, xu,
         zero(T), f, c,
         jacl,

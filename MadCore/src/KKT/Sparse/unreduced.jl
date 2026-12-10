@@ -13,10 +13,10 @@ struct SparseUnreducedKKTSystem{T, VT, MT, QN, LS, VI, VI32} <: AbstractUnreduce
     reg::VT
     pr_diag::VT
     du_diag::VT
-    l_diag::VT
-    u_diag::VT
-    l_lower::VT
-    u_lower::VT
+    l_diag::ActiveVector{T, VT}
+    u_diag::ActiveVector{T, VT}
+    l_lower::ActiveVector{T, VT}
+    u_lower::ActiveVector{T, VT}
     l_lower_aug::VT
     u_lower_aug::VT
 
@@ -40,8 +40,8 @@ struct SparseUnreducedKKTSystem{T, VT, MT, QN, LS, VI, VI32} <: AbstractUnreduce
 
     # Info
     ind_ineq::VI
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
 end
 
 function create_kkt_system(
@@ -120,13 +120,14 @@ function create_kkt_system(
     pr_diag = _madnlp_unsafe_wrap(V, n_tot)
     du_diag = _madnlp_unsafe_wrap(V, m, n_jac + n_slack + n_hess + n_tot + 1)
 
-    l_diag = _madnlp_unsafe_wrap(V, nlb, offset + 1)
-    u_diag = _madnlp_unsafe_wrap(V, nub, offset + 2nlb + 1)
+    # the matrix has an entry for each bound, so the number of bounds must stay `nlb` and `nub`
+    l_diag = active_vector(_madnlp_unsafe_wrap(V, nlb, offset + 1), active_count(cb.ind_lb))
+    u_diag = active_vector(_madnlp_unsafe_wrap(V, nub, offset + 2nlb + 1), active_count(cb.ind_ub))
     l_lower_aug = _madnlp_unsafe_wrap(V, nlb, offset + nlb + 1)
     u_lower_aug = _madnlp_unsafe_wrap(V, nub, offset + 2nlb + nub + 1)
     reg = VT(undef, n_tot)
-    l_lower = VT(undef, nlb)
-    u_lower = VT(undef, nub)
+    l_lower = similar_active(VT, cb.ind_lb)
+    u_lower = similar_active(VT, cb.ind_ub)
 
     hess = _madnlp_unsafe_wrap(V, n_hess, n_tot + 1)
     jac = _madnlp_unsafe_wrap(V, n_jac + n_slack, n_hess + n_tot + 1)

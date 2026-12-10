@@ -53,10 +53,10 @@ struct GPUSchurComplementKKTSystem{
     reg::VT
     pr_diag::VT
     du_diag::VT
-    l_diag::VT
-    u_diag::VT
-    l_lower::VT
-    u_lower::VT
+    l_diag::MadCore.ActiveVector{T, VT}
+    u_diag::MadCore.ActiveVector{T, VT}
+    l_lower::MadCore.ActiveVector{T, VT}
+    u_lower::MadCore.ActiveVector{T, VT}
 
     # Two-stage dimensions
     ns::Int
@@ -146,8 +146,8 @@ struct GPUSchurComplementKKTSystem{
     ind_eq::VI
     n_ineq::Int
     ind_ineq::VI
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::MadCore.ActiveVector{Int, VI}
+    ind_ub::MadCore.ActiveVector{Int, VI}
 
     # Solvers
     scenario_solver::LS2
@@ -220,8 +220,6 @@ function MadCore.create_kkt_system(
     # --- Classify constraints per scenario and build per-scenario maps (CPU) ---
     cpu_ind_eq = Array(cb.ind_eq)
     cpu_ind_ineq = Array(cb.ind_ineq)
-    cpu_ind_lb = Array(cb.ind_lb)
-    cpu_ind_ub = Array(cb.ind_ub)
 
     sym = MadCore._build_schur_symbolic(
         T, n, m, ns, nv, nd, nc,
@@ -259,10 +257,10 @@ function MadCore.create_kkt_system(
     reg = CuVector{T}(undef, n + ns_ineq)
     pr_diag = CuVector{T}(undef, n + ns_ineq)
     du_diag = CuVector{T}(undef, m)
-    l_diag = CUDACore.fill(one(T), nlb)
-    u_diag = CUDACore.fill(one(T), nub)
-    l_lower = CUDACore.fill(zero(T), nlb)
-    u_lower = CUDACore.fill(zero(T), nub)
+    l_diag = fill!(MadCore.similar_active(typeof(pr_diag), cb.ind_lb), one(T))
+    u_diag = fill!(MadCore.similar_active(typeof(pr_diag), cb.ind_ub), one(T))
+    l_lower = fill!(MadCore.similar_active(typeof(pr_diag), cb.ind_lb), zero(T))
+    u_lower = fill!(MadCore.similar_active(typeof(pr_diag), cb.ind_ub), zero(T))
 
     fill!(pr_diag, zero(T))
     fill!(du_diag, zero(T))
@@ -358,7 +356,7 @@ function MadCore.create_kkt_system(
         gpu_hess_S_coo, gpu_hess_S_row, gpu_hess_S_col,
         gpu_eq_global_indices,
         n_eq_total, CuVector{Int}(cpu_ind_eq),
-        ns_ineq, CuVector{Int}(cpu_ind_ineq), CuVector{Int}(cpu_ind_lb), CuVector{Int}(cpu_ind_ub),
+        ns_ineq, CuVector{Int}(cpu_ind_ineq), cb.ind_lb, cb.ind_ub,
         scenario_solver, _linear_solver,
         scenario_x_multi, scenario_b_multi,
     )

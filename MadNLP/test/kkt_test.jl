@@ -6,12 +6,21 @@ using LinearAlgebra
     T = Float64
     VT = Vector{Float64}
     n, m = 10, 20
-    nlb, nub = 5, 6
 
-    ind_lb = [2,3,4]
-    ind_ub = [4,5,6]
-    rhs = KKTVector(VT, n, m, nlb, nub, ind_lb, ind_ub)
-    @test length(rhs) == length(MadNLP.full(rhs))
+    # index sets with room for more bounds than are active: the bound blocks take the room, and
+    # their views hold the active entries
+    ind_lb = MadNLP.active_indices([2, 3, 4])
+    ind_ub = MadNLP.active_indices([4, 5, 6], 6)
+    # the copy taken when the memory may be shared: inferred, with its own buffer and the same count
+    copied = @inferred Base.unaliascopy(ind_ub)
+    @test copied == ind_ub && !Base.mightalias(copied, ind_ub)
+    @test MadNLP.active_count(copied) === MadNLP.active_count(ind_ub)
+    rhs = KKTVector(VT, n, m, ind_lb, ind_ub)
+    @test length(rhs) == length(MadNLP.full(rhs)) == n + m + 3 + 6
+    @test length(MadNLP.dual_lb(rhs)) == 3 && length(MadNLP.dual_ub(rhs)) == 3
+    MadNLP.active_count(ind_ub)[] = 5
+    @test length(MadNLP.dual_ub(rhs)) == 5 && length(rhs.xp_ur) == 5
+    MadNLP.active_count(ind_ub)[] = 3
     @test MadNLP.number_primal(rhs) == length(MadNLP.primal(rhs)) == n
     @test MadNLP.number_dual(rhs) == length(MadNLP.dual(rhs)) == m
     @test norm(rhs) == 0

@@ -15,6 +15,9 @@ const PUBLIC_NAMES = (
     # KKT vectors
     :AbstractKKTVector, :dual, :dual_lb, :dual_ub, :full, :primal, :primal_dual,
     :PrimalVector, :slack, :UnreducedKKTVector, :variable,
+    # Active bound index sets and the arrays sized by them
+    :ActiveOneTo, :ActiveVector, :active_capacity, :active_count, :active_indices, :active_vector,
+    :similar_active, :get_nlb, :get_nub,
     # Callbacks
     :AbstractCallback, :AbstractEqualityTreatment, :AbstractFixedVariableTreatment,
     :AbstractUserCallback, :create_array, :create_callback, :create_sparse_fixed_handler,

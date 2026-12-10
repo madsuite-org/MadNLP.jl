@@ -22,17 +22,17 @@ struct DenseKKTSystem{
     reg::VT
     pr_diag::VT
     du_diag::VT
-    l_diag::VT
-    u_diag::VT
-    l_lower::VT
-    u_lower::VT
+    l_diag::ActiveVector{T, VT}
+    u_diag::ActiveVector{T, VT}
+    l_lower::ActiveVector{T, VT}
+    u_lower::ActiveVector{T, VT}
     diag_hess::VT
     # KKT system
     aug_com::MT
     # Info
     ind_ineq::VI
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
     # Linear Solver
     linear_solver::LS
     # Buffers
@@ -66,10 +66,10 @@ function create_kkt_system(
     du_diag = create_array(cb, m)
     diag_hess = create_array(cb, n)
 
-    l_diag = fill!(VT(undef, nlb), one(T))
-    u_diag = fill!(VT(undef, nub), one(T))
-    l_lower = fill!(VT(undef, nlb), zero(T))
-    u_lower = fill!(VT(undef, nub), zero(T))
+    l_diag = fill!(similar_active(VT, cb.ind_lb), one(T))
+    u_diag = fill!(similar_active(VT, cb.ind_ub), one(T))
+    l_lower = fill!(similar_active(VT, cb.ind_lb), zero(T))
+    u_lower = fill!(similar_active(VT, cb.ind_ub), zero(T))
 
     # Init!
     fill!(aug_com, zero(T))

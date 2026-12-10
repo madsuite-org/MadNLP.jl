@@ -190,10 +190,10 @@ struct SparseCallback{
     ind_eq::VI
     ind_ineq::VI
     ind_fixed::VI
-    ind_lb::VI
-    ind_ub::VI
-    ind_llb::VI
-    ind_uub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
+    ind_llb::ActiveVector{Int, VI}
+    ind_uub::ActiveVector{Int, VI}
     bound_kinds::VK
 end
 
@@ -231,10 +231,10 @@ struct DenseCallback{
     ind_eq::VI
     ind_ineq::VI
     ind_fixed::VI
-    ind_lb::VI
-    ind_ub::VI
-    ind_llb::VI
-    ind_uub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
+    ind_llb::ActiveVector{Int, VI}
+    ind_uub::ActiveVector{Int, VI}
     bound_kinds::VK
 end
 
@@ -444,10 +444,10 @@ function parse_indexes(lvar::AbstractVector{T}, uvar, lcon, ucon, equality_treat
 
     is_upper_unbounded = uvar .== T(Inf)
     is_lower_unbounded = lvar .== -T(Inf)
-    ind_llb = findall((.~is_lower_unbounded) .* is_upper_unbounded)
-    ind_uub = findall((is_lower_unbounded) .* (.~is_upper_unbounded))
-    ind_lb = findall(xl .!= -T(Inf))
-    ind_ub = findall(xu .!= T(Inf))
+    ind_llb = active_indices(findall((.~is_lower_unbounded) .* is_upper_unbounded))
+    ind_uub = active_indices(findall((is_lower_unbounded) .* (.~is_upper_unbounded)))
+    ind_lb = active_indices(findall(xl .!= -T(Inf)))
+    ind_ub = active_indices(findall(xu .!= T(Inf)))
 
     return (
         xl=xl,
