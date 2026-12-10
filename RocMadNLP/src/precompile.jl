@@ -14,7 +14,7 @@ PrecompileTools.@setup_workload begin
                 MadNLPCore._precompile_solves(ROCVector{Float64}(undef, 0); sizes = (100, 4096))
             end
         catch err
-            @warn "rocMadNLP: the AMDGPU precompile workload failed; GPU solves compile on first use" exception = (err, catch_backtrace())
+            @warn "RocMadNLP: the AMDGPU precompile workload failed; GPU solves compile on first use" exception = (err, catch_backtrace())
         end
     end
 end

@@ -1,13 +1,13 @@
-using Test, rocMadNLP, MadNLPCore, MadCore, AMDGPU
+using Test, RocMadNLP, MadNLPCore, MadCore, AMDGPU
 
-@testset "rocMadNLP" begin
+@testset "RocMadNLP" begin
     @testset "Exports and extensions" begin
         @test LapackROCmSolver === MadCore.LapackROCmSolver
         @test SDSSolver === MadCore.SDSSolver
         @test madnlp === MadNLPCore.madnlp
-        @test :ROCBackend in names(rocMadNLP)
-        @test rocMadNLP.ROCBackend === AMDGPU.ROCBackend
-        # rocMadNLP loads AMDGPU, so the rocSOLVER solvers are available.
+        @test :ROCBackend in names(RocMadNLP)
+        @test RocMadNLP.ROCBackend === AMDGPU.ROCBackend
+        # RocMadNLP loads AMDGPU, so the rocSOLVER solvers are available.
         @test MadCore.default_options(LapackROCmSolver) isa MadCore.AbstractOptions
         SDSExt = Base.get_extension(MadCore, :MadCoreSDSExt)
         @test MadCore.default_options(SDSSolver) isa SDSExt.SDSSolverOptions
