@@ -163,10 +163,17 @@ function solve_linear_system!(M::CHOLMODState{T, Ti}, rhs::Vector{T}) where {T, 
         @inbounds for i in eachindex(perm)
             Bx[i] = rhs[perm[i]]
         end
-        status = _cholmod_solve2(
-            Ti, CHOLMOD.CHOLMOD_A, M.inner, M.B, C_NULL,
-            M.X, C_NULL, M.Y, M.E, CHOLMOD.getcommon(Ti),
-        )
+        @static if VERSION > v"1.13"
+            status = _cholmod_solve2(
+                Ti, CHOLMOD.CHOLMOD_A, M.inner, M.B, C_NULL,
+                M.X, C_NULL, M.Y, M.E, CHOLMOD.getcommon(Ti),
+            )
+        else
+            status = _cholmod_solve2(
+                Ti, CHOLMOD.CHOLMOD_A, pointer(M.inner), pointer(M.B), C_NULL,
+                M.X, C_NULL, M.Y, M.E, CHOLMOD.getcommon(Ti),
+            )
+        end
         status == 1 || error("[CHOLMOD] cholmod_solve2 failed")
         x = Ptr{Float64}(unsafe_load(M.X[]).x)
         @inbounds for i in eachindex(perm)
