@@ -322,6 +322,7 @@ include("Sparse/augmented.jl")
 include("Sparse/condensed.jl")
 include("Sparse/scaled_augmented.jl")
 include("Sparse/utils.jl")
+include("slack_eliminated.jl")
 include("Schur/schur.jl")
 
 

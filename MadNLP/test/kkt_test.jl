@@ -35,6 +35,10 @@ end
 
 @testset "[KKT system] $(KKTSystem)" for (KKTSystem, Callback) in [
     (MadNLP.SparseKKTSystem, MadNLP.SparseCallback),
+    (MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem}, MadNLP.SparseCallback),
+    (MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseUnreducedKKTSystem}, MadNLP.SparseCallback),
+    (MadNLP.SlackEliminatedKKTSystem{MadNLP.ScaledSparseKKTSystem}, MadNLP.SparseCallback),
+    (MadNLP.SlackEliminatedKKTSystem{MadNLP.DenseKKTSystem}, MadNLP.DenseCallback),
     (MadNLP.SparseUnreducedKKTSystem, MadNLP.SparseCallback),
     (MadNLP.SparseCondensedKKTSystem, MadNLP.SparseCallback),
     (MadNLP.ScaledSparseKKTSystem, MadNLP.SparseCallback),

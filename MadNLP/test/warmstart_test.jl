@@ -275,6 +275,14 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
                 sparse_kkt..., kkt_system = MadNLP.ScaledSparseKKTSystem,
                 fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality,
             ),
+            held_eliminated = (;
+                sparse_kkt..., kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem},
+                fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality,
+            ),
+            held_eliminated_scaled = (;
+                sparse_kkt..., kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.ScaledSparseKKTSystem},
+                fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality,
+            ),
         )
         for check in keys(treatments)
             options = treatments[check]
@@ -649,9 +657,13 @@ end
     for (options, treatments) in [
                 (sparse, [(MadNLP.HoldFixed, MadNLP.EnforceEquality), (MadNLP.MakeParameter, MadNLP.HoldEquality), (MadNLP.HoldFixed, MadNLP.HoldEquality)]),
                 ((; sparse..., kkt_system = MadNLP.ScaledSparseKKTSystem), [(MadNLP.HoldFixed, MadNLP.HoldEquality)]),
+                ((; sparse..., kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem}), [(MadNLP.HoldFixed, MadNLP.EnforceEquality), (MadNLP.HoldFixed, MadNLP.HoldEquality)]),
+                ((; sparse..., kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.ScaledSparseKKTSystem}), [(MadNLP.HoldFixed, MadNLP.HoldEquality)]),
                 ((; sparse..., kkt_system = MadNLP.SparseUnreducedKKTSystem), [(MadNLP.HoldFixed, MadNLP.EnforceEquality), (MadNLP.MakeParameter, MadNLP.HoldEquality), (MadNLP.HoldFixed, MadNLP.HoldEquality)]),
+                ((; sparse..., kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseUnreducedKKTSystem}), [(MadNLP.HoldFixed, MadNLP.EnforceEquality), (MadNLP.MakeParameter, MadNLP.HoldEquality), (MadNLP.HoldFixed, MadNLP.HoldEquality)]),
                 ((; sparse..., kkt_system = MadNLP.SparseCondensedKKTSystem), [(MadNLP.HoldFixed, MadNLP.RelaxEquality)]),
                 ((; dense..., kkt_system = MadNLP.DenseKKTSystem), [(MadNLP.HoldFixed, MadNLP.EnforceEquality)]),
+                ((; dense..., kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.DenseKKTSystem}), [(MadNLP.HoldFixed, MadNLP.EnforceEquality), (MadNLP.MakeParameter, MadNLP.HoldEquality), (MadNLP.HoldFixed, MadNLP.HoldEquality)]),
                 ((; dense..., kkt_system = MadNLP.DenseCondensedKKTSystem), [(MadNLP.HoldFixed, MadNLP.EnforceEquality)]),
                 ((; sparse..., preset = MadNLP.ShiftedPreset), [(MadNLP.HoldFixed, MadNLP.HoldEquality)]),
             ], (fixed, equality) in treatments
@@ -685,7 +697,7 @@ end
     # reset! after a change of which variables are fixed and which constraints are equalities: x₃
     # freed, x₁ fixed, row 1 a range and row 2 an equality, on the same matrix pattern
     change!(nlp) = (nlp.meta.lvar[3] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1] = 0.5; nlp.meta.ucon[1] = 1.0; nlp.meta.ucon[2] = 0.0)
-    for kkt_system in (MadNLP.SparseKKTSystem, MadNLP.SparseUnreducedKKTSystem)
+    for kkt_system in (MadNLP.SparseKKTSystem, MadNLP.SparseUnreducedKKTSystem, MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseUnreducedKKTSystem})
         held = (; print_level = MadNLP.ERROR, sparse..., kkt_system, fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality)
         nlp = qp()
         solver = MadNLPSolver(nlp; held...)
@@ -709,6 +721,14 @@ end
     nlp.meta.ucon[1] = 1.0
     @test (@allocated MadNLP._update_bounds!(cb)) == 0
     @test cb.ind_fixed == [9] && findall(iszero, MadNLP._keep_slacks(cb)) == [3] && 3 ∈ cb.ind_lb && 10 + 1 ∈ cb.ind_ub
+    # the slack-eliminated system keeps the held slacks uncoupled through `initialize!`, as on the
+    # return from the restoration phase
+    eliminated = (; sparse..., kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem})
+    solver = MadNLPSolver(qp(); print_level = MadNLP.ERROR, eliminated..., equality_treatment = MadNLP.HoldEquality)
+    MadNLP.solve!(solver)
+    kkt = MadNLP.get_kkt(solver)
+    MadNLP.initialize!(kkt)
+    @test kkt.coupling == .-MadNLP._keep_slacks(MadNLP.get_cb(solver)) && any(iszero, kkt.coupling)
 end
 
 # min ½ ‖x − 1‖²  s.t.  x₁ + x₂ = b,  x free. At x = (1, 1) with y = 0, as after a solve in which the

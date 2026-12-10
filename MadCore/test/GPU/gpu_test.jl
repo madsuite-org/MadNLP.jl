@@ -132,11 +132,29 @@ cuda_testset = [
         [],
     ],
     [
+        "Formulation K2, slacks eliminated",
+        () -> MadNLP.Optimizer(
+            linear_solver = MadCore.CUDSSSolver,
+            print_level = MadNLP.ERROR,
+            kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem},
+        ),
+        [],
+    ],
+    [
         "Formulation K2.5",
         () -> MadNLP.Optimizer(
             linear_solver = MadCore.CUDSSSolver,
             print_level = MadNLP.ERROR,
             kkt_system = MadNLP.ScaledSparseKKTSystem,
+        ),
+        [],
+    ],
+    [
+        "Formulation K2.5, slacks eliminated",
+        () -> MadNLP.Optimizer(
+            linear_solver = MadCore.CUDSSSolver,
+            print_level = MadNLP.ERROR,
+            kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.ScaledSparseKKTSystem},
         ),
         [],
     ],

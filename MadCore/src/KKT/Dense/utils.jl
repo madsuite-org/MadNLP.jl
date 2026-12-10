@@ -27,3 +27,12 @@ function compress_jacobian!(kkt::AbstractDenseKKTSystem)
 end
 
 nnz_jacobian(kkt::AbstractDenseKKTSystem) = length(kkt.jac)
+
+"""
+    is_dense_kkt(kkt_system::Type)
+
+Whether the KKT system `kkt_system` stores its matrix as a dense matrix, factorized by a dense
+linear solver.
+"""
+is_dense_kkt(::Type) = false
+is_dense_kkt(::Type{<:AbstractDenseKKTSystem}) = true

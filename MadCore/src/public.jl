@@ -12,6 +12,7 @@ const PUBLIC_NAMES = (
     :get_sparse_condensed_ext, :is_inertia_correct, :jtprod!, :kktmul!,
     :num_variables, :regularize_diagonal!, :ScaledSparseKKTSystem,
     :SparseCondensedKKTSystem, :SparseKKTSystem, :SparseUnreducedKKTSystem,
+    :SlackEliminatedKKTSystem, :is_dense_kkt,
     # KKT vectors
     :AbstractKKTVector, :dual, :dual_lb, :dual_ub, :full, :primal, :primal_dual,
     :PrimalVector, :slack, :UnreducedKKTVector, :variable,

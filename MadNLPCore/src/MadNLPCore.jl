@@ -11,7 +11,7 @@ end
 import NLPModels
 import Base: @kwdef, copyto!, finalize, string
 import LinearAlgebra: axpy!, dot, mul!, norm
-import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIterator,
+import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIterator, is_dense_kkt,
     AbstractUserCallback, BFGS, DampedBFGS, DenseCallback, DenseCondensedKKTSystem,
     DenseKKTSystem, ModelBarrier, NoUserCallback, RichardsonIterator, UserCallbackRestore,
     UserCallbackRobust, blas_num_threads, create_timer, default_dense_solver,
