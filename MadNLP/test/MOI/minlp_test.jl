@@ -1,3 +1,5 @@
+using MadNLP, MINLPTests, Test
+
 const OPTIMIZER = ()->MadNLP.Optimizer(
     kkt_system=MadNLP.DenseKKTSystem,
     linear_solver=MadNLP.LapackCPUSolver,
@@ -6,10 +8,10 @@ const OPTIMIZER = ()->MadNLP.Optimizer(
 
 @testset "MINLPTests" begin
     ###
-    ### src/nlp tests.
+    ### nlp-expr tests.
     ###
 
-    MINLPTests.test_nlp(
+    MINLPTests.test_nlp_expr(
         OPTIMIZER,
         exclude = [
             "005_011",  # Uses the function `\`
@@ -22,10 +24,10 @@ const OPTIMIZER = ()->MadNLP.Optimizer(
     )
 
     ###
-    ### src/nlp-cvx tests.
+    ### nlp-cvx-expr tests.
     ###
 
-    MINLPTests.test_nlp_cvx(
+    MINLPTests.test_nlp_cvx_expr(
         OPTIMIZER,
     )
 end
