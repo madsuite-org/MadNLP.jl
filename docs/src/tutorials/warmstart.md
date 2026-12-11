@@ -173,4 +173,15 @@ Four observations are in order:
       in `solver.y`, `solver.zl` and `solver.zu`.
       (MadNLP is not using the values stored in `nlp.meta.y0` in the second solve).
 
+## Reusing a solver
 
+[`MadNLP.reset!`](@ref MadNLP.reset!(::MadNLP.MadNLPSolver)) returns the solver to the state of a
+new solver and keeps its memory (the KKT system, the linear solvers with their symbolic analysis, the
+buffers). Unlike the second `solve!` above, the next solve initializes as a first solve does, from
+the model's current data (here the new parameters and `NLPModels.get_x0(nlp)`), instead of reusing
+`solver.y`, `solver.zl` and `solver.zu`. Options keep their values:
+```@example warmstart
+results_reset = MadNLP.solve!(MadNLP.reset!(solver))
+results_reset.iter
+```
+`reset!` throws an `ArgumentError` if the structure of the model changed.

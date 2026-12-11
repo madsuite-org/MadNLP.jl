@@ -81,6 +81,7 @@ const AA = AppleAccelerate
         # which options the factorization used
         opt = MadNLP.default_options(MadNLP.AccelerateSolver)
         M = MadNLP.create_linear_solver(MadNLP.AccelerateSolver, A; opt)
+        pivtol0 = M.nfoptions.pivotTolerance
         MadNLP.factorize!(M)
         @test MadNLP.inertia(M) == (n ÷ 2, 0, n ÷ 2)
         M.opt.accelerate_zero_tolerance = 1.0e3   # read by improve!
@@ -96,6 +97,9 @@ const AA = AppleAccelerate
         # up to accelerate_pivtolmax
         while MadNLP.improve!(M) end
         @test M.nfoptions.pivotTolerance == M.opt.accelerate_pivtolmax
+        # reset! goes back to the tolerance of the first factorization, which needs a new one
+        MadNLP.factorize!(M)
+        @test MadNLP.reset!(M) === M && M.nfoptions.pivotTolerance == pivtol0 && M.refresh
     end
 
     @testset "Options" begin

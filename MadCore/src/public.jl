@@ -31,7 +31,7 @@ const PUBLIC_NAMES = (
     :AbstractIterator, :AbstractLinearSolver, :BUNCHKAUFMAN, :default_options, :EVD,
     :factorize!, :factorize_wrapper!, :inertia, :introduce, :is_supported, :LapackOptions,
     :LDLSolver, :LinearFactorization, :LinearSolverException, :LU, :MumpsSolver, :QR,
-    :RichardsonIterator, :set_block_structure!, :solve_linear_system!, :SolveException,
+    :reset!, :RichardsonIterator, :set_block_structure!, :solve_linear_system!, :SolveException,
     # Quasi-Newton
     :AbstractHessian, :AbstractQuasiNewton, :BFGS, :BFGSInitStrategy, :create_quasi_newton,
     :DampedBFGS, :ExactHessian, :QuasiNewtonOptions, :SCALAR1, :SCALAR2, :SCALAR3, :SCALAR4, :CONSTANT,

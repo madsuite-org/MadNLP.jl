@@ -142,6 +142,7 @@ end
 is_inertia(M::ScaledShiftedSolver) = is_inertia(M.inner)
 inertia(M::ScaledShiftedSolver) = inertia(M.inner)
 improve!(M::ScaledShiftedSolver) = improve!(M.inner)
+reset!(M::ScaledShiftedSolver; reanalyze::Bool = false) = (reset!(M.inner; reanalyze); M)
 is_factorized(M::ScaledShiftedSolver) = is_factorized(M.inner)
 is_async(M::ScaledShiftedSolver) = is_async(M.inner)
 introduce(M::ScaledShiftedSolver) = "$(introduce(M.inner)) (scaled and shifted)"

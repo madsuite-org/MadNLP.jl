@@ -124,7 +124,7 @@ mutable struct CUDSSState{T, V} <: MadCore.AbstractLinearSolver{T}
     user_perm::Vector{Cint}         # read by every analysis
     analyzed::Bool
     improved::Bool                  # improve! already ran since the last factorize!
-    reanalysis_cnt::Int             # analyses redone by improve! over the solver's life
+    reanalysis_cnt::Int             # analyses redone by improve! in this solve (reset! clears it)
 
     opt::CudssSolverOptions
     logger::MadCore.MadNLPLogger
@@ -252,6 +252,15 @@ function MadCore.improve!(M::CUDSSState)
     CUDSS.cudss("analysis", M.inner, M.x_gpu, M.b_gpu, asynchronous = M.opt.cudss_asynchronous)
     CUDSS.cudss("factorization", M.inner, M.x_gpu, M.b_gpu, asynchronous = M.opt.cudss_asynchronous)
     return true
+end
+# A refactorization would reuse the pivot sequence of an earlier factorization, so the next
+# factorization is a full one; `reanalyze` also makes it redo the analysis.
+function MadCore.reset!(M::CUDSSState; reanalyze::Bool = false)
+    M.inner.fresh_factorization = true
+    M.analyzed &= !reanalyze
+    M.improved = false
+    M.reanalysis_cnt = 0
+    return M
 end
 MadCore.is_supported(::Type{CUDSSState}, ::Type{Float32}) = true
 MadCore.is_supported(::Type{CUDSSState}, ::Type{Float64}) = true
