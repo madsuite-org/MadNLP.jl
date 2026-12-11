@@ -1,5 +1,5 @@
 # The CUDA precompile workload covers a GPU solve with the default options: in a fresh
-# Julia process, that compiles nothing of cuMadNLP and the packages it loads at run time, also when
+# Julia process, that compiles nothing of CuMadNLP and the packages it loads at run time, also when
 # a package loaded before them adds a `getindex` method for its own index type (as
 # ExaModels does), which invalidates code compiled for abstract arrays.
 
@@ -24,9 +24,9 @@ end
             """
             using CUDA, CUDSS
             $prelude
-            using cuMadNLP, MadNLPCore
+            using CuMadNLP, MadNLPCore
             madnlp(MadNLPCore.PrecompileChainModel(100, CuVector{Float64}(undef, 0)); print_level = MadNLPCore.ERROR)
-            """, r"\b(cuMadNLP|Mad(NLPCore|Core)(\w*Ext)?)\."; warm = k == 1
+            """, r"\b(CuMadNLP|Mad(NLPCore|Core)(\w*Ext)?)\."; warm = k == 1
         )
         # The test problem's constructor, called from the script's top level, is not part
         # of what the workload is for.

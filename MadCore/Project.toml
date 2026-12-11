@@ -10,6 +10,7 @@ SolverCore = "ff4d7338-4cf1-434d-91df-b86cb86fb843"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 
 [weakdeps]
+AcceleratedKernels = "6a4ca0a5-0e36-4168-a932-d9be78d558f1"
 AMD = "14f7f29c-3bd6-536c-9a0b-7339e30b5a3e"
 AMDGPU = "21141c5a-9bdb-4563-92ae-f87d6854732e"
 Adapt = "79e6a3ab-5dfb-504d-930d-738a2a938a0e"
@@ -20,6 +21,7 @@ GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
 GPUArraysCore = "46192b85-c4d5-4398-a991-12ede77f4527"
 HSL = "34c5aeac-e683-54a6-a0e9-6e0fdc586c50"
 Krylov = "ba0b0d4f-ebba-5204-a429-3ac8c609bfb7"
+KrylovPreconditioners = "45d422c2-293f-44ce-8315-2cb988662dec"
 KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 LDLFactorizations = "40e66cde-538c-5869-a4ad-c39174c6795b"
 MUMPS_seq_jll = "d7ed1dd3-d0ae-5e8e-bfb4-87a502085b8d"
@@ -40,7 +42,8 @@ MadCoreAMDGPUExt = ["AMDGPU", "KernelAbstractions"]
 MadCoreAppleAccelerateExt = "AppleAccelerate"
 MadCoreCUDAExt = ["CUDACore", "KernelAbstractions", "cuBLAS", "cuSOLVER", "cuSPARSE"]
 MadCoreCUDSSExt = ["CUDACore", "CUDSS", "KernelAbstractions", "cuBLAS", "cuSOLVER", "cuSPARSE"]
-MadCoreGPUExt = ["Adapt", "GPUArrays", "GPUArraysCore", "KernelAbstractions"]
+MadCoreGPUExt = ["AcceleratedKernels", "Adapt", "GPUArrays", "GPUArraysCore", "KernelAbstractions"]
+MadCoreGPUKrylovPreconditionersExt = ["GPUArraysCore", "KrylovPreconditioners"]
 MadCoreHSLExt = "HSL"
 MadCoreKrylovExt = "Krylov"
 MadCoreLDLExt = "LDLFactorizations"
@@ -53,6 +56,7 @@ MadCoreSDSExt = "SparseDirectSolver"
 MadCoreSuiteSparseExt = "SuiteSparse"
 
 [compat]
+AcceleratedKernels = "0.5.13"
 AMD = "0.5"
 AMDGPU = "2.10"
 Adapt = "4"
@@ -64,6 +68,7 @@ GPUArraysCore = "0.2"
 HSL = "0.5.3"
 KernelAbstractions = "0.10"
 Krylov = "0.10"
+KrylovPreconditioners = "0.4.1"
 LDLFactorizations = "0.10"
 LinearAlgebra = "1.10"
 MUMPS_seq_jll = "~500.900"

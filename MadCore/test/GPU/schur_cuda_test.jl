@@ -3,7 +3,7 @@ using LinearAlgebra
 using CUDA
 using CUDSS
 using MadNLP
-using cuMadNLP, MadCore
+using CuMadNLP, MadCore
 using MadNLPTests
 
 @testset "GPUSchurComplementKKTSystem" begin

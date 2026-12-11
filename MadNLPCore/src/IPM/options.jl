@@ -151,7 +151,7 @@ The options of `linear_solver` for the KKT system `kkt_system` of `nlp` under `p
 options follow the matrix: the condensed system (`SparseCondensedKKTSystem`) is positive definite and
 factorized by Cholesky under any preset. Packages specialize it per preset only where the preset
 changes the factorization of the same matrix: the pivot-bounded LDLᵀ of `ShiftedPreset` and the
-pivoting LDLᵀ of `AugmentedPreset` on the augmented system (MadNLP for CHOLMOD, cuMadNLP for cuDSS,
+pivoting LDLᵀ of `AugmentedPreset` on the augmented system (MadNLP for CHOLMOD, CuMadNLP for cuDSS,
 the GPU extension of MadNLPCore for SparseDirectSolver.jl).
 """
 default_options(nlp::AbstractNLPModel, ::Type{<:AbstractPreset}, kkt_system, linear_solver) =
@@ -167,7 +167,7 @@ __Primary options__||
 tol                            | 1e-8                 | termination tolerance on KKT residual
 callback                       | [`SparseCallback`](@ref) | type of callback (`SparseCallback` or `DenseCallback`)
 kkt\\_system                   | [`SparseKKTSystem`](@ref) | type of primal-dual KKT system
-linear\\_solver                | `DummySolver` (`MumpsSolver` with MadNLP) | linear solver used for solving primal-dual KKT system; `CHOLMODSolver` under `ShiftedPreset` with MadNLP
+linear\\_solver                | `DummySolver` (`MumpsSolver` with MadNLP) | linear solver used for solving primal-dual KKT system; `CHOLMODSolver` under `ShiftedPreset` with MadNLP; `LapackCPUSolver` with a dense KKT system
 preset                         | [`AugmentedPreset`](@ref) | set of options chosen together for a sparse model (an `AbstractPreset`): `AugmentedPreset`, `ShiftedPreset` (the default on a GPU) or `CondensedPreset`; options given explicitly take precedence
 dense\\_row\\_fallback           | `true`               | under `CondensedPreset`, solve a model whose condensed matrix would be dense or far larger than the augmented one (`dense_row_abs`, `dense_row_rel`, `dense_fill_rel`) with `ShiftedPreset`
 ||
@@ -431,7 +431,7 @@ function MadNLPOptions{T}(
     dense_callback = is_dense_callback(nlp),
     callback = dense_callback ? DenseCallback : SparseCallback,
     kkt_system = dense_callback ? DenseCondensedKKTSystem : preset_kkt_system(preset),
-    linear_solver = dense_callback ? default_dense_solver(nlp) :
+    linear_solver = (dense_callback || kkt_system <: AbstractDenseKKTSystem) ? default_dense_solver(nlp) :
         preset <: Union{ShiftedPreset, CondensedPreset} && kkt_system <: Union{SparseKKTSystem, SparseCondensedKKTSystem} ? shifted_sparse_solver(nlp) : default_sparse_solver(nlp),
     tol = get_tolerance(T,kkt_system)
 ) where {T}

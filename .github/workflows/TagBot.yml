@@ -18,10 +18,10 @@ jobs:
           - package: MadCore
           - package: MadNLPCore
           - package: MadNLPTests
-          - package: cuMadNLP
-          - package: rocMadNLP
-          - package: oneMadNLP
-          - package: mtlMadNLP
+          - package: CuMadNLP
+          - package: RocMadNLP
+          - package: OneMadNLP
+          - package: MtlMadNLP
     steps:
       - uses: JuliaRegistries/TagBot@v1
         with:

@@ -28,7 +28,7 @@ end
 Implement the [`AbstractCondensedKKTSystem`](@ref) in sparse COO format.
 
 """
-struct SparseCondensedKKTSystem{T, VT, MT, QN, LS, VI, VI32, VTu1, VTu2, EXT} <: AbstractCondensedKKTSystem{T, VT, MT, QN}
+struct SparseCondensedKKTSystem{T, VT, MT, QN, LS, VI, VI32, VTu1, VTu2, EXT, OPS} <: AbstractCondensedKKTSystem{T, VT, MT, QN}
     # Hessian
     hess::VT
     hess_raw::SparseMatrixCOO{T, Int32, VT, VI32}
@@ -77,6 +77,8 @@ struct SparseCondensedKKTSystem{T, VT, MT, QN, LS, VI, VI32, VTu1, VTu2, EXT} <:
 
     # extra
     ext::EXT
+    # operators for the products with hess_com and J (stored transposed, as jt_csc)
+    ops::OPS
 end
 
 """
@@ -181,7 +183,8 @@ function create_kkt_system(
             window = equality_shift_watchdog_window, hold = equality_shift_watchdog_hold, ratio = equality_shift_watchdog_ratio,
         ),
         cb.ind_lb, cb.ind_ub,
-        ext
+        ext,
+        KKTOperators(operator(hess_com, 'N'), operator(hess_com, 'T'), operator(jt_csc, 'T'), operator(jt_csc, 'N')),
     )
 end
 
@@ -218,10 +221,14 @@ function compress_jacobian!(kkt::SparseCondensedKKTSystem{T, VT, MT}) where {T, 
     transfer!(kkt.jt_csc, kkt.jt_coo, kkt.jt_csc_map)
 end
 
+# the KKT systems are real, so 'C' is 'T'
+hess_op(kkt::Union{SparseKKTSystem, SparseCondensedKKTSystem}, transa::Char = 'N') = transa == 'N' ? kkt.ops.hess : kkt.ops.hess_t
+jac_op(kkt::Union{SparseKKTSystem, SparseCondensedKKTSystem}, transa::Char = 'N') = transa == 'N' ? kkt.ops.jac : kkt.ops.jac_t
+
 function jtprod!(y::AbstractVector, kkt::SparseCondensedKKTSystem, x::AbstractVector)
     n = size(kkt.hess_com, 1)
-    mul!(view(y, 1:n), kkt.jt_csc, x)
-    view(y, (n + 1):length(y)) .= .-view(x, kkt.ind_ineq)
+    mul!(view(y, 1:n), jac_op(kkt, 'T'), x)
+    view(y, (n + 1):length(y)) .= .-@inbounds(view(x, kkt.ind_ineq))
     return y
 end
 
@@ -338,19 +345,19 @@ function build_condensed_aug_symbolic end
 
     b = convert(IV, findall(x->x[1] == -1, sym))
     dptr = similar(sym, Tuple{Int32,Int32}, length(b))
-    map!((x,y)->(Int32(x),Int32(y[2])), dptr, @view(guide[b]), @view(sym[b]))
+    map!((x, y) -> (Int32(x), Int32(y[2])), dptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     b = convert(IV, findall(x->x[1] == 0, sym))
     hptr = similar(sym, Tuple{Int32,Int32}, length(b))
-    map!((x,y)->(Int32(x),Int32(y[2])), hptr, @view(guide[b]), @view(sym[b]))
+    map!((x, y) -> (Int32(x), Int32(y[2])), hptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     b = convert(IV, findall(x->x[1] != -1 && x[1] != 0, sym))
     jptr = similar(sym, Tuple{Int32,eltype(sym)}, length(b))
-    map!((x,y)->(Int32(x),y), jptr, @view(guide[b]), @view(sym[b]))
+    map!((x, y) -> (Int32(x), y), jptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     ptr = convert(IV, findall(bitarray))
     rowval = similar(sym2, Int32, length(ptr))
-    map!(((row,col),)->Int32(row), rowval, @view(sym2[ptr]))
+    map!(((row, col),) -> Int32(row), rowval, @inbounds(view(sym2, ptr)))
 
     by2(x,y) = x[2] != y[2]
     bitarray[2:end] .= by2.(@view(sym2[1:end-1]),  @view(sym2[2:end]))
@@ -516,7 +523,7 @@ function build_kkt!(kkt::SparseCondensedKKTSystem{T}) where {T}
     else
         # D = Σs / (1 - Σd Σs) on the inequality rows and 1 / (δ - Σd) on the equality rows
         fill!(kkt.diag_buffer, zero(T))
-        view(kkt.diag_buffer, kkt.ind_ineq) .= Σs ./ (1 .- view(Σd, kkt.ind_ineq) .* Σs)
+        @inbounds(view(kkt.diag_buffer, kkt.ind_ineq)) .= Σs ./ (1 .- @inbounds(view(Σd, kkt.ind_ineq)) .* Σs)
         _set_eq_weights!(kkt, Σd)
     end
     build_condensed_aug_coord!(kkt)
