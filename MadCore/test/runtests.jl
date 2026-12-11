@@ -130,6 +130,7 @@ using Test, MadCore, SparseArrays, LinearAlgebra
             @test M isa MadCore.LapackCPUSolver{T}
             @test M isa MadCore.AbstractLapackSolver{T, alg}
             MadCore.factorize!(M)
+            @test MadCore.is_factorized(M)
             b = ones(T, n)
             x = copy(b)
             MadCore.solve_linear_system!(M, x)
@@ -137,6 +138,14 @@ using Test, MadCore, SparseArrays, LinearAlgebra
             if alg in (MadCore.BUNCHKAUFMAN, MadCore.EVD)
                 @test MadCore.inertia(M) == (n - 1, 0, 1)
             end
+        end
+        # A singular matrix, and an indefinite one for `CHOLESKY`, is not factorized.
+        for alg in (MadCore.BUNCHKAUFMAN, MadCore.LU, MadCore.CHOLESKY)
+            A = alg == MadCore.CHOLESKY ? [1.0 0.0; 0.0 -1.0] : zeros(2, 2)
+            opt = MadCore.LapackOptions(lapack_algorithm = alg)
+            M = MadCore.create_linear_solver(MadCore.LapackCPUSolver, A; opt)
+            MadCore.factorize!(M)
+            @test !MadCore.is_factorized(M)
         end
         # A sparse host matrix is copied into the dense factor.
         As = sparse(Matrix(LowerTriangular(Matrix(Symmetric(rand(6, 6) + 6I)))))
