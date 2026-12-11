@@ -12,6 +12,11 @@ struct NoUserCallback <: AbstractUserCallback end
 function (cb::NoUserCallback)(solver, mode::AbstractUserCallbackStatus)
     return true
 end
+# Wraps any other callable `f(solver, mode)::Bool` given as `intermediate_callback`
+struct FunctionUserCallback{F} <: AbstractUserCallback
+    f::F
+end
+(cb::FunctionUserCallback)(solver, mode::AbstractUserCallbackStatus) = cb.f(solver, mode)
 
 
 # MadNLPLogger
