@@ -15,9 +15,9 @@ gives Julia access to it:
 ```julia
 pkg> add MadNLP AppleAccelerate
 ```
-For the GPU, also install Metal and mtlMadNLP, which needs Julia 1.13 or later:
+For the GPU, also install Metal and MtlMadNLP, which needs Julia 1.13 or later:
 ```julia
-pkg> add Metal https://github.com/madsuite-org/MadNLP.jl:mtlMadNLP
+pkg> add Metal https://github.com/madsuite-org/MadNLP.jl:MtlMadNLP
 ```
 
 ## Which BLAS does MadNLP use?
@@ -104,11 +104,11 @@ Metal has no `Float64`, so models on the GPU must use `Float32`, and may need a 
 
 ### Sparse models
 
-Instantiate the model on the GPU with ExaModels and the Metal backend; mtlMadNLP then solves it with
+Instantiate the model on the GPU with ExaModels and the Metal backend; MtlMadNLP then solves it with
 [`ShiftedPreset`](@ref MadNLPCore.ShiftedPreset): the augmented KKT system with the static LDLᵀ
 factorization of `SDSSolver`:
 ```julia
-using Metal, mtlMadNLP, ExaModels
+using Metal, MtlMadNLP, ExaModels
 
 nlp = airport_model(Float32, MetalBackend())
 results = madnlp(nlp; tol = 1f-4)
@@ -116,7 +116,7 @@ results = madnlp(nlp; tol = 1f-4)
 
 ### Dense models
 
-Metal has no dense factorization, so for dense models mtlMadNLP uses `LapackCPUSolver` by default,
+Metal has no dense factorization, so for dense models MtlMadNLP uses `LapackCPUSolver` by default,
 which factorizes the KKT matrix on the CPU while the rest of MadNLP runs on the GPU. Two settings make this fast:
 
 1. Load AppleAccelerate, so that the factorization and the dense BLAS run on Accelerate.
@@ -125,7 +125,7 @@ which factorizes the KKT matrix on the CPU while the rest of MadNLP runs on the 
    factorization. In shared storage, the CPU reads the GPU arrays in place.
 
 ```julia
-using AppleAccelerate, Metal, mtlMadNLP
+using AppleAccelerate, Metal, MtlMadNLP
 
 x0 = Metal.zeros(Float32, n; storage = Metal.SharedStorage)   # or mtl(x; storage = Metal.SharedStorage)
 nlp = build_dense_model(x0)  # every array MadNLP allocates inherits the storage of the model
@@ -141,5 +141,5 @@ once and restart Julia.
 |-------|-------------------|
 | Sparse, `Float64` | CPU, `using AppleAccelerate`, `linear_solver = AccelerateSolver` |
 | Dense, `Float64` | CPU, `using AppleAccelerate`, `LapackCPUSolver` |
-| Sparse, `Float32` | GPU, ExaModels with `MetalBackend()`, mtlMadNLP defaults |
+| Sparse, `Float32` | GPU, ExaModels with `MetalBackend()`, MtlMadNLP defaults |
 | Dense, `Float32` | GPU, `using AppleAccelerate`, model in `Metal.SharedStorage` |

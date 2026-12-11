@@ -1,12 +1,12 @@
 """
-    rocMadNLP
+    RocMadNLP
 
 Entry point of MadNLP on AMD GPUs. Loads MadNLPCore with the GPU KKT systems of
 MadCore's GPU extensions, the rocSOLVER solvers and SparseDirectSolver.jl. Models on `ROCVector` are
 solved with [`ShiftedPreset`](@ref MadNLPCore.ShiftedPreset) by default: the augmented KKT
 system with the LDLᵀ factorization of [`SDSSolver`](@ref) with diagonal pivoting.
 """
-module rocMadNLP
+module RocMadNLP
 
 import MadCore, MadNLPCore
 import AMDGPU

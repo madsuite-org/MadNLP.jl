@@ -56,7 +56,7 @@ LDLSolver               | sparse | CPU
 CHOLMODSolver           | sparse | CPU
 AccelerateSolver (load AppleAccelerate) | sparse | CPU (macOS)
 ||
-__cuMadNLP / rocMadNLP / oneMadNLP / mtlMadNLP__||
+__CuMadNLP / RocMadNLP / OneMadNLP / MtlMadNLP__||
 ||
 CUDSSSolver             | sparse | CUDA
 LapackCUDASolver         | dense  | CUDA

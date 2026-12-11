@@ -1,13 +1,14 @@
-name = "mtlMadNLP"
-uuid = "46c59620-3694-4de2-837b-22aafb5d4f0b"
+name = "RocMadNLP"
+uuid = "ba41df3d-a82f-4c16-9206-08582776670d"
 version = "0.12.0"
 
 [deps]
-GPUArrays = "0c68f7d7-f131-5f86-a1c3-88cf8149b2d7"
+AMDGPU = "21141c5a-9bdb-4563-92ae-f87d6854732e"
 Krylov = "ba0b0d4f-ebba-5204-a429-3ac8c609bfb7"
+KrylovPreconditioners = "45d422c2-293f-44ce-8315-2cb988662dec"
 MadCore = "a65213e2-99b2-4dc2-8349-7a266ca2b67f"
 MadNLPCore = "38486723-7c71-48b9-ad12-dc22a86097e8"
-Metal = "dde4c033-4e86-420c-a63e-0dd931031962"
+PrecompileTools = "aea7be01-6a6a-4083-8856-8a6e6704d82a"
 SparseDirectSolver = "dc8e0fd9-41f1-440b-9624-22817132f700"
 
 [sources]
@@ -15,23 +16,18 @@ MadCore = {path = "../MadCore"}
 MadNLPCore = {path = "../MadNLPCore"}
 
 [compat]
-GPUArrays = "11.3, 12"
+AMDGPU = "2.10"
 Krylov = "0.10"
-LinearAlgebra = "1.10"
+KrylovPreconditioners = "0.4.1"
 MadCore = "=0.12.0"
 MadNLPCore = "=0.12.0"
-Metal = "1.11"
-NLPModels = "0.21"
-SparseArrays = "1.10"
+PrecompileTools = "1.2"
 SparseDirectSolver = "0.4.1"
 Test = "1.10"
 julia = "1.13"
 
 [extras]
-LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
-NLPModels = "a4795742-8479-5a88-8948-cc11e1c8c1a6"
-SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["LinearAlgebra", "NLPModels", "SparseArrays", "Test"]
+test = ["Test"]
