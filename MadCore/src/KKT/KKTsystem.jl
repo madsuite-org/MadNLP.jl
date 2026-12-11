@@ -100,9 +100,10 @@ and of the variables' bounds. In addition, the user should pass
 the linear solver `linear_solver` that will be used to solve the KKT system
 after it has been assembled.
 
-The solver calls `create_kkt_system(KKT, cb, linear_solver, hessian_approximation,
-opt_linear_solver, qn_options; kwargs...)` with the types as positional arguments, so that the
-KKT system is inferred; a KKT system that defines only the keyword method is reached through it.
+The solver calls the positional form `create_kkt_system(KKT, cb, linear_solver,
+hessian_approximation, opt_linear_solver, qn_options; kwargs...)`, which lets the compiler infer
+the type of the KKT system it returns. A new KKT system only needs to implement the keyword form
+above: the positional form falls back to it.
 
 """
 function create_kkt_system end
