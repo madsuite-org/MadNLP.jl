@@ -5,8 +5,10 @@
 end
 const LDLF = LDLFactorizations
 
-mutable struct LDLState{T} <: AbstractLinearSolver{T}
-    inner::LDLF.LDLFactorization{T, Int32}
+# `F` is the full factorization type. `LDLFactorization{T, Int32}` alone leaves two type
+# parameters open, so calls on the field would be dispatched at run time.
+mutable struct LDLState{T, F <: LDLF.LDLFactorization{T, Int32}} <: AbstractLinearSolver{T}
+    inner::F
     tril::SparseMatrixCSC{T,Int32}
     full::SparseMatrixCSC{T,Int32}
     tril_to_full_view::SubVector{T,Vector{T},Vector{Int}}
@@ -21,7 +23,10 @@ function LDLState(
     # TODO: convert tril to triu, not full
     full, tril_to_full_view = get_tril_to_full(T,tril)
 
-    inner = opt.ldl_user_perm === nothing ? LDLF.ldl(full) : LDLF.ldl(full; P = opt.ldl_user_perm)
+    perm = opt.ldl_user_perm   # a local, so that the `nothing` check narrows its type
+    # Convert the permutation to Int32, the index type of LDLFactorizations' own ordering,
+    # so that both branches return the same factorization type.
+    inner = perm === nothing ? LDLF.ldl(full) : LDLF.ldl(full; P = convert(Vector{Int32}, perm))
     return LDLState(inner, tril, full, tril_to_full_view, opt, logger)
 end
 
@@ -43,9 +48,9 @@ function inertia(M::LDLState)
     (m, n) = size(M.tril)
     LDLF.factorized(M.inner) || return (0, n, 0)
     (pos, zero, neg) = (0, 0, 0)
-    D = M.inner.D
+    D = getfield(M.inner, :d)   # the pivots; `.D` (a Diagonal) goes through `getproperty`, which is not inferred
     for i=1:n
-        d = D[i,i]
+        d = D[i]
         if d > 0
             pos += 1
         elseif d == 0

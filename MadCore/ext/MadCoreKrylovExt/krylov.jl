@@ -39,13 +39,13 @@ function ldiv!(y::AbstractVector, P::KKTPreconditioner, x::AbstractVector)
     return y
 end
 
-struct KrylovState{T, KKT <: AbstractKKTSystem{T}, Op, Prec, W} <: AbstractIterator{T}
+struct KrylovState{T, KKT <: AbstractKKTSystem{T}, Op, Prec, W, CNT <: MadNLPCounters} <: AbstractIterator{T}
     kkt::KKT
     op::Op
     prec::Prec
     workspace::W
     opt::KrylovOptions{T}
-    cnt::MadNLPCounters
+    cnt::CNT
     logger::MadNLPLogger
 end
 
