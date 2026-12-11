@@ -26,11 +26,11 @@ get_file_level(logger::MadNLPLogger) = logger.file_print_level
 get_file(logger::MadNLPLogger) = logger.file
 finalize(logger::MadNLPLogger) = logger.file != nothing && close(logger.file)
 
-# A log line to the process's standard output, in color `color` (256: none) when Julia prints in
-# color to a terminal, as `printstyled` does. Written to `Core.stdout`, whose type is known, not to
-# the global `stdout`, whose type is not (a call on it dispatches at run time, which `juliac --trim`
-# rejects; an `isa` test on it does not). Both write to file descriptor 1, so `redirect_stdout`
-# captures it as before.
+# Print a log line to standard output, in color `color` (256: no color) when stdout is a color
+# terminal, as `printstyled` does. It writes to `Core.stdout` rather than `stdout`: the type of
+# `stdout` is not known at compile time, so calls on it are dispatched at run time, which
+# `juliac --trim` rejects (an `isa` check on it is fine). Both write to file descriptor 1, so
+# `redirect_stdout` still captures the output.
 function _log_stdout(str, color::Int)
     if color != 256 && Base.have_color === true && stdout isa Base.TTY
         print(Core.stdout, "\e[38;5;", color, "m", str, "\e[39m\n")
@@ -53,7 +53,7 @@ for (name,level,color) in [(:trace,TRACE,7),(:debug,DEBUG,6),(:info,INFO,256),(:
                 if $gl($logger) <= $l
                     $_log_stdout($str, $c)
                 end
-                # bound to a local, so that the `nothing` check narrows its type
+                # a local variable, so that the `nothing` check narrows its type
                 $io = $gf($logger)
                 if $io !== nothing && $gfl($logger) <= $l
                     println($io, $str)
@@ -134,8 +134,8 @@ Accumulates the time spent in a code region into a `Float64` field of
 `MadNLPCounters`. A timer implements [`timer_start!`](@ref),
 [`timer_stop!`](@ref) and [`timer_flush!`](@ref); [`create_timer`](@ref)
 picks the timer for a vector type. Regions may nest. The timer keeps the start
-marks itself, so its calls do not allocate; `MadNLPCounters` holds it with its
-concrete type, so they are also dispatched statically. `timer_stop!` also takes the phase the region runs in, whose field
+marks itself, so its calls do not allocate. `MadNLPCounters` stores the timer with
+its concrete type, so the calls are also dispatched statically. `timer_stop!` also takes the phase the region runs in, whose field
 it subtracts the region's time from (see [`@phase_region`](@ref)), and a timer may
 define `_reset_timer!` to drop regions left open by an exception.
 """
@@ -251,7 +251,7 @@ function _phase_of(cnt, depth::Int)
     return d == depth - 1 ? field : :none
 end
 
-# `TM`: the timer's type, so that the calls on it in the timed regions are dispatched statically
+# `TM` is the timer type, so that timer calls in the timed regions are dispatched statically.
 @kwdef mutable struct MadNLPCounters{TM <: AbstractTimer}
     k::Int = 0 # total iteration counter
     l::Int = 0 # backtracking line search counter

@@ -445,9 +445,9 @@ end
     Constructors
 =#
 
-# The treatments as positional types (a type passed as a keyword argument is a value of type
-# `DataType` in the method, so what depends on it is not inferred, as `juliac --trim` requires).
-# A callback type without a positional method takes its keyword one.
+# Positional form, called by the solver. Types passed as keyword arguments are not inferred,
+# so the treatments are passed positionally here. Callback types that implement only the
+# keyword form fall back to it through this method.
 create_callback(::Type{CB}, nlp::AbstractNLPModel, ::Type{FVT}, ::Type{EQT}) where {CB, FVT, EQT} =
     create_callback(CB, nlp; fixed_variable_treatment = FVT, equality_treatment = EQT)
 

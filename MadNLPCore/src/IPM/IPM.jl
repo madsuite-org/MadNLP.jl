@@ -155,13 +155,15 @@ end
                  hessian_approximation, fixed_variable_treatment, equality_treatment;
                  kkt_options = (;), barrier = options.interior_point.barrier)
 
-Build a [`MadNLPSolver`](@ref) from loaded `options` with the types they select passed as
-arguments. Called with types known at compile time, the solver and its `solve!` are fully
-inferred, which `juliac --trim` requires; [`MadNLPSolver(nlp; options...)`](@ref) cannot be,
-because the options hold these types as values. `kkt_options` are passed to the KKT system's
-constructor in place of `options.interior_point.kkt_options` and the factorization options
-(`kkt_scaler`, `primal_shift`, `dual_shift`, `kkt_ordering`), and `barrier` replaces the
-barrier update of the options, for its concrete type.
+Build a [`MadNLPSolver`](@ref) from loaded `options`, with the component types passed as
+arguments. When these types are known at compile time, the type of the solver and of `solve!`
+are fully inferred, as `juliac --trim` requires. [`MadNLPSolver(nlp; options...)`](@ref) cannot
+offer this, because the options store the types as run-time values.
+
+`kkt_options` are passed to the KKT system's constructor, replacing
+`options.interior_point.kkt_options` and the factorization options (`kkt_scaler`,
+`primal_shift`, `dual_shift`, `kkt_ordering`). `barrier` replaces the barrier update in the
+options; passing it explicitly gives the solver its concrete type.
 """
 function build_solver(
         nlp::AbstractNLPModel{T, VT}, options::NamedTuple,
@@ -176,8 +178,9 @@ function build_solver(
 
     cnt = MadNLPCounters(start_time = _now(), timer = create_timer(VT))
     cb = create_callback(CB, nlp, FVT, EQT)
-    # The callback's type depends on the model's data (whether it has fixed variables), so the rest
-    # is built behind a function barrier: called on each callback type, it is inferred for each.
+    # The callback type depends on the model's data (whether it has fixed variables), so it is not
+    # known at compile time. Building the rest in a separate function (a function barrier) lets
+    # the compiler infer it for each possible callback type.
     return _build_solver(nlp, cb, cnt, options, KKT, LS, IT, ICM, HA; kkt_options, barrier)
 end
 

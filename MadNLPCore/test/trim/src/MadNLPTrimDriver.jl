@@ -6,8 +6,8 @@ using MadCore, MadNLPCore, NLPModels, LDLFactorizations
 
 const Chain = MadNLPCore.PrecompileChainModel
 
-# The options built directly, and the types they select passed to `build_solver` as arguments,
-# so that the solver type is known at compile time (`MadNLPSolver(nlp; options...)` is not).
+# Build the options directly and pass the types they select to `build_solver` as arguments, so
+# that the solver type is known at compile time. With `MadNLPSolver(nlp; options...)` it is not.
 function typed_solver(nlp::NLPModels.AbstractNLPModel{T}) where {T}
     tol = T(1.0e-8)
     barrier = MadNLPCore.MonotoneUpdate(tol, T(10))

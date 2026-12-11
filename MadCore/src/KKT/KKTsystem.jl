@@ -107,8 +107,9 @@ above: the positional form falls back to it.
 
 """
 function create_kkt_system end
-# The solver and Hessian approximation types as positional arguments, so that they are inferred
-# (see `create_callback`). A KKT system without a positional method takes its keyword one.
+# Positional form, called by the solver. Types passed as keyword arguments are not inferred,
+# so the linear solver and Hessian approximation types are passed positionally here. KKT systems
+# that implement only the keyword form fall back to it through this method.
 create_kkt_system(::Type{KKT}, cb, ::Type{LS}, ::Type{HA}, opt_linear_solver, qn_options; kwargs...) where {KKT, LS, HA} =
     create_kkt_system(KKT, cb, LS; opt_linear_solver, hessian_approximation = HA, qn_options, kwargs...)
 

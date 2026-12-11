@@ -12,8 +12,9 @@ W A W + \\begin{bmatrix} σ_p I & 0 \\\\ 0 & -σ_d I \\end{bmatrix}
 ```
 
 (`σ_p = primal_shift`, `σ_d = dual_shift`) instead of `A`; without, it factorizes `A` itself.
-A shift of [`NoShift()`](@ref) (the default) is no shift, known from its type: without a scaler
-either, the solver's type is then that of the plain solver, which a zero shift leaves to run time.
+The default shift, [`NoShift()`](@ref), means no shift and is recognized from its type. With no
+scaler and no shift, the returned solver is then the plain solver, and its type is known at compile
+time. A shift of zero gives the same solver, but only decided at run time.
 With an ordering other than [`DefaultOrdering`](@ref), the solver factorizes the matrix in the
 pivot order of `kkt_ordering`, handed to it with [`set_permutation!`](@ref).
 """
@@ -64,9 +65,9 @@ end
 """
     NoShift()
 
-The diagonal shift of a sparse KKT system's matrix when none is given: no shift, known from the
-type, so that the linear solver's type does not depend on the value of a shift
-(see [`create_kkt_linear_solver`](@ref)).
+The default diagonal shift of a sparse KKT system's matrix: no shift. Unlike a shift of zero,
+it is recognized from its type, so the type of the linear solver does not depend on a run-time
+value (see [`create_kkt_linear_solver`](@ref)).
 """
 struct NoShift end
 

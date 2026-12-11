@@ -5,8 +5,8 @@
 end
 const LDLF = LDLFactorizations
 
-# the factorization's full type (`LDLFactorization{T, Int32}` leaves two parameters free, and calls on
-# a field of that type dispatch at run time)
+# `F` is the full factorization type. `LDLFactorization{T, Int32}` alone leaves two type
+# parameters open, so calls on the field would be dispatched at run time.
 mutable struct LDLState{T, F <: LDLF.LDLFactorization{T, Int32}} <: AbstractLinearSolver{T}
     inner::F
     tril::SparseMatrixCSC{T,Int32}
@@ -24,8 +24,8 @@ function LDLState(
     full, tril_to_full_view = get_tril_to_full(T,tril)
 
     perm = opt.ldl_user_perm   # a local, so that the `nothing` check narrows its type
-    # the permutation with the matrix's index type, as LDLFactorizations' own ordering has it, so that
-    # both branches give the same factorization type
+    # Convert the permutation to Int32, the index type of LDLFactorizations' own ordering,
+    # so that both branches return the same factorization type.
     inner = perm === nothing ? LDLF.ldl(full) : LDLF.ldl(full; P = convert(Vector{Int32}, perm))
     return LDLState(inner, tril, full, tril_to_full_view, opt, logger)
 end

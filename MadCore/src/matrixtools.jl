@@ -38,7 +38,7 @@ function diag!(dest::AbstractVector{T}, src::AbstractMatrix{T}) where T
     end
 end
 get_tril_to_full(csc::AbstractSparseMatrix{Tv, Ti}) where {Tv, Ti} = get_tril_to_full(Tv, csc)
-# ::Type{T}: a bare type argument is not specialized on, and the result type would be computed at run time
+# `::Type{T}` makes Julia specialize on `T`; with a bare argument the result type is not inferred.
 function get_tril_to_full(::Type{T}, csc::AbstractSparseMatrix{Tv, Ti}) where {T, Tv, Ti <: Integer}
     m, n = size(csc)
     cscind = SparseMatrixCSC{Int,Ti}(Symmetric(
