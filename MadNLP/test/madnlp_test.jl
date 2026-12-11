@@ -527,6 +527,22 @@ end
     @test cb.counter[] == 5
 end
 
+@testset "User callback as a plain function" begin
+    nlp = MadNLPTests.HS15Model()
+    counter = Ref(0)
+    modes = Set{Any}()
+    cb = (solver, mode) -> begin
+        counter[] += 1
+        push!(modes, mode)
+        return solver.cnt.k <= 3
+    end
+    stats = madnlp(nlp; print_level = MadNLP.ERROR, intermediate_callback = cb)
+    @test stats.status == MadNLP.USER_REQUESTED_STOP
+    @test stats.iter == 4
+    @test counter[] == 5
+    @test all(m -> m isa MadNLP.MadCore.AbstractUserCallbackStatus, modes)
+end
+
 @testset "Warn on option ignore" begin
     pipe = Pipe()
     redirect_stdout(pipe) do
