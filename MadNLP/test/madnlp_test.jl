@@ -285,7 +285,7 @@ end
     @test stats1.status == MadNLP.SOLVE_SUCCEEDED
     stats2 = MadNLP.solve!(solver)
     @test stats2.status == MadNLP.SOLVE_SUCCEEDED
-    @test stats2.solution ≈ stats1.solution atol = 1e-6
+    @test stats2.solution ≈ stats1.solution atol = 1.0e-6
     @test stats2.solution[1] == NLPModels.get_lvar(nlp)[1]   # the fixed variable keeps its value
 end
 
