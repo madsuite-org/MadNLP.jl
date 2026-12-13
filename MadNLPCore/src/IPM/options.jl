@@ -476,6 +476,9 @@ function load_options(nlp::AbstractNLPModel{T,VT}, options::Dict{Symbol, Any}) w
         options, (:tol, :linear_solver, :callback, :kkt_system, :preset, :dense_row_fallback),
     )
     dense_row_fallback = pop!(primary_opt, :dense_row_fallback, true)
+    for key in collect(keys(primary_opt))
+        primary_opt[key] = MadCore.parse_option_value(MadNLPOptions{T}, key, primary_opt[key])
+    end
 
     # Initiate interior-point options
     opt_ipm = MadNLPOptions{T}(nlp; primary_opt...)

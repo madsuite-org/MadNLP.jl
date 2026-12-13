@@ -519,12 +519,34 @@ end
 end
 
 @testset "Warn on option ignore" begin
-    pipe = Pipe()
-    redirect_stdout(pipe) do
-        MadNLPSolver(MadNLPTests.HS15Model(); fake_option = true)
+    # A warning that `print_level = ERROR` does not silence: a misspelled option is otherwise
+    # accepted without a word under JuMP's `set_silent`.
+    msg = "The following options are ignored: fake_option, max_itr"
+    for print_level in (MadNLP.INFO, MadNLP.ERROR)
+        @test_logs (:warn, msg) MadNLPSolver(
+            MadNLPTests.HS15Model(); print_level, fake_option = true, max_itr = 3,
+        )
     end
-    @test readline(pipe) == "The following options are ignored: "
-    @test readline(pipe) == " - fake_option"
+    # an option given to `solve!` that the solver does not have is reported as well
+    solver = MadNLPSolver(MadNLPTests.HS15Model(); print_level = MadNLP.ERROR)
+    @test_logs (:warn, "The following options are ignored: max_itr") MadNLP.solve!(solver; max_itr = 3)
+    @test solver.status == MadNLP.SOLVE_SUCCEEDED
+end
+
+@testset "An option of the wrong type is named in the error" begin
+    nlp = MadNLPTests.HS15Model()
+    # `tol` is read before the other options; the others go through `set_options!`
+    for (key, val) in ((:tol, "1e-3"), (:max_iter, "3"), (:max_iter, 2.5), (:print_level, 99))
+        options = Dict{Symbol, Any}(:print_level => MadNLP.ERROR, key => val)
+        err = try
+            MadNLPSolver(nlp; options...)
+            nothing
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test err isa ArgumentError && occursin("option `$key`", err.msg)
+    end
 end
 
 @testset "Restoration converged at a feasible point" begin

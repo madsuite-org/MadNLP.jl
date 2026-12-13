@@ -164,7 +164,8 @@ function solve!(
 )
     if !isempty(kwargs)
         @warn(get_logger(solver),"The options set during resolve may not have an effect")
-        set_options!(get_opt(solver), kwargs)
+        ignored = set_options!(get_opt(solver), kwargs)
+        isempty(ignored) || print_ignored_options(get_logger(solver), ignored)
     end
 
     # If the problem has no free variable, do nothing
