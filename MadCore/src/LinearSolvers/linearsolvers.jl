@@ -247,6 +247,7 @@ include("backsolve.jl")
 
 # dense solvers
 include("lapack_common.jl")
+include("gesdd.jl")
 include("lapack.jl")
 include("syevr.jl")
 

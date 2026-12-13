@@ -119,6 +119,7 @@ using Test, MadCore, SparseArrays, LinearAlgebra
         end
     end
 
+    include("gesdd.jl")
     include("syevd.jl")
     include("syevr.jl")
 
