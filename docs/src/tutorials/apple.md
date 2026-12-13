@@ -17,7 +17,7 @@ pkg> add MadNLP AppleAccelerate
 ```
 For the GPU, also install Metal and MtlMadNLP, which needs Julia 1.13 or later:
 ```julia
-pkg> add Metal https://github.com/madsuite-org/MadNLP.jl:MtlMadNLP
+pkg> add Metal MtlMadNLP
 ```
 
 ## Which BLAS does MadNLP use?
@@ -99,8 +99,11 @@ is usually the fastest; on the augmented `DenseKKTSystem`, keep the default Bunc
 
 ## Models on the Apple GPU
 
-Metal has no `Float64`, so models on the GPU must use `Float32`, and may need a looser tolerance `tol`
-(e.g. `1e-4`).
+Metal has no `Float64`. Models on the GPU run either in `Float32`, which may need a looser tolerance
+`tol` (e.g. `1e-4`), or in `Float32x2` from [MultiFloats.jl](https://github.com/dzhang314/MultiFloats.jl),
+which represents a number as the unevaluated sum of two `Float32` and gives close to the accuracy of `Float64`.
+MtlMadNLP loads MultiFloats, so a model built in `Float64` with ExaModels on `MetalBackend()` is stored in
+`Float32x2`; a model built in `Float32` stays in `Float32`.
 
 ### Sparse models
 
@@ -112,6 +115,9 @@ using Metal, MtlMadNLP, ExaModels
 
 nlp = airport_model(Float32, MetalBackend())
 results = madnlp(nlp; tol = 1f-4)
+
+nlp = airport_model(Float64, MetalBackend())   # stored in Float32x2
+results = madnlp(nlp)
 ```
 
 ### Dense models
@@ -142,4 +148,5 @@ once and restart Julia.
 | Sparse, `Float64` | CPU, `using AppleAccelerate`, `linear_solver = AccelerateSolver` |
 | Dense, `Float64` | CPU, `using AppleAccelerate`, `LapackCPUSolver` |
 | Sparse, `Float32` | GPU, ExaModels with `MetalBackend()`, MtlMadNLP defaults |
+| Sparse, `Float64` accuracy on the GPU | GPU, ExaModels with `MetalBackend()` in `Float64` (stored in `Float32x2`), MtlMadNLP defaults |
 | Dense, `Float32` | GPU, `using AppleAccelerate`, model in `Metal.SharedStorage` |
