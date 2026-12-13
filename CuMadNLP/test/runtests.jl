@@ -3,9 +3,11 @@ using Test, CuMadNLP, MadNLPCore, MadCore, CUDA
 include(joinpath(pkgdir(MadNLPCore), "test", "gpu_frontend_suite.jl"))
 using .GPUFrontendSuite
 
-# cuDSS does not support element types such as Float32x2: SDSSolver handles them once SparseDirectSolver
-# (Julia 1.13) is loaded, which CuMadNLP itself does not do
-any(T -> !(T <: Union{Float32, Float64}), test_precisions((Float64,))) && @eval import SparseDirectSolver
+# CuMadNLP does not load SparseDirectSolver (it requires Julia 1.13): SDSSolver, which handles the element
+# types cuDSS does not support (such as Float32x2), works once a user loads it. Test SDSSolver when it is available.
+const HAS_SDS = VERSION >= v"1.13" && Base.find_package("SparseDirectSolver") !== nothing
+HAS_SDS && @eval import SparseDirectSolver
+const SOLVERS = HAS_SDS ? (CUDSSSolver, SDSSolver, LapackCUDASolver) : (CUDSSSolver, LapackCUDASolver)
 
 # cuDSS's options on HS15 under each preset, for models with elements of type T
 check_cudss_options(::Type{T}) where {T} = function (preset, lopt)
@@ -25,11 +27,11 @@ check_cudss_options(::Type{T}) where {T} = function (preset, lopt)
 end
 
 @testset "CuMadNLP" begin
-    @testset "$T" for T in test_precisions((Float64,))
+    @testset "$T" for T in filter(T -> HAS_SDS || T <: Union{Float32, Float64}, test_precisions((Float64,)))
         # cuDSS for the element types it supports, SparseDirectSolver.jl for others (Float32x2)
         cudss = T <: Union{Float32, Float64}
         test_gpu_frontend(
-            CuMadNLP, CuVector; T, backend = CUDA.CUDABackend, solvers = (CUDSSSolver, SDSSolver, LapackCUDASolver),
+            CuMadNLP, CuVector; T, backend = CUDA.CUDABackend, solvers = SOLVERS,
             sparse_solver = cudss ? CUDSSSolver : SDSSolver, functional = CUDA.functional(),
             check_linear_options = cudss ? check_cudss_options(T) : check_sds_options(T),
         )
