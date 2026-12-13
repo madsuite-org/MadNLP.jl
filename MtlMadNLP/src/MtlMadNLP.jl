@@ -17,6 +17,7 @@ import MadCore, MadNLPCore
 # GPUArrays is a trigger of MadCoreMetalExt, which defines the sparse matrix type.
 import GPUArrays, Metal
 using Metal: MtlVector, MetalBackend
+import PrecompileTools
 # SparseDirectSolver loads MadCoreSDSExt, which implements SDSSolver.
 import SparseDirectSolver
 import Krylov   # GMRES refinement (KrylovIterator) of ShiftedPreset
@@ -29,5 +30,17 @@ end
 using MadCore: SDSSolver
 export SDSSolver, MetalBackend
 
+# Solve small problems on the GPU during precompilation, so the solver's GPU code is cached
+# in this package image (needs a functional GPU at precompile time). Metal has no Float64.
+# `Metal.functional()` is false while precompiling (Metal skips its initialization then),
+# so check for Apple silicon instead; `_precompile_gpu` reports a failure as a warning.
+PrecompileTools.@compile_workload begin
+    if Sys.isapple() && Sys.ARCH === :aarch64
+        # Metal does not load MPSGraph while precompiling either, and the solver's sorts use
+        # it; Metal's own workload loads it the same way.
+        Metal.load_framework("MetalPerformanceShadersGraph")
+        MadNLPCore._precompile_gpu(MtlVector, Float32, "MtlMadNLP"; sizes = (100, 4096))
+    end
+end
 
 end # module
