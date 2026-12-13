@@ -1,5 +1,5 @@
 """
-    cuMadNLP
+    CuMadNLP
 
 Entry point of MadNLP on NVIDIA GPUs. Loads MadNLPCore with the GPU KKT systems of
 MadCore's GPU extensions and the cuSOLVER and cuDSS linear solvers. Models on `CuVector` are
@@ -7,7 +7,7 @@ solved by default with the augmented KKT system and cuDSS, after Ruiz scaling an
 shift of the factorized matrix, with GMRES refinement, the quality-function barrier rule and
 slack reset: the default preset, [`ShiftedPreset`](@ref).
 """
-module cuMadNLP
+module CuMadNLP
 
 import MadCore, MadNLPCore
 import CUDACore, CUDSS, cuBLAS, cuSOLVER, cuSPARSE

@@ -1,10 +1,10 @@
-using Test, mtlMadNLP, MadNLPCore, MadCore, Metal, LinearAlgebra, SparseArrays
+using Test, MtlMadNLP, MadNLPCore, MadCore, Metal, LinearAlgebra, SparseArrays
 
-@testset "mtlMadNLP" begin
+@testset "MtlMadNLP" begin
     @testset "Exports" begin
         @test SDSSolver === MadCore.SDSSolver
         @test madnlp === MadNLPCore.madnlp
-        @test mtlMadNLP.MetalBackend === Metal.MetalBackend
+        @test MtlMadNLP.MetalBackend === Metal.MetalBackend
         SDSExt = Base.get_extension(MadCore, :MadCoreSDSExt)
         @test MadCore.default_options(SDSSolver) isa SDSExt.SDSSolverOptions
         @test MadCore.input_type(SDSSolver) === :csc

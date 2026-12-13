@@ -1,13 +1,13 @@
-using Test, cuMadNLP, MadNLPCore, MadCore, CUDA
+using Test, CuMadNLP, MadNLPCore, MadCore, CUDA
 
-@testset "cuMadNLP" begin
+@testset "CuMadNLP" begin
     @testset "Exports and extensions" begin
         @test CUDSSSolver === MadCore.CUDSSSolver
         @test LapackCUDASolver === MadCore.LapackCUDASolver
         @test madnlp === MadNLPCore.madnlp
-        @test :CUDABackend in names(cuMadNLP)
-        @test cuMadNLP.CUDABackend === CUDA.CUDABackend
-        # cuMadNLP loads CUDA and CUDSS, so the GPU solvers of MadCore are available.
+        @test :CUDABackend in names(CuMadNLP)
+        @test CuMadNLP.CUDABackend === CUDA.CUDABackend
+        # CuMadNLP loads CUDA and CUDSS, so the GPU solvers of MadCore are available.
         @test MadCore.default_options(CUDSSSolver) isa MadCore.AbstractOptions
         @test MadCore.default_options(LapackCUDASolver) isa MadCore.AbstractOptions
         # the GPU defaults of MadNLPCoreGPUExt (preset and shifted-preset solver) apply to CuVector models

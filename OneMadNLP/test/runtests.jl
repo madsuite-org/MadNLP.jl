@@ -1,11 +1,11 @@
-using Test, oneMadNLP, MadNLPCore, MadCore, oneAPI
+using Test, OneMadNLP, MadNLPCore, MadCore, oneAPI
 
-@testset "oneMadNLP" begin
+@testset "OneMadNLP" begin
     @testset "Exports and extensions" begin
         @test LapackOneMKLSolver === MadCore.LapackOneMKLSolver
         @test SDSSolver === MadCore.SDSSolver
         @test madnlp === MadNLPCore.madnlp
-        @test oneMadNLP.oneAPIBackend === oneAPI.oneAPIBackend
+        @test OneMadNLP.oneAPIBackend === oneAPI.oneAPIBackend
         @test MadCore.default_options(LapackOneMKLSolver) isa MadCore.AbstractOptions
         SDSExt = Base.get_extension(MadCore, :MadCoreSDSExt)
         @test MadCore.default_options(SDSSolver) isa SDSExt.SDSSolverOptions

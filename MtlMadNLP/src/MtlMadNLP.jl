@@ -1,5 +1,5 @@
 """
-    mtlMadNLP
+    MtlMadNLP
 
 Entry point of MadNLP on Apple GPUs. Loads MadNLPCore with the GPU KKT systems of MadCore
 and SparseDirectSolver.jl. Models on `MtlVector` are solved with
@@ -11,7 +11,7 @@ Dense models are solved with `LapackCPUSolver`, which factorizes on the host. Lo
 AppleAccelerate to run it on Accelerate, and build dense models in `Metal.SharedStorage` to
 avoid copies to the host (see the Apple silicon tutorial).
 """
-module mtlMadNLP
+module MtlMadNLP
 
 import MadCore, MadNLPCore
 # GPUArrays is a trigger of MadCoreMetalExt, which defines the sparse matrix type.

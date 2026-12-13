@@ -151,7 +151,7 @@ The options of `linear_solver` for the KKT system `kkt_system` of `nlp` under `p
 options follow the matrix: the condensed system (`SparseCondensedKKTSystem`) is positive definite and
 factorized by Cholesky under any preset. Packages specialize it per preset only where the preset
 changes the factorization of the same matrix: the pivot-bounded LDLᵀ of `ShiftedPreset` and the
-pivoting LDLᵀ of `AugmentedPreset` on the augmented system (MadNLP for CHOLMOD, cuMadNLP for cuDSS,
+pivoting LDLᵀ of `AugmentedPreset` on the augmented system (MadNLP for CHOLMOD, CuMadNLP for cuDSS,
 the GPU extension of MadNLPCore for SparseDirectSolver.jl).
 """
 default_options(nlp::AbstractNLPModel, ::Type{<:AbstractPreset}, kkt_system, linear_solver) =

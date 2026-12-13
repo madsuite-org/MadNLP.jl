@@ -17,7 +17,7 @@ PrecompileTools.@setup_workload begin
                 MadNLPCore._precompile_linear_solver(CuVector{Float64}(undef, 0), LapackCUDASolver)
             end
         catch err
-            @warn "cuMadNLP: the CUDA precompile workload failed; GPU solves compile on first use" exception = (err, catch_backtrace())
+            @warn "CuMadNLP: the CUDA precompile workload failed; GPU solves compile on first use" exception = (err, catch_backtrace())
         end
     end
 end
