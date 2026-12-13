@@ -119,6 +119,8 @@ using Test, MadCore, SparseArrays, LinearAlgebra
         end
     end
 
+    include("syevd.jl")
+
     @testset "LapackCPUSolver" begin
         n = 12
         for T in (Float32, Float64), alg in (MadCore.BUNCHKAUFMAN, MadCore.LU, MadCore.QR, MadCore.EVD, MadCore.CHOLESKY)
