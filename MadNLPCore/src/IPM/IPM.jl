@@ -141,7 +141,9 @@ function build_solver(nlp::AbstractNLPModel{T,VT}, options::NamedTuple) where {T
 
     ipm_opt = options.interior_point
     logger = options.logger
-    @assert is_supported(ipm_opt.linear_solver, T)
+    is_supported(ipm_opt.linear_solver, T) ||
+        error("[options] The linear solver $(ipm_opt.linear_solver) does not support $T.\n"*
+              "Please choose one that does, e.g. linear_solver = LDLSolver, which supports any AbstractFloat.")
 
     cnt = MadNLPCounters(start_time = _now(), timer = create_timer(VT))
     cb = create_callback(
