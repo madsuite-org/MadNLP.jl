@@ -26,6 +26,18 @@ _get_info(M::LapackCPUSolver) = M.ws.info[]
 supports_bunchkaufman_inertia(::LapackCPUSolver) = true
 inertia_bunchkaufman(M::LapackCPUSolver) = inertia(M.fact, M.ws.ipiv, M.ws.info[])
 
+function _lapack_lda(A)
+    BLAS.chkstride1(A)
+    lda = stride(A, 2)
+    if lda < 0
+        throw(ArgumentError("LAPACK requires a nonnegative column stride"))
+    end
+    return max(1, lda)
+end
+
+# A Float32 workspace query can round down an integer too large to represent.
+_lapack_work_size(size) = round(BlasInt, nextfloat(size))
+
 for (potrf, potrs, getrf, getrs, sytrf, sytrs, geqrf, ormqr, trsv, syevd, T) in
     (
         (:spotrf_, :spotrs_, :sgetrf_, :sgetrs_, :ssytrf_, :ssytrs_, :sgeqrf_, :sormqr_, :strsv_, :ssyevd_, :Float32),
@@ -111,6 +123,10 @@ for (potrf, potrs, getrf, getrs, sytrf, sytrs, geqrf, ormqr, trsv, syevd, T) in
                           jobz, uplo, n, a, lda, w, work, lwork, iwork, liwork, info, 1, 1)
         end
 
+        function _syevd!(uplo, A::StridedMatrix{$T}, values, work, lwork, iwork, liwork, info)
+            return $syevd('V', uplo, size(A, 1), A, _lapack_lda(A), values, work, lwork, iwork, liwork, info)
+        end
+
         function setup_cholesky!(M::LapackCPUSolver{$T})
             return M
         end
@@ -180,25 +196,68 @@ for (potrf, potrs, getrf, getrs, sytrf, sytrs, geqrf, ormqr, trsv, syevd, T) in
             $trsv('U', 'N', 'N' , M.n, M.fact, M.n, x, one(BlasInt))
             return x
         end
-
-        function setup_evd!(M::LapackCPUSolver{$T})
-            resize!(M.tau, M.n)
-            resize!(M.Λ, M.n)
-            $syevd('V', 'L', M.n, M.fact, M.n, M.Λ, M.ws.work, M.ws.lwork, M.ws.iwork, M.ws.liwork, M.ws.info)
-            buffer_size_syevd = M.ws.work[1] |> BlasInt
-            buffer2_size_syevd = M.ws.iwork[1] |> BlasInt
-            M.ws.lwork = buffer_size_syevd
-            M.ws.liwork = buffer2_size_syevd
-            resize!(M.ws.work, M.ws.lwork)
-            resize!(M.ws.iwork, M.ws.liwork)
-            return M
-        end
-
-        function factorize_evd!(M::LapackCPUSolver{$T})
-            $syevd('V', 'L', M.n, M.fact, M.n, M.Λ, M.ws.work, M.ws.lwork, M.ws.iwork, M.ws.liwork, M.ws.info)
-            return M
-        end
     end
+end
+
+"""
+    SyevdWorkspace(A)
+
+Allocate the work arrays and eigenvalues for repeated divide-and-conquer
+eigendecompositions of real symmetric matrices of the same size and element
+type (`Float32` or `Float64`) as `A`. Construction does not read `A`.
+"""
+struct SyevdWorkspace{T}
+    values::Vector{T}
+    work::Vector{T}
+    iwork::Vector{BlasInt}
+    info::Base.RefValue{BlasInt}
+end
+
+function SyevdWorkspace(A::StridedMatrix{T}) where {T <: BlasReal}
+    n = LAPACK.checksquare(A)
+    ws = SyevdWorkspace(Vector{T}(undef, n), Vector{T}(undef, 1), Vector{BlasInt}(undef, 1), Ref{BlasInt}())
+    _size_syevd_work!(A, ws.values, ws.work, ws.iwork, ws.info)
+    return ws
+end
+
+function _size_syevd_work!(A, values, work, iwork, info)
+    _syevd!('L', A, values, work, -1, iwork, -1, info)
+    LAPACK.chklapackerror(info[])
+    resize!(work, _lapack_work_size(work[1]))
+    resize!(iwork, iwork[1])
+    return length(work), length(iwork)
+end
+
+"""
+    syevd!(ws::SyevdWorkspace, uplo, A) -> (values, A)
+
+Compute all eigenpairs of a real symmetric matrix using its upper (`'U'`) or
+lower (`'L'`) triangle. Overwrite `A` with the orthonormal eigenvectors, one
+per column. The eigenvalues are in ascending order and are overwritten by the
+next call with `ws`.
+"""
+function syevd!(ws::SyevdWorkspace{T}, uplo::Char, A::StridedMatrix{T}) where {T}
+    n = length(ws.values)
+    if size(A) != (n, n)
+        throw(DimensionMismatch("expected a $n × $n matrix, got $(size(A))"))
+    end
+    BLAS.chkuplo(uplo)
+    LAPACK.chkuplofinite(A, uplo)
+    _syevd!(uplo, A, ws.values, ws.work, length(ws.work), ws.iwork, length(ws.iwork), ws.info)
+    LAPACK.chklapackerror(ws.info[])
+    return ws.values, A
+end
+
+function setup_evd!(M::LapackCPUSolver{T}) where {T <: BlasReal}
+    resize!(M.tau, M.n)
+    resize!(M.Λ, M.n)
+    M.ws.lwork, M.ws.liwork = _size_syevd_work!(M.fact, M.Λ, M.ws.work, M.ws.iwork, M.ws.info)
+    return M
+end
+
+function factorize_evd!(M::LapackCPUSolver{T}) where {T <: BlasReal}
+    _syevd!('L', M.fact, M.Λ, M.ws.work, M.ws.lwork, M.ws.iwork, M.ws.liwork, M.ws.info)
+    return M
 end
 
 introduce(M::LapackCPUSolver) = "Lapack-CPU ($(M.opt.lapack_algorithm))"
