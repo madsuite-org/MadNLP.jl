@@ -1,6 +1,6 @@
 name = "OneMadNLP"
 uuid = "94de30a0-4b21-4ba4-8ea5-b699003ba2ad"
-version = "0.12.0"
+version = "0.12.1"
 
 [deps]
 Krylov = "ba0b0d4f-ebba-5204-a429-3ac8c609bfb7"
@@ -15,8 +15,8 @@ MadNLPCore = {path = "../MadNLPCore"}
 
 [compat]
 Krylov = "0.10"
-MadCore = "=0.12.0"
-MadNLPCore = "=0.12.0"
+MadCore = "=0.12.1"
+MadNLPCore = "=0.12.1"
 SparseDirectSolver = "0.4.1"
 Test = "1.10"
 julia = "1.13"
