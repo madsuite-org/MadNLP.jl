@@ -248,6 +248,7 @@ include("backsolve.jl")
 # dense solvers
 include("lapack_common.jl")
 include("lapack.jl")
+include("syevr.jl")
 
 # sparse solvers, implemented in package extensions
 include("markers.jl")

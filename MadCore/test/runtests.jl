@@ -120,6 +120,7 @@ using Test, MadCore, SparseArrays, LinearAlgebra
     end
 
     include("syevd.jl")
+    include("syevr.jl")
 
     @testset "LapackCPUSolver" begin
         n = 12

@@ -228,6 +228,15 @@ function _size_syevd_work!(A, values, work, iwork, info)
     return length(work), length(iwork)
 end
 
+function _check_eigen_input(A, uplo, n)
+    if size(A) != (n, n)
+        throw(DimensionMismatch("expected a $n × $n matrix, got $(size(A))"))
+    end
+    BLAS.chkuplo(uplo)
+    LAPACK.chkuplofinite(A, uplo)
+    return
+end
+
 """
     syevd!(ws::SyevdWorkspace, uplo, A) -> (values, A)
 
@@ -237,12 +246,7 @@ per column. The eigenvalues are in ascending order and are overwritten by the
 next call with `ws`.
 """
 function syevd!(ws::SyevdWorkspace{T}, uplo::Char, A::StridedMatrix{T}) where {T}
-    n = length(ws.values)
-    if size(A) != (n, n)
-        throw(DimensionMismatch("expected a $n × $n matrix, got $(size(A))"))
-    end
-    BLAS.chkuplo(uplo)
-    LAPACK.chkuplofinite(A, uplo)
+    _check_eigen_input(A, uplo, length(ws.values))
     _syevd!(uplo, A, ws.values, ws.work, length(ws.work), ws.iwork, length(ws.iwork), ws.info)
     LAPACK.chklapackerror(ws.info[])
     return ws.values, A
