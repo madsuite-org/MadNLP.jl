@@ -1,6 +1,6 @@
 name = "RocMadNLP"
 uuid = "ba41df3d-a82f-4c16-9206-08582776670d"
-version = "0.12.0"
+version = "0.12.1"
 
 [deps]
 AMDGPU = "21141c5a-9bdb-4563-92ae-f87d6854732e"
@@ -19,8 +19,8 @@ MadNLPCore = {path = "../MadNLPCore"}
 AMDGPU = "2.10"
 Krylov = "0.10"
 KrylovPreconditioners = "0.4.1"
-MadCore = "=0.12.0"
-MadNLPCore = "=0.12.0"
+MadCore = "=0.12.1"
+MadNLPCore = "=0.12.1"
 PrecompileTools = "1.2"
 SparseDirectSolver = "0.4.1"
 Test = "1.10"
