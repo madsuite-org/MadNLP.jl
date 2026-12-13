@@ -278,19 +278,19 @@ function test_extra()
     return
 end
 
-# A misspelled option set through MOI is reported even when the model is silent
-function test_unknown_option_warns_when_silent()
-    model = MadNLP.Optimizer()
-    MOI.set(model, MOI.Silent(), true)
-    MOI.set(model, MOI.RawOptimizerAttribute("max_itr"), 3)
-    x = MOI.add_variable(model)
-    MOI.set(model, MOI.ObjectiveSense(), MOI.MIN_SENSE)
-    f = (x - 1.0)^2
-    MOI.set(model, MOI.ObjectiveFunction{typeof(f)}(), f)
-    @test_logs (:warn, "The following options are ignored: max_itr") MOI.optimize!(model)
-    @test MOI.get(model, MOI.TerminationStatus()) == MOI.LOCALLY_SOLVED
-    return
-end
+    # A misspelled option set through MOI is reported even when the model is silent
+    function test_unknown_option_warns_when_silent()
+        model = MadNLP.Optimizer()
+        MOI.set(model, MOI.Silent(), true)
+        MOI.set(model, MOI.RawOptimizerAttribute("max_itr"), 3)
+        x = MOI.add_variable(model)
+        MOI.set(model, MOI.ObjectiveSense(), MOI.MIN_SENSE)
+        f = (x - 1.0)^2
+        MOI.set(model, MOI.ObjectiveFunction{typeof(f)}(), f)
+        @test_logs (:warn, "The following options are ignored: max_itr") MOI.optimize!(model)
+        @test MOI.get(model, MOI.TerminationStatus()) == MOI.LOCALLY_SOLVED
+        return
+    end
 
 # See issue #239 (https://github.com/MadNLP/MadNLP.jl/issues/239)
 function test_invalid_number_in_hessian_lagrangian()

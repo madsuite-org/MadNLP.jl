@@ -18,9 +18,11 @@ function parse_option_value(::Type{O}, key::Symbol, val) where {O}
         parse_option(T, val)
     catch err
         err isa Union{MethodError, InexactError, ArgumentError} || rethrow()
-        throw(ArgumentError(
-            "option `$key` takes a value of type $T; got $(repr(val)) of type $(typeof(val))",
-        ))
+        throw(
+            ArgumentError(
+                "option `$key` takes a value of type $T; got $(repr(val)) of type $(typeof(val))",
+            )
+        )
     end
 end
 
