@@ -156,7 +156,9 @@ end
 MadCore.default_options(::Type{SDSState}) = SDSSolverOptions()
 MadCore.set_permutation!(opt::SDSSolverOptions, perm) = (opt.sds_user_perm = perm; opt)
 MadCore.input_type(::Type{SDSState}) = :csc
-MadCore.is_supported(::Type{SDSState}, ::Type{T}) where {T <: Union{Float32, Float64}} = true
+# Float32 and Float64, and other real bits types (a double-single type such as MultiFloats'
+# Float32x2 on GPUs without Float64), which SparseDirectSolver factors with its own kernels
+MadCore.is_supported(::Type{SDSState}, ::Type{T}) where {T <: AbstractFloat} = isbitstype(T)
 
 MadCore.solver_type(::Type{MadCore.SDSSolver}) = SDSState
 

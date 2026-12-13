@@ -82,7 +82,7 @@ function _sparse_augmented_data(
     I = create_array(cb, Int32, aug_mat_length)
     J = create_array(cb, Int32, aug_mat_length)
     V = VT(undef, aug_mat_length)
-    fill!(V, zero(T))  # Need to initiate V to avoid NaN
+    fill!(V, zero(eltype(V)))  # Need to initiate V to avoid NaN
 
     offset = n_tot+n_jac+n_slack+n_hess+m
 
