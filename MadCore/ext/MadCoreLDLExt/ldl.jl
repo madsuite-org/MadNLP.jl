@@ -48,8 +48,9 @@ function inertia(M::LDLState)
     (m, n) = size(M.tril)
     LDLF.factorized(M.inner) || return (0, n, 0)
     (pos, zero, neg) = (0, 0, 0)
-    # The pivots, read from the field. `M.inner.D` goes through LDLFactorizations' `getproperty`, whose
-    # return type depends on the property name; it is not inferred even though the type of `M.inner`
+    # The pivots, read from the field. `M.inner.D` goes through
+    # `Base.getproperty(::LDLFactorization, ::Symbol)` in LDLFactorizations.jl, which returns a
+    # different type for each property name; it is not inferred even though the type of `M.inner`
     # is known, and `juliac --trim=safe` rejects the comparisons below (Julia 1.14).
     D = getfield(M.inner, :d)
     for i=1:n
