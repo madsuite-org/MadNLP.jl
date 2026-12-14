@@ -63,6 +63,13 @@ JuMP.optimize!(model)
 
 ```
 
+!!! note "Legacy nonlinear interface"
+    Write nonlinear models with `@objective`, `@constraint` and `@expression`, as above.
+    Since MadNLP 0.12.1, `MadNLP.Optimizer` does not support JuMP's legacy nonlinear interface
+    (`@NLobjective`, `@NLconstraint`, `@NLexpression` and `@NLparameter`): `optimize!` on such a
+    model throws "The solver does not support nonlinear problems". MadNLP 0.12.0 and earlier
+    accept both interfaces.
+
 MadNLP uses MathOptInterface's sparse reverse-mode AD backend by default.
 To choose another backend when constructing the JuMP model, use
 

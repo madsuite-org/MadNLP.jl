@@ -20,8 +20,8 @@ import KrylovPreconditioners   # sparse products with kept cuSPARSE plans (MadCo
 import CUDA
 
 using MadNLPCore
-for name in names(MadNLPCore)
-    name === :MadNLPCore && continue
+for name in MadNLPCore.reexported_names()
+    @eval import MadNLPCore: $name
     @eval export $name
 end
 using MadCore: LapackCUDASolver, CUDSSSolver

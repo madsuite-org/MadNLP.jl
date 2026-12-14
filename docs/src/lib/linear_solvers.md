@@ -57,6 +57,8 @@ LapackSolver
 lapack_workspace
 SyevdWorkspace
 syevd!
+SyevrWorkspace
+syevr!
 LapackCPUSolver
 LapackCUDASolver
 LapackROCmSolver
