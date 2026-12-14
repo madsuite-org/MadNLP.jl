@@ -19,8 +19,9 @@ catch
     false
 end
 
-# No CI runner has an Apple GPU: the Metal tests run where Metal and MtlMadNLP (Julia 1.13)
-# are installed by hand, as CUDA and AMDGPU are on their runners.
+# CI runs the Metal tests in job test-metal, on GitHub's hosted Apple-silicon runner, whose
+# virtualized GPU Metal.jl supports; elsewhere they run where Metal and MtlMadNLP (Julia 1.13)
+# are installed.
 const HAS_METAL = try
     using Metal, MtlMadNLP
     true
