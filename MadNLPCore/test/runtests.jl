@@ -60,6 +60,19 @@ struct MyLDL end
         end
     end
 
+    @testset "Solve in emulated double precision (GPUDouble32)" begin
+        using LDLFactorizations
+        include("doublefloats_shim.jl")   # until DoubleFloats releases its Float64 conversion
+        T = DoubleFloats.GPUDouble32
+        @testset "$kkt_system" for kkt_system in (MadNLPCore.SparseKKTSystem, MadNLPCore.SparseCondensedKKTSystem)
+            stats = madnlp(HS15Model(; T); linear_solver = LDLSolver, kkt_system, print_level = MadNLPCore.ERROR)
+            @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
+            @test eltype(stats.solution) === T
+            @test stats.solution ≈ [-0.79212, -1.26243] atol = 1e-4
+            @test stats.objective ≈ 360.37976 atol = 1e-4
+        end
+    end
+
     @testset "A NaN search direction ends the line search" begin
         using LDLFactorizations
         solver = MadNLPSolver(nlp; linear_solver = LDLSolver, print_level = MadNLPCore.ERROR)

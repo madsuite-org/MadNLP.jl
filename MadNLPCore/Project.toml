@@ -28,6 +28,7 @@ LDLFactorizations = "0.10"
 MadCore = "=0.12.1"
 GPUArraysCore = "0.2"
 MUMPS_seq_jll = "~500.900"
+DoubleFloats = "2"
 MultiFloats = "3"
 NLPModels = "0.21.9"
 OpenBLAS32_jll = "0.3"
@@ -37,10 +38,11 @@ julia = "1.10"
 [extras]
 ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
 MUMPS_seq_jll = "d7ed1dd3-d0ae-5e8e-bfb4-87a502085b8d"
+DoubleFloats = "497a8b3b-efae-58df-a0af-a86822472b78"
 MultiFloats = "bdf0d083-296b-4888-a5b6-7498122e68a5"
 OpenBLAS32_jll = "656ef2d0-ae68-5445-9ca0-591084a874a2"
 LDLFactorizations = "40e66cde-538c-5869-a4ad-c39174c6795b"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test", "ForwardDiff", "LDLFactorizations", "MUMPS_seq_jll", "MultiFloats", "OpenBLAS32_jll"]
+test = ["Test", "ForwardDiff", "LDLFactorizations", "MUMPS_seq_jll", "DoubleFloats", "MultiFloats", "OpenBLAS32_jll"]

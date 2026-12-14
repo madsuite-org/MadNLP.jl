@@ -23,6 +23,7 @@ MadCore = "=0.12.1"
 MadNLPCore = "=0.12.1"
 PrecompileTools = "1.2"
 Metal = "1.11"
+DoubleFloats = "2"
 MultiFloats = "3"
 NLPModels = "0.21"
 SparseArrays = "1.10"
@@ -32,10 +33,11 @@ julia = "1.13"
 
 [extras]
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+DoubleFloats = "497a8b3b-efae-58df-a0af-a86822472b78"
 MultiFloats = "bdf0d083-296b-4888-a5b6-7498122e68a5"
 NLPModels = "a4795742-8479-5a88-8948-cc11e1c8c1a6"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["LinearAlgebra", "MultiFloats", "NLPModels", "SparseArrays", "Test"]
+test = ["LinearAlgebra", "DoubleFloats", "MultiFloats", "NLPModels", "SparseArrays", "Test"]

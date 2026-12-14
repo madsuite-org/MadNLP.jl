@@ -10,8 +10,9 @@ module GPUFrontendSuite
 
 using Test, LinearAlgebra, SparseArrays
 import MadCore, MadNLPCore
-# Float32x2, the double-single type that emulates double precision with two Float32
+# Float32x2 and GPUDouble32, double-single types that emulate double precision with two Float32
 import MultiFloats
+include(joinpath(@__DIR__, "doublefloats_shim.jl"))   # until DoubleFloats releases its Float64 conversion
 
 export test_gpu_frontend, check_sds_options, test_sds_factorizations, test_precisions, parse_precision
 
@@ -19,8 +20,9 @@ export test_gpu_frontend, check_sds_options, test_sds_factorizations, test_preci
     test_precisions(default)
 
 The element types to run the GPU tests in: those listed in the environment variable
-`MADNLP_TEST_PRECISION`, separated by commas (`Float32`, `Float64` and `Float32x2`, the
-double-single type of MultiFloats.jl that emulates double precision with two `Float32`), or
+`MADNLP_TEST_PRECISION`, separated by commas (`Float32`, `Float64`, and the double-single types
+`Float32x2` of MultiFloats.jl and `GPUDouble32` of DoubleFloats.jl, which emulate double precision
+with two `Float32`), or
 `default` (a tuple of types) when it is unset. CI sets it per runner, as a GPU without native
 `Float64` (Intel Arc, Apple) runs `Float32` and `Float32x2` only.
 """
@@ -30,7 +32,10 @@ function test_precisions(default)
     return Tuple(map(parse_precision, strip.(split(s, ","))))
 end
 
-const PRECISIONS = Dict("Float32" => Float32, "Float64" => Float64, "Float32x2" => MultiFloats.Float32x2)
+const PRECISIONS = Dict(
+    "Float32" => Float32, "Float64" => Float64,
+    "Float32x2" => MultiFloats.Float32x2, "GPUDouble32" => DoubleFloats.GPUDouble32,
+)
 
 parse_precision(name) = get(PRECISIONS, name) do
     error("MADNLP_TEST_PRECISION: unknown precision $name (expected one of $(join(sort!(collect(keys(PRECISIONS))), ", ")))")
