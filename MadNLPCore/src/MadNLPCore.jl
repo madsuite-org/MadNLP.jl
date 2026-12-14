@@ -52,11 +52,12 @@ const NLPCORE_PUBLIC_NAMES = (
 @static if VERSION >= v"1.11"
     eval(Expr(:public, filter(n -> !Base.isexported(@__MODULE__, n), [NLPCORE_PUBLIC_NAMES..., MadCore.public_names()...])...))
 end
-# The names a GPU front-end package re-exports: the exports and the public names of MadNLPCore.
-# Listed explicitly because `names` includes public names only on Julia 1.11 and later.
-reexported_names() = Tuple(unique(Symbol[
-    filter(!=(:MadNLPCore), names(@__MODULE__))..., NLPCORE_PUBLIC_NAMES..., MadCore.public_names()...,
-]))
+# The names a GPU front-end package imports and re-exports: the exports and the public names of
+# MadNLPCore, listed explicitly because `names` includes public names only on Julia 1.11 and later.
+function reexported_names()
+    exported = filter(!=(:MadNLPCore), names(@__MODULE__))
+    return Tuple(unique(Symbol[exported..., NLPCORE_PUBLIC_NAMES..., MadCore.public_names()...]))
+end
 include("precompile_models.jl")
 
 madsuite(::Val{:madnlp}, args...; kwargs...) = madnlp(args...; kwargs...)
