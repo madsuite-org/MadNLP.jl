@@ -26,3 +26,9 @@ solve!
 
 Users can also define a termination criteria by using the `intermediate_callback` solver option.
 Besides termination, this is also useful for accessing the internal state of the solver and custom logging.
+The callback is called as `callback(solver, mode)` at each iteration (`mode` tells whether the
+solver is in its regular, restoration or robust phase), and the solver stops with
+`USER_REQUESTED_STOP` when it returns `false`. Any function with this signature can be passed:
+```julia
+madnlp(nlp; intermediate_callback = (solver, mode) -> solver.cnt.k < 10)
+```

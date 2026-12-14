@@ -1,0 +1,29 @@
+name = "OneMadNLP"
+uuid = "94de30a0-4b21-4ba4-8ea5-b699003ba2ad"
+version = "0.12.1"
+
+[deps]
+Krylov = "ba0b0d4f-ebba-5204-a429-3ac8c609bfb7"
+MadCore = "a65213e2-99b2-4dc2-8349-7a266ca2b67f"
+MadNLPCore = "38486723-7c71-48b9-ad12-dc22a86097e8"
+SparseDirectSolver = "dc8e0fd9-41f1-440b-9624-22817132f700"
+oneAPI = "8f75cd03-7ff8-4ecb-9b8f-daf728133b1b"
+
+[sources]
+MadCore = {path = "../MadCore"}
+MadNLPCore = {path = "../MadNLPCore"}
+
+[compat]
+Krylov = "0.10"
+MadCore = "=0.12.1"
+MadNLPCore = "=0.12.1"
+SparseDirectSolver = "0.4.1"
+Test = "1.10"
+julia = "1.13"
+oneAPI = "2.10"
+
+[extras]
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+
+[targets]
+test = ["Test"]

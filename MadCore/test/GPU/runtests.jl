@@ -6,23 +6,23 @@ import AMD, Metis  # load MadCoreAMDExt and MadCoreMetisExt (the orderings of kk
 # The GPU entry points set the option presets for GPU models; CI installs the one
 # matching the runner's GPU.
 const HAS_CUDA = try
-    using CUDA, CUDSS, cuMadNLP
+    using CUDA, CUDSS, CuMadNLP
     true
 catch
     false
 end
 
 const HAS_AMDGPU = try
-    using AMDGPU, rocMadNLP
+    using AMDGPU, RocMadNLP
     true
 catch
     false
 end
 
-# No CI runner has an Apple GPU: the Metal tests run where Metal and mtlMadNLP (Julia 1.13)
+# No CI runner has an Apple GPU: the Metal tests run where Metal and MtlMadNLP (Julia 1.13)
 # are installed by hand, as CUDA and AMDGPU are on their runners.
 const HAS_METAL = try
-    using Metal, mtlMadNLP
+    using Metal, MtlMadNLP
     true
 catch
     false
@@ -32,6 +32,7 @@ end
     include("cpu_test.jl")
     include("gpu_test.jl")
     include("timer_test.jl")
+    include("spmv_test.jl")
     include("augmented_transfer_test.jl")
     if HAS_CUDA && CUDA.functional()
         test_augmented_transfer(CuArray, MadCore.LapackCUDASolver)

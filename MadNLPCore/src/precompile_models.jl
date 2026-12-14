@@ -119,7 +119,7 @@ function _precompile_linear_solver(like::AbstractVector, linear_solver; fixed = 
     return nothing
 end
 
-# The HS15 test problem, used by the workloads of MadNLP, cuMadNLP and rocMadNLP and by the
+# The HS15 test problem, used by the workloads of MadNLP, CuMadNLP and RocMadNLP and by the
 # tests. With `dense = true` the model declares a dense Jacobian and Hessian, so MadNLP
 # selects a dense KKT system.
 struct HS15Model{T} <: NLPModels.AbstractNLPModel{T,Vector{T}}

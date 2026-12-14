@@ -148,6 +148,10 @@ for T in (:Float32, :Float64)
     @eval is_supported(::Type{<:AbstractLapackSolver}, ::Type{$T}) = true
 end
 
+# A pivot of the factorization is exactly zero, the matrix is not positive definite with
+# `CHOLESKY` or the eigenvalues did not converge with `EVD`.
+is_factorized(M::AbstractLapackSolver) = _get_info(M) == 0
+
 is_inertia(::AbstractLapackSolver) = false
 is_inertia(::AbstractLapackSolver{T, CHOLESKY}) where {T} = true
 is_inertia(::AbstractLapackSolver{T, EVD}) where {T} = true

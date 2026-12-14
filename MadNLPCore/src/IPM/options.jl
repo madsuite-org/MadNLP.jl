@@ -35,8 +35,9 @@ pivots bounded, after Ruiz scaling and with a dual shift (both 1e-10 in `Float64
 [`preset_perturbation`](@ref MadNLPCore.preset_perturbation)), each solve refined by GMRES on the
 unshifted system, with the quality-function barrier rule (`QualityFunctionUpdate(sigma_max = 2,
 mu_decrease_max = 10, mu_min = 1e-3 tol)`) and slack reset. On the host the factorization is CHOLMOD's (MUMPS without
-Julia's GPL libraries), on an NVIDIA GPU cuDSS's; GMRES needs the Krylov package, without which a
-solve is refined by Richardson iterations. The options beyond the linear solver apply to
+Julia's GPL libraries), on an NVIDIA GPU cuDSS's. The GMRES refinement (`KrylovIterator`) needs Krylov, which
+MadNLP and the GPU packages always load; with MadNLPCore alone and Krylov not loaded, a solve
+is refined by Richardson iterations instead. The options beyond the linear solver apply to
 `SparseKKTSystem` only. On AMD, Intel and Apple GPUs the factorization is SparseDirectSolver.jl's
 LDLᵀ with diagonal pivoting inside each front, after matching, with the same pivot bound and two
 steps of iterative refinement in the solver.
@@ -151,7 +152,7 @@ The options of `linear_solver` for the KKT system `kkt_system` of `nlp` under `p
 options follow the matrix: the condensed system (`SparseCondensedKKTSystem`) is positive definite and
 factorized by Cholesky under any preset. Packages specialize it per preset only where the preset
 changes the factorization of the same matrix: the pivot-bounded LDLᵀ of `ShiftedPreset` and the
-pivoting LDLᵀ of `AugmentedPreset` on the augmented system (MadNLP for CHOLMOD, cuMadNLP for cuDSS,
+pivoting LDLᵀ of `AugmentedPreset` on the augmented system (MadNLP for CHOLMOD, CuMadNLP for cuDSS,
 the GPU extension of MadNLPCore for SparseDirectSolver.jl).
 """
 default_options(nlp::AbstractNLPModel, ::Type{<:AbstractPreset}, kkt_system, linear_solver) =
@@ -167,7 +168,7 @@ __Primary options__||
 tol                            | 1e-8                 | termination tolerance on KKT residual
 callback                       | [`SparseCallback`](@ref) | type of callback (`SparseCallback` or `DenseCallback`)
 kkt\\_system                   | [`SparseKKTSystem`](@ref) | type of primal-dual KKT system
-linear\\_solver                | `DummySolver` (`MumpsSolver` with MadNLP) | linear solver used for solving primal-dual KKT system; `CHOLMODSolver` under `ShiftedPreset` with MadNLP
+linear\\_solver                | `DummySolver` (`MumpsSolver` with MadNLP) | linear solver used for solving primal-dual KKT system; `CHOLMODSolver` under `ShiftedPreset` with MadNLP; `LapackCPUSolver` with a dense KKT system
 preset                         | [`AugmentedPreset`](@ref) | set of options chosen together for a sparse model (an `AbstractPreset`): `AugmentedPreset`, `ShiftedPreset` (the default on a GPU) or `CondensedPreset`; options given explicitly take precedence
 dense\\_row\\_fallback           | `true`               | under `CondensedPreset`, solve a model whose condensed matrix would be dense or far larger than the augmented one (`dense_row_abs`, `dense_row_rel`, `dense_fill_rel`) with `ShiftedPreset`
 ||
@@ -176,7 +177,7 @@ __General options__||
 rethrow\\_error                | true                 | rethrow any error encountered during the algorithm
 disable\\_garbage\\_collector  | false                | disable garbage collector in MadNLP
 blas\\_num\\_threads           | 1                    | number of threads to use in the BLAS backend
-iterator                       | `RichardsonIterator` | iterative refinement method used to solve the KKT system; `KrylovIterator` under `ShiftedPreset` where Krylov is loaded
+iterator                       | `RichardsonIterator` | iterative refinement method used to solve the KKT system; `KrylovIterator` under `ShiftedPreset`
 intermediate\\_callback        | `NoUserCallback()`   | intermediate callback called at each IPM iteration
 kkt\\_options                  | `Dict{Symbol,Any}()` | additional options passed to `create_kkt_system`
 kkt\\_scaler                   | `NoScaler()`         | scaling of the matrix factorized by a sparse KKT system (an `AbstractScaler`); `RuizScaler()` under `ShiftedPreset` and `CondensedPreset`
@@ -431,7 +432,7 @@ function MadNLPOptions{T}(
     dense_callback = is_dense_callback(nlp),
     callback = dense_callback ? DenseCallback : SparseCallback,
     kkt_system = dense_callback ? DenseCondensedKKTSystem : preset_kkt_system(preset),
-    linear_solver = dense_callback ? default_dense_solver(nlp) :
+    linear_solver = (dense_callback || kkt_system <: AbstractDenseKKTSystem) ? default_dense_solver(nlp) :
         preset <: Union{ShiftedPreset, CondensedPreset} && kkt_system <: Union{SparseKKTSystem, SparseCondensedKKTSystem} ? shifted_sparse_solver(nlp) : default_sparse_solver(nlp),
     tol = get_tolerance(T,kkt_system)
 ) where {T}

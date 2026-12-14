@@ -55,6 +55,10 @@ library of the GPU. All use the same solver type, whose workspace selects the li
 ```@docs
 LapackSolver
 lapack_workspace
+SyevdWorkspace
+syevd!
+SyevrWorkspace
+syevr!
 LapackCPUSolver
 LapackCUDASolver
 LapackROCmSolver

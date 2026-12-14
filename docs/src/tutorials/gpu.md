@@ -3,17 +3,13 @@
 ```@meta
 CurrentModule = MadNLP
 ```
-```@setup gpu
-using NLPModels
-using MadNLP
-```
 
 MadNLP supports the solution of large-scale optimization problems
 on the GPU, [with significant speedups reported on some instances](https://arxiv.org/html/2405.14236v2).
 In this tutorial, we show how to solve a nonlinear program on a NVIDIA GPU. We start
-by importing cuMadNLP:
+by importing CuMadNLP:
 ```@example gpu
-using cuMadNLP
+using CuMadNLP
 using CUDA
 
 ```
@@ -66,7 +62,7 @@ nlp = airport_model(Float64, CUDABackend())
 ```
 By passing a `CUDABackend()`, we make sure that all the attributes in `nlp` are instantiated on the GPU. E.g., the initial point becomes a `CuVector`:
 ```@example gpu
-NLPModels.get_x0(nlp)
+nlp.meta.x0
 ```
 
 !!! info
@@ -131,8 +127,8 @@ results = madnlp(
     nlp;
     linear_solver=CUDSSSolver,
     kkt_system=HybridKKT.HybridCondensedKKTSystem,
-    equality_treatment=MadNLP.EnforceEquality,
-    fixed_variable_treatment=MadNLP.MakeParameter,
+    equality_treatment=EnforceEquality,
+    fixed_variable_treatment=MakeParameter,
 )
 ```
 
@@ -151,7 +147,7 @@ nlp_cpu = airport_model(Float64, nothing)
 ```
 You can wrap it on the GPU using:
 ```@example gpu
-nlp_wrapped = MadNLP.SparseWrapperModel(CuArray, nlp_cpu)
+nlp_wrapped = SparseWrapperModel(CuArray, nlp_cpu)
 ```
 Then, we proceed as above to call MadNLP:
 ```@example gpu
@@ -169,7 +165,7 @@ This is demonstrated in the following example:
 ```julia
 using CUDA
 using JuMP
-using MadNLP, cuMadNLP
+using MadNLP, CuMadNLP
 
 model = Model(MadNLP.Optimizer)
 @variable(model, x1 <= 0.5)

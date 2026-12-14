@@ -41,6 +41,8 @@ struct MyLDL end
         using MUMPS_seq_jll, OpenBLAS32_jll
         stats = madnlp(nlp; linear_solver = MumpsSolver, print_level = MadNLPCore.ERROR)
         @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
+        # MUMPS has no BigFloat: the error names the solver and the precision
+        @test_throws "MumpsSolver does not support BigFloat" madnlp(HS15Model(T = BigFloat); linear_solver = MumpsSolver, print_level = MadNLPCore.ERROR)
     end
 
     @testset "Any type selects a linear solver" begin
@@ -127,6 +129,13 @@ struct MyLDL end
             linear_solver = LapackCPUSolver,
             print_level = MadNLPCore.ERROR,
         )
+        @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
+    end
+
+    # HS15 has sparse callbacks: without `linear_solver`, a dense KKT system still needs a dense solver
+    @testset "Dense KKT system without linear_solver: $kkt" for kkt in (MadNLPCore.DenseKKTSystem, MadNLPCore.DenseCondensedKKTSystem)
+        @test MadNLPOptions{Float64}(nlp; kkt_system = kkt).linear_solver === LapackCPUSolver
+        stats = madnlp(nlp; kkt_system = kkt, print_level = MadNLPCore.ERROR)
         @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
     end
 

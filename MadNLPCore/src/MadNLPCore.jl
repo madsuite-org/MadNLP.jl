@@ -17,7 +17,10 @@ import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIt
     UserCallbackRobust, blas_num_threads, create_timer, default_dense_solver,
     has_constraints, is_dense_callback, is_valid, mul_hess_blk!, parse_option,
     set_blas_num_threads, timer_flush!, _now, _reset_regions!, attach_counters!,
-    inertia_retry!, get_kkt, input_type, is_inertia, should_regularize_dual, get_iterator
+    inertia_retry!, get_kkt, input_type, is_inertia, should_regularize_dual, get_iterator,
+    # moved to MadCore with the merged reductions of each phase (#736)
+    get_theta, get_varphi, get_varphi_d, get_rel_search_norm, get_barrier_term,
+    get_convergence_values, get_line_search_values, get_trial_values, get_quality_steps, get_quality_compl
 import NLPModels: AbstractNLPModel, get_x0, obj
 import Printf: @sprintf
 
@@ -49,6 +52,11 @@ const NLPCORE_PUBLIC_NAMES = (
 @static if VERSION >= v"1.11"
     eval(Expr(:public, filter(n -> !Base.isexported(@__MODULE__, n), [NLPCORE_PUBLIC_NAMES..., MadCore.public_names()...])...))
 end
+# The names a GPU front-end package re-exports: the exports and the public names of MadNLPCore.
+# Listed explicitly because `names` includes public names only on Julia 1.11 and later.
+reexported_names() = Tuple(unique(Symbol[
+    filter(!=(:MadNLPCore), names(@__MODULE__))..., NLPCORE_PUBLIC_NAMES..., MadCore.public_names()...,
+]))
 include("precompile_models.jl")
 
 madsuite(::Val{:madnlp}, args...; kwargs...) = madnlp(args...; kwargs...)
