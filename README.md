@@ -39,8 +39,7 @@ For GPUs, install `CuMadNLP` (NVIDIA), `RocMadNLP` (AMD), `OneMadNLP` (Intel) or
 [installation page](https://madsuite-org.github.io/MadNLP.jl/dev/installation/). They do
 not load MadNLP, so load it as well to solve a model on the CPU or to use JuMP. The HSL
 linear solvers are available in MadNLP once a licensed HSL library is installed; the
-Pardiso and Krylov.jl solvers become available when Pardiso.jl or Krylov.jl is loaded
-alongside MadNLP. The fill-reducing orderings of the option `kkt_ordering`, which replace the
+Pardiso solvers become available when Pardiso.jl is loaded alongside MadNLP. The fill-reducing orderings of the option `kkt_ordering`, which replace the
 ordering of every linear solver, become available when Metis.jl (`MetisOrdering()`) or AMD.jl
 (`AMDOrdering()`) is loaded.
 

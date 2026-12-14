@@ -35,8 +35,9 @@ pivots bounded, after Ruiz scaling and with a dual shift (both 1e-10 in `Float64
 [`preset_perturbation`](@ref MadNLPCore.preset_perturbation)), each solve refined by GMRES on the
 unshifted system, with the quality-function barrier rule (`QualityFunctionUpdate(sigma_max = 2,
 mu_decrease_max = 10, mu_min = 1e-3 tol)`) and slack reset. On the host the factorization is CHOLMOD's (MUMPS without
-Julia's GPL libraries), on an NVIDIA GPU cuDSS's; GMRES needs the Krylov package, without which a
-solve is refined by Richardson iterations. The options beyond the linear solver apply to
+Julia's GPL libraries), on an NVIDIA GPU cuDSS's. The GMRES refinement (`KrylovIterator`) needs Krylov, which
+MadNLP and the GPU packages always load; with MadNLPCore alone and Krylov not loaded, a solve
+is refined by Richardson iterations instead. The options beyond the linear solver apply to
 `SparseKKTSystem` only. On AMD, Intel and Apple GPUs the factorization is SparseDirectSolver.jl's
 LDLᵀ with diagonal pivoting inside each front, after matching, with the same pivot bound and two
 steps of iterative refinement in the solver.
@@ -176,7 +177,7 @@ __General options__||
 rethrow\\_error                | true                 | rethrow any error encountered during the algorithm
 disable\\_garbage\\_collector  | false                | disable garbage collector in MadNLP
 blas\\_num\\_threads           | 1                    | number of threads to use in the BLAS backend
-iterator                       | `RichardsonIterator` | iterative refinement method used to solve the KKT system; `KrylovIterator` under `ShiftedPreset` where Krylov is loaded
+iterator                       | `RichardsonIterator` | iterative refinement method used to solve the KKT system; `KrylovIterator` under `ShiftedPreset`
 intermediate\\_callback        | `NoUserCallback()`   | intermediate callback called at each IPM iteration
 kkt\\_options                  | `Dict{Symbol,Any}()` | additional options passed to `create_kkt_system`
 kkt\\_scaler                   | `NoScaler()`         | scaling of the matrix factorized by a sparse KKT system (an `AbstractScaler`); `RuizScaler()` under `ShiftedPreset` and `CondensedPreset`
