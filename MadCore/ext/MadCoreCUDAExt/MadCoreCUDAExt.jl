@@ -35,8 +35,11 @@ include("timer.jl")
 
 MadCore.solver_type(::Type{MadCore.LapackCUDASolver}) = MadCore.LapackSolver
 
-# Default linear solvers of models on NVIDIA GPUs (cuDSS needs CUDSS loaded).
-MadCore.default_sparse_solver(::MadCore.AbstractNLPModel{T, <:CuVector{T}}) where {T} = MadCore.CUDSSSolver
+# Default linear solvers of models on NVIDIA GPUs: cuDSS (CUDSS loaded) for the element types it
+# supports, SparseDirectSolver.jl (SparseDirectSolver loaded) for others, such as MultiFloats'
+# Float32x2. CuMadNLP loads both.
+MadCore.default_sparse_solver(::MadCore.AbstractNLPModel{T, <:CuVector{T}}) where {T} =
+    T <: Union{Float32, Float64} ? MadCore.CUDSSSolver : MadCore.SDSSolver
 MadCore.default_dense_solver(::MadCore.AbstractNLPModel{T, <:CuVector{T}}) where {T} = MadCore.LapackCUDASolver
 
 end

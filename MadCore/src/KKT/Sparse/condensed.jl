@@ -295,7 +295,7 @@ function build_condensed_aug_symbolic end
     )
     colptr = fill!(
         similar(nonzeros(H), Ti, size(H, 1) + 1),
-        one(Tv)
+        one(Ti)
     )
 
     n = size(H,2)
@@ -395,6 +395,17 @@ function _get_sparse_csc(dims, colptr, rowval, nzval)
         nzval
     )
 end
+
+"""
+    _csc_mul!(y, tA, colptr, rowval, nzval, dims, x, alpha, beta)
+
+`y = alpha * op(A) * x + beta * y` for the matrix `A` of size `dims` stored in compressed columns
+on a GPU, where `op(A)` is `A` (`tA == 'N'`) or its transpose (`'T'`, `'C'`). MadCore's GPU
+extension implements it with kernels that work for any real bits type. The backend extensions
+call it for the element types the vendor library does not multiply, such as MultiFloats'
+`Float32x2`.
+"""
+function _csc_mul! end
 
 function _first_and_last_col(sym2,ptr2)
     first= sym2[1][2]
