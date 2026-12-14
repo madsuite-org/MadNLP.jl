@@ -30,8 +30,10 @@ function PrecompileChainModel(n::Int, like::AbstractVector{T}; fixed::Bool = fal
     return PrecompileChainModel(meta, NLPModels.Counters(), _device(like, jrows), _device(like, jcols))
 end
 
-NLPModels.obj(m::PrecompileChainModel, x::AbstractVector) = sum(abs2, x .- 0.3)
-NLPModels.grad!(m::PrecompileChainModel, x::AbstractVector, g::AbstractVector) = (g .= 2 .* (x .- 0.3); g)
+# Constants are converted to T, so Float32 models run no Float64 code (Metal has no Float64).
+NLPModels.obj(m::PrecompileChainModel{T}, x::AbstractVector) where {T} = sum(abs2, x .- T(0.3))
+NLPModels.grad!(m::PrecompileChainModel{T}, x::AbstractVector, g::AbstractVector) where {T} =
+    (g .= 2 .* (x .- T(0.3)); g)
 function NLPModels.cons!(m::PrecompileChainModel, x::AbstractVector, c::AbstractVector)
     n = length(x)
     c .= view(x, 1:n-1) .^ 2 .+ view(x, 2:n) .^ 2 .- 1
@@ -62,10 +64,10 @@ function NLPModels.hess_structure!(m::PrecompileChainModel, I::AbstractVector, J
     I .= 1:n; J .= 1:n
     return I, J
 end
-function NLPModels.hess_coord!(m::PrecompileChainModel, x::AbstractVector, y::AbstractVector,
-                               H::AbstractVector; obj_weight = 1.0)
+function NLPModels.hess_coord!(m::PrecompileChainModel{T}, x::AbstractVector, y::AbstractVector,
+                               H::AbstractVector; obj_weight = one(T)) where {T}
     n = length(x)
-    H .= 2 * obj_weight
+    H .= 2 * T(obj_weight)
     view(H, 1:n-1) .+= 2 .* y
     view(H, 2:n) .+= 2 .* y
     return H
@@ -227,4 +229,46 @@ function NLPModels.hess_dense!(nlp::HS15Model{T}, x, y, H::AbstractMatrix; obj_w
     H[2, 2] += y[2] * T(2)
     H[1, 2] = H[2, 1]
     return H
+end
+
+"""
+    _precompile_gpu(VT, T, pkg; sizes = (100, 20000), presets = (ShiftedPreset, AugmentedPreset, CondensedPreset), linear_solvers = ())
+
+The precompile workload of a GPU bundle (`pkg`, a name for the warnings): solve HS15 and the
+problems of [`_precompile_solves`](@ref) on arrays of type `VT{T}` (the first of `presets`
+at every one of `sizes`, the others at the first), and run [`_precompile_linear_solver`](@ref)
+for each of `linear_solvers`. A bundle calls this inside `@compile_workload` when its GPU
+is usable, so the GPU code compiled here is cached in the bundle's package image. Each
+step that fails (an unsupported routine, device busy, out of memory) is reported as a
+warning and the remaining steps still run; GPU code of a failed step compiles on first use.
+"""
+function _precompile_gpu(
+        ::Type{VT}, ::Type{T}, pkg::String; sizes = (100, 20000),
+        presets = (ShiftedPreset, AugmentedPreset, CondensedPreset), linear_solvers = (),
+    ) where {VT, T}
+    like = VT{T}(undef, 0)
+    _precompile_step(pkg, "HS15") do
+        madnlp(MadCore.SparseWrapperModel(VT, HS15Model(; T)); print_level = ERROR)
+    end
+    # The entry point a script's `madnlp(model; print_level)` call compiles (`model` is
+    # `@nospecialize`). A call from this function does not keep it in the package image.
+    precompile(Core.kwcall, (@NamedTuple{print_level::MadCore.LogLevels}, typeof(madnlp), AbstractNLPModel))
+    for (k, preset) in enumerate(presets)
+        _precompile_step(pkg, string(preset)) do
+            _precompile_solves(like; sizes = k == 1 ? sizes : sizes[1:1], presets = (preset,))
+        end
+    end
+    for linear_solver in linear_solvers
+        _precompile_step(() -> _precompile_linear_solver(like, linear_solver), pkg, string(linear_solver))
+    end
+    return nothing
+end
+
+function _precompile_step(f, pkg::String, step::String)
+    try
+        f()
+    catch err
+        Base.@warn "$pkg: the GPU precompile step $step failed; its GPU code compiles on first use" exception = (err, catch_backtrace())
+    end
+    return nothing
 end
