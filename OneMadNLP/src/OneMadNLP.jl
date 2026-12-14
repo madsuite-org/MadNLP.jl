@@ -16,8 +16,8 @@ import SparseDirectSolver
 import Krylov   # GMRES refinement (KrylovIterator) of ShiftedPreset
 
 using MadNLPCore
-for name in names(MadNLPCore)
-    name === :MadNLPCore && continue
+for name in MadNLPCore.reexported_names()
+    @eval import MadNLPCore: $name
     @eval export $name
 end
 using MadCore: LapackOneMKLSolver, SDSSolver

@@ -129,7 +129,7 @@ using AppleAccelerate, Metal, MtlMadNLP
 
 x0 = Metal.zeros(Float32, n; storage = Metal.SharedStorage)   # or mtl(x; storage = Metal.SharedStorage)
 nlp = build_dense_model(x0)  # every array MadNLP allocates inherits the storage of the model
-results = madnlp(nlp; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseCondensedKKTSystem, tol = 1f-4)
+results = madnlp(nlp; callback = DenseCallback, kkt_system = DenseCondensedKKTSystem, tol = 1f-4)
 ```
 On dense QPs with 250 to 2000 variables, shared storage was 1.1–1.5× faster than private storage.
 To make shared storage the default for all Metal arrays, run `Metal.set_default_storage!(Metal.SharedStorage)`
