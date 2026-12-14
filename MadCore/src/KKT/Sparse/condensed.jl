@@ -225,6 +225,9 @@ end
 hess_op(kkt::Union{SparseKKTSystem, SparseCondensedKKTSystem}, transa::Char = 'N') = transa == 'N' ? kkt.ops.hess : kkt.ops.hess_t
 jac_op(kkt::Union{SparseKKTSystem, SparseCondensedKKTSystem}, transa::Char = 'N') = transa == 'N' ? kkt.ops.jac : kkt.ops.jac_t
 
+# through the KKT system's operator, which a GPU backend may make (see `operator`)
+jtprod!(y::AbstractVector, kkt::SparseKKTSystem, x::AbstractVector) = mul!(y, jac_op(kkt, 'T'), x)
+
 function jtprod!(y::AbstractVector, kkt::SparseCondensedKKTSystem, x::AbstractVector)
     n = size(kkt.hess_com, 1)
     mul!(view(y, 1:n), jac_op(kkt, 'T'), x)

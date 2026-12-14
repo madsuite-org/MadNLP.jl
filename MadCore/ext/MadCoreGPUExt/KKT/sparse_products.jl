@@ -44,7 +44,7 @@ end
     @inbounds y[j] = beta0 ? alpha * s : alpha * s + beta * y[j]
 end
 
-function MadCore._csc_mul!(y::AbstractGPUVector{T}, tA::AbstractChar, colptr, rowval, nzval, dims, x, alpha::Number, beta::Number) where {T}
+function MadCore._csc_mul!(y::AbstractVector{T}, tA::AbstractChar, colptr, rowval, nzval, dims, x, alpha::Number, beta::Number) where {T}
     m, n = dims
     backend = get_backend(y)
     if tA == 'N'
@@ -58,4 +58,32 @@ function MadCore._csc_mul!(y::AbstractGPUVector{T}, tA::AbstractChar, colptr, ro
         throw(ArgumentError("unsupported operation $tA on a sparse matrix with element type $T"))
     end
     return y
+end
+
+# The element types the vendor sparse libraries multiply (cuSPARSE, rocSPARSE, oneMKL).
+const VendorSparseEltype = Union{Float16, Float32, Float64, ComplexF32, ComplexF64}
+
+"""
+    CSCKernelOperator
+
+A GPU sparse matrix in compressed columns, or its transpose, applied by `MadCore._csc_mul!`:
+the operator the sparse KKT systems use (`MadCore.operator`) for element types the vendor
+library does not multiply.
+"""
+struct CSCKernelOperator{M}
+    A::M
+    transa::Char
+end
+function LinearAlgebra.mul!(y::AbstractVector, op::CSCKernelOperator, x::AbstractVector, alpha::Number, beta::Number)
+    A = op.A
+    return MadCore._csc_mul!(y, op.transa, A.colPtr, A.rowVal, A.nzVal, size(A), x, alpha, beta)
+end
+LinearAlgebra.mul!(y::AbstractVector, op::CSCKernelOperator, x::AbstractVector) = mul!(y, op, x, true, false)
+
+# A GPU sparse matrix of an element type the vendor library multiplies keeps the vendor product
+# (through KrylovPreconditioners' operator when it is loaded); any other element type is applied
+# by MadCore's kernels.
+function MadCore.operator(A::AbstractGPUSparseMatrixCSC{T}, transa::Char) where {T}
+    T <: VendorSparseEltype && return invoke(MadCore.operator, Tuple{AbstractSparseMatrix, Char}, A, transa)
+    return CSCKernelOperator(A, transa)
 end

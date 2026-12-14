@@ -86,6 +86,10 @@ function LinearAlgebra.mul!(
     return y
 end
 
+# The sparse KKT systems apply this matrix through the `mul!` methods above, for every element
+# type (it keeps its own compressed row view), not through the GPU extension's kernel operator.
+MadCore.operator(A::MtlSparseMatrixCSC, transa::Char) = invoke(MadCore.operator, Tuple{Any, Char}, A, transa)
+
 # Metal sorts plain numbers only. The symbolic setup sorts vectors of tuples once, on the host.
 MadCore._sort_tuples!(v::MtlVector; kw...) = (length(v) > 0 && copyto!(v, sort!(Array(v); kw...)); v)
 MadCore._sortperm_tuples(v::MtlVector; kw...) = MtlVector(sortperm(Array(v); kw...))

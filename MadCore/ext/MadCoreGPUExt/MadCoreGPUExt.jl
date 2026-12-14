@@ -1,7 +1,7 @@
 module MadCoreGPUExt
 
 import LinearAlgebra
-import SparseArrays: SparseMatrixCSC, nonzeros, nnz, getcolptr, rowvals
+import SparseArrays: SparseMatrixCSC, AbstractSparseMatrix, nonzeros, nnz, getcolptr, rowvals
 import LinearAlgebra: Symmetric, mul!, norm, dot
 
 # GPU abstractions

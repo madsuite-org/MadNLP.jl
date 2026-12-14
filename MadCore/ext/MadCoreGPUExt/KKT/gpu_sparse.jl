@@ -170,8 +170,8 @@ function MadCore.mul!(
     )
 
     # Jacobian coupling
-    MadCore.mul!(wx, kkt.jac_com', xz, alpha, one(T))
-    MadCore.mul!(wz, kkt.jac_com, xx, alpha, beta)
+    MadCore.mul!(wx, MadCore.jac_op(kkt, 'T'), xz, alpha, one(T))
+    MadCore.mul!(wz, MadCore.jac_op(kkt), xx, alpha, beta)
 
     return MadCore.kktmul!(
         w,
@@ -196,8 +196,8 @@ function MadCore.mul_hess_blk!(
     wxx = @view(wx[1:n])
     tx = @view(t[1:n])
 
-    MadCore.mul!(wxx, kkt.hess_com, tx, one(T), zero(T))
-    MadCore.mul!(wxx, kkt.hess_com', tx, one(T), one(T))
+    MadCore.mul!(wxx, MadCore.hess_op(kkt), tx, one(T), zero(T))
+    MadCore.mul!(wxx, MadCore.hess_op(kkt, 'T'), tx, one(T), one(T))
     if !isempty(kkt.ext.diag_map_to)
         backend = get_backend(wx)
         _diag_operation_kernel!(backend)(
@@ -227,8 +227,8 @@ function MadCore.mul_hess_blk!(
     wxx = @view(wx[1:n])
     tx = @view(t[1:n])
 
-    MadCore.mul!(wxx, kkt.hess_com, tx, one(T), zero(T))
-    MadCore.mul!(wxx, kkt.hess_com', tx, one(T), one(T))
+    MadCore.mul!(wxx, MadCore.hess_op(kkt), tx, one(T), zero(T))
+    MadCore.mul!(wxx, MadCore.hess_op(kkt, 'T'), tx, one(T), one(T))
     backend = get_backend(wx)
     _sub_tril_diag_kernel!(backend)(
         wxx,
