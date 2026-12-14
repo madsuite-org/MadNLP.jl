@@ -17,7 +17,7 @@ pkg> add MadNLP AppleAccelerate
 ```
 For the GPU, also install Metal and MtlMadNLP, which needs Julia 1.13 or later:
 ```julia
-pkg> add Metal https://github.com/madsuite-org/MadNLP.jl:MtlMadNLP
+pkg> add Metal MtlMadNLP
 ```
 
 ## Which BLAS does MadNLP use?
