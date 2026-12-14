@@ -36,6 +36,17 @@ struct MyLDL end
         @test stats.objective ≈ 360.37976 atol = 1e-4
     end
 
+    @testset "Solve in single precision (Float32)" begin
+        using LDLFactorizations
+        @testset "$kkt_system" for kkt_system in (MadNLPCore.SparseKKTSystem, MadNLPCore.SparseCondensedKKTSystem)
+            stats = madnlp(HS15Model(; T = Float32); linear_solver = LDLSolver, kkt_system, print_level = MadNLPCore.ERROR)
+            @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
+            @test eltype(stats.solution) === Float32
+            @test stats.solution ≈ [-0.79212, -1.26243] atol = 1e-3
+            @test stats.objective ≈ 360.37976 atol = 1e-2
+        end
+    end
+
     @testset "Solve in emulated double precision (Float32x2)" begin
         using LDLFactorizations
         import MultiFloats
