@@ -126,7 +126,8 @@ function initialize_robust_restorer!(solver::AbstractMadNLPSolver{T}) where {T}
 
     copyto!(RR.x_ref, full(get_x(solver)))
     RR.theta_ref = get_theta(get_c(solver))
-    RR.D_R .= min.(one(T), one(T) ./ abs.(RR.x_ref))
+    # min(1, 1/|x|), without dividing by zero (MultiFloats gives NaN for 1/0)
+    RR.D_R .= ifelse.(abs.(RR.x_ref) .> one(T), one(T) ./ abs.(RR.x_ref), one(T))
 
     RR.mu_R = max(get_mu(solver), norm(get_c(solver), Inf))
     RR.tau_R= max(get_opt(solver).tau_min,1-RR.mu_R)

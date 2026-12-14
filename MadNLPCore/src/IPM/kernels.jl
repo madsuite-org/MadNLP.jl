@@ -30,7 +30,7 @@ end
 # Termination measures and the initial right-hand side of MadNLPSolver
 get_inf_barrier(solver::AbstractMadNLPSolver) = max(get_inf_pr(solver),get_inf_du(solver),get_inf_compl_mu(solver))
 # Violation of the bounds l <= g <= u by g; zero inside them.
-bound_violation(g, l, u) = max(isfinite(l) ? l - g : zero(g), isfinite(u) ? g - u : zero(g), zero(g))
+bound_violation(g, l, u) = max(ifelse(isfinite(l), l - g, zero(g)), ifelse(isfinite(u), g - u, zero(g)), zero(g))
 
 """
     get_inf_pr_orig(solver)

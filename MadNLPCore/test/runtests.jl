@@ -49,6 +49,14 @@ struct MyLDL end
         end
     end
 
+    @testset "A NaN search direction ends the line search" begin
+        using LDLFactorizations
+        solver = MadNLPSolver(nlp; linear_solver = LDLSolver, print_level = MadNLPCore.ERROR)
+        @test MadNLPCore.initialize!(solver) == MadNLPCore.REGULAR
+        fill!(MadNLPCore.full(MadNLPCore.get_d(solver)), NaN)
+        @test MadNLPCore.filter_line_search!(solver) == MadNLPCore.ERROR_IN_STEP_COMPUTATION
+    end
+
     @testset "Solve with MUMPS" begin
         # MUMPS needs an LP64 BLAS, which its extension forwards without MadNLP.
         using MUMPS_seq_jll, OpenBLAS32_jll

@@ -197,10 +197,11 @@ end
 # variable. An infinite bound gives no step limit and no barrier term. The bound is tested with
 # `isfinite` instead of relying on `Inf - x = Inf` and `mu / Inf = 0`, because number types such
 # as MultiFloats return NaN for arithmetic on infinities.
-@inline step_to_lower(x::T, xl, dx, tau) where {T} = (dx < 0 && isfinite(xl)) ? (xl - x) * tau / dx : T(Inf)
-@inline step_to_upper(x::T, xu, dx, tau) where {T} = (dx > 0 && isfinite(xu)) ? (xu - x) * tau / dx : T(Inf)
+# `ifelse` keeps these branch-free inside GPU kernels.
+@inline step_to_lower(x::T, xl, dx, tau) where {T} = ifelse((dx < 0) & isfinite(xl), (xl - x) * tau / dx, T(Inf))
+@inline step_to_upper(x::T, xu, dx, tau) where {T} = ifelse((dx > 0) & isfinite(xu), (xu - x) * tau / dx, T(Inf))
 @inline barrier_slope(x::T, xl, xu, mu) where {T} =
-    (isfinite(xl) ? -mu / (x - xl) : zero(T)) + (isfinite(xu) ? mu / (xu - x) : zero(T))
+    ifelse(isfinite(xl), -mu / (x - xl), zero(T)) + ifelse(isfinite(xu), mu / (xu - x), zero(T))
 
 function get_alpha_max(
     x::AbstractVector{T},
@@ -325,8 +326,8 @@ function reset_bound_dual!(
 ) where T
     map!(
         # an infinite bound has no dual; tested explicitly, as in `barrier_slope`
-        (z,x1,x2) -> (isfinite(x1) && isfinite(x2)) ?
-            max(min(z, (kappa_sigma*mu)/(x1-x2)), (mu/kappa_sigma)/(x1-x2)) : zero(T),
+        (z,x1,x2) -> ifelse(isfinite(x1) & isfinite(x2),
+            max(min(z, (kappa_sigma*mu)/(x1-x2)), (mu/kappa_sigma)/(x1-x2)), zero(T)),
         z,z,x1,x2
     )
     return
