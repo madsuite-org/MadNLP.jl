@@ -193,6 +193,15 @@ function get_min_complementarity(solver::AbstractMadNLPSolver)
     )
 end
 
+# Step length to one bound under the fraction-to-boundary rule, and the barrier slope of one
+# variable. An infinite bound gives no step limit and no barrier term. The bound is tested with
+# `isfinite` instead of relying on `Inf - x = Inf` and `mu / Inf = 0`, because number types such
+# as MultiFloats return NaN for arithmetic on infinities.
+@inline step_to_lower(x::T, xl, dx, tau) where {T} = (dx < 0 && isfinite(xl)) ? (xl - x) * tau / dx : T(Inf)
+@inline step_to_upper(x::T, xu, dx, tau) where {T} = (dx > 0 && isfinite(xu)) ? (xu - x) * tau / dx : T(Inf)
+@inline barrier_slope(x::T, xl, xu, mu) where {T} =
+    (isfinite(xl) ? -mu / (x - xl) : zero(T)) + (isfinite(xu) ? mu / (xu - x) : zero(T))
+
 function get_alpha_max(
     x::AbstractVector{T},
     xl::AbstractVector{T},
@@ -202,10 +211,7 @@ function get_alpha_max(
 ) where T
     alpha_max = one(T)
     for ii in eachindex(x)
-        alpha_max = min(alpha_max,
-                        dx[ii] < 0 ? (-x[ii]+xl[ii])*tau/dx[ii] : T(Inf),
-                        dx[ii] > 0 ? (-x[ii]+xu[ii])*tau/dx[ii] : T(Inf),
-                        )
+        alpha_max = min(alpha_max, step_to_lower(x[ii], xl[ii], dx[ii], tau), step_to_upper(x[ii], xu[ii], dx[ii], tau))
     end
     return alpha_max
 end
@@ -318,7 +324,9 @@ function reset_bound_dual!(
     kappa_sigma,
 ) where T
     map!(
-        (z,x1,x2) -> max(min(z, (kappa_sigma*mu)/(x1-x2)), (mu/kappa_sigma)/(x1-x2)),
+        # an infinite bound has no dual; tested explicitly, as in `barrier_slope`
+        (z,x1,x2) -> (isfinite(x1) && isfinite(x2)) ?
+            max(min(z, (kappa_sigma*mu)/(x1-x2)), (mu/kappa_sigma)/(x1-x2)) : zero(T),
         z,z,x1,x2
     )
     return
@@ -368,7 +376,7 @@ function get_varphi_d(
     ) where {T}
     varphi_d = zero(T)
     for ii in eachindex(f)
-        varphi_d += (f[ii] - mu / (x[ii] - xl[ii]) + mu / (xu[ii] - x[ii])) * dx[ii]
+        varphi_d += (f[ii] + barrier_slope(x[ii], xl[ii], xu[ii], mu)) * dx[ii]
     end
     return varphi_d
 end

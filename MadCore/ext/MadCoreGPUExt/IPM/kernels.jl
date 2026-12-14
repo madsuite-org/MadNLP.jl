@@ -62,14 +62,14 @@ function get_alpha_max(
     ) where {T}
     return min(
         mapreduce(
-            (x, xl, dx) -> dx < 0 ? (-x + xl) * tau / dx : T(Inf),
+            (x, xl, dx) -> step_to_lower(x, xl, dx, tau),
             min,
 
             x, xl, dx,
             init = one(T)
         ),
         mapreduce(
-            (x, xu, dx) -> dx > 0 ? (-x + xu) * tau / dx : T(Inf),
+            (x, xu, dx) -> step_to_upper(x, xu, dx, tau),
             min,
             x, xu, dx,
             init = one(T)
@@ -152,9 +152,9 @@ function MadCore.get_line_search_values(obj_val, c::AbstractGPUVectorOrSubVector
             else
                 j = i - m - nlb - nub
                 (
-                    o, o, o, (f[j] - mu / (x[j] - xl[j]) + mu / (xu[j] - x[j])) * dx[j],
-                    dx[j] < 0 ? (xl[j] - x[j]) * tau / dx[j] : inf,
-                    dx[j] > 0 ? (xu[j] - x[j]) * tau / dx[j] : inf,
+                    o, o, o, (f[j] + barrier_slope(x[j], xl[j], xu[j], mu)) * dx[j],
+                    step_to_lower(x[j], xl[j], dx[j], tau),
+                    step_to_upper(x[j], xu[j], dx[j], tau),
                     l, l, abs(dx[j]) / (l + abs(x[j])),
                 )
             end
@@ -201,7 +201,7 @@ function MadCore.get_quality_steps(x::AbstractGPUVectorOrSubVector{T}, xl, xu, d
     alpha_pr, alpha_du = AcceleratedKernels.mapreduce(
         function (i)
             return @inbounds if i <= n
-                (min(dx[i] < 0 ? (xl[i] - x[i]) * tau / dx[i] : inf, dx[i] > 0 ? (xu[i] - x[i]) * tau / dx[i] : inf), l)
+                (min(step_to_lower(x[i], xl[i], dx[i], tau), step_to_upper(x[i], xu[i], dx[i], tau)), l)
             elseif i <= n + nlb
                 j = i - n
                 (l, dzl[j] < 0 ? -zl_r[j] * tau / dzl[j] : inf)

@@ -22,7 +22,7 @@ function get_varphi_d(
     mu,
 ) where T
     return mapreduce(
-        (f,x,xl,xu,dx)-> (f - mu/(x-xl) + mu/(xu-x)) * dx,
+        (f,x,xl,xu,dx)-> (f + MadCore.barrier_slope(x, xl, xu, mu)) * dx,
         +,
         f, x, xl, xu, dx;
         init = zero(T)

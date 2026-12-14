@@ -113,7 +113,8 @@ function filter_line_search!(solver::AbstractMadNLPSolver{T}) where T
         unsuccessful_iterate = true
         set_alpha!(solver, get_alpha(solver)/2)
         get_cnt(solver).l += 1
-        if get_alpha(solver) < alpha_min
+        # `!(α ≥ αmin)` so that a NaN step length also leaves the loop
+        if !(get_alpha(solver) >= alpha_min)
             @debug(get_logger(solver),
                     "Cannot find an acceptable step at iteration $(get_cnt(solver).k). Switching to restoration phase.")
             get_cnt(solver).k+=1
@@ -235,7 +236,8 @@ function filter_line_search_RR!(solver::AbstractMadNLPSolver{T}) where T
 
         set_alpha!(solver, get_alpha(solver)/2)
         get_cnt(solver).l += 1
-        if get_alpha(solver) < alpha_min
+        # `!(α ≥ αmin)` so that a NaN step length also leaves the loop
+        if !(get_alpha(solver) >= alpha_min)
             @debug(get_logger(solver),"Restoration phase cannot find an acceptable step at iteration $(get_cnt(solver).k).")
             if (get_cnt(solver).restoration_fail_count += 1) >= 4
                 return RESTORATION_FAILED

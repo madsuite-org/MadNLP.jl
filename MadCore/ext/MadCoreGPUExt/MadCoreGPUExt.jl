@@ -25,7 +25,8 @@ import MadCore:
     solve_cholesky!, solve_lu!, solve_qr!, solve_evd!, solve_bunchkaufman!
 import MadCore:
     get_barrier_term, get_varphi, get_inf_du, get_inf_compl, get_min_complementarity, get_average_complementarity,
-    get_varphi_d, get_alpha_max, get_alpha_z, get_rel_search_norm, SubVector, count_lu_bounds
+    get_varphi_d, get_alpha_max, get_alpha_z, get_rel_search_norm, SubVector, count_lu_bounds,
+    step_to_lower, step_to_upper, barrier_slope
 
 const AbstractGPUVectorOrSubVector{T, VT <: AbstractGPUVector{T}} = Union{AbstractGPUVector{T}, SubVector{T, VT}}
 

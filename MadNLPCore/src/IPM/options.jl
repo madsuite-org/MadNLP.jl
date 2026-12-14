@@ -523,6 +523,10 @@ end
 # The options `kkt_scaler`, `primal_shift`, `dual_shift` and `kkt_ordering` that differ from their defaults, as
 # keyword arguments of `create_kkt_system`; a KKT system that does not take them is unaffected
 # as long as they are left at their defaults.
+# The condensed KKT options are Float64. Through BigFloat, because some number types (MultiFloats)
+# have no direct conversion to Float64.
+option_float64(x::Real) = Float64(BigFloat(x))
+
 function factorization_options(opt)
     kw = (;)
     opt.kkt_scaler isa NoScaler || (kw = merge(kw, (; kkt_scaler = opt.kkt_scaler)))
@@ -533,10 +537,10 @@ function factorization_options(opt)
     # fallback to ShiftedPreset) does not take them
     opt.kkt_system <: SparseCondensedKKTSystem || return kw
     return merge(kw, (;
-        equality_shift = convert(Float64, opt.equality_shift), equality_shift_retry = opt.equality_shift_retry,
-        equality_shift_retry_factor = convert(Float64, opt.equality_shift_retry_factor), equality_shift_retry_count = opt.equality_shift_retry_count,
-        equality_shift_max = convert(Float64, opt.equality_shift_max), equality_shift_retry_backoff = opt.equality_shift_retry_backoff,
+        equality_shift = option_float64(opt.equality_shift), equality_shift_retry = opt.equality_shift_retry,
+        equality_shift_retry_factor = option_float64(opt.equality_shift_retry_factor), equality_shift_retry_count = opt.equality_shift_retry_count,
+        equality_shift_max = option_float64(opt.equality_shift_max), equality_shift_retry_backoff = opt.equality_shift_retry_backoff,
         equality_shift_watchdog_window = opt.equality_shift_watchdog_window, equality_shift_watchdog_hold = opt.equality_shift_watchdog_hold,
-        equality_shift_watchdog_ratio = convert(Float64, opt.equality_shift_watchdog_ratio),
+        equality_shift_watchdog_ratio = option_float64(opt.equality_shift_watchdog_ratio),
     ))
 end
