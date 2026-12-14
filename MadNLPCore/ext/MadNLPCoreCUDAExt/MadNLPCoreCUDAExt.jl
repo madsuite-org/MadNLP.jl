@@ -16,7 +16,7 @@ function MadCore.default_options(
     ) where {T, VT <: CuVector{T}}
     opt = MadCore.default_options(MadCore.CUDSSSolver)
     opt.cudss_algorithm = MadCore.LDL
-    opt.cudss_pivot_epsilon = Float64(MadNLPCore.preset_perturbation(T))
+    opt.cudss_pivot_epsilon = convert(Float64, MadNLPCore.preset_perturbation(T))
     opt.cudss_matching = true
     opt.cudss_deferred_analysis = true
     return opt

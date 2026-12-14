@@ -19,13 +19,19 @@ Krylov = "0.10"
 MadCore = "=0.12.1"
 MadNLPCore = "=0.12.1"
 PrecompileTools = "1.2"
+LinearAlgebra = "1.10"
+MultiFloats = "3"
+SparseArrays = "1.10"
 SparseDirectSolver = "0.4.1"
 Test = "1.10"
-julia = "1.13"
 oneAPI = "2.10"
+julia = "1.13"
 
 [extras]
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+MultiFloats = "bdf0d083-296b-4888-a5b6-7498122e68a5"
+SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test"]
+test = ["LinearAlgebra", "MultiFloats", "SparseArrays", "Test"]

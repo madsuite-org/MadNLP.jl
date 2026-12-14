@@ -533,10 +533,10 @@ function factorization_options(opt)
     # fallback to ShiftedPreset) does not take them
     opt.kkt_system <: SparseCondensedKKTSystem || return kw
     return merge(kw, (;
-        equality_shift = Float64(opt.equality_shift), equality_shift_retry = opt.equality_shift_retry,
-        equality_shift_retry_factor = Float64(opt.equality_shift_retry_factor), equality_shift_retry_count = opt.equality_shift_retry_count,
-        equality_shift_max = Float64(opt.equality_shift_max), equality_shift_retry_backoff = opt.equality_shift_retry_backoff,
+        equality_shift = convert(Float64, opt.equality_shift), equality_shift_retry = opt.equality_shift_retry,
+        equality_shift_retry_factor = convert(Float64, opt.equality_shift_retry_factor), equality_shift_retry_count = opt.equality_shift_retry_count,
+        equality_shift_max = convert(Float64, opt.equality_shift_max), equality_shift_retry_backoff = opt.equality_shift_retry_backoff,
         equality_shift_watchdog_window = opt.equality_shift_watchdog_window, equality_shift_watchdog_hold = opt.equality_shift_watchdog_hold,
-        equality_shift_watchdog_ratio = Float64(opt.equality_shift_watchdog_ratio),
+        equality_shift_watchdog_ratio = convert(Float64, opt.equality_shift_watchdog_ratio),
     ))
 end
