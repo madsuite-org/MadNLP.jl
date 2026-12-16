@@ -5,8 +5,10 @@
 Implement the [`AbstractUnreducedKKTSystem`](@ref) in sparse COO format.
 
 The matrix has a row for the lower and one for the upper bound of every variable and slack, finite
-or not, so that which bounds are finite may change in `reset!` without changing its pattern. The
-rows of the infinite bounds are uncoupled, with ``-1`` on the diagonal.
+or not, so that which bounds are finite, which variables are fixed (under [`HoldFixed`](@ref)) and
+which constraints are equalities (under [`HoldEquality`](@ref)) may change in `reset!` without
+changing its pattern. The rows of the bounds that are infinite or held are uncoupled, with ``-1``
+on the diagonal.
 """
 struct SparseUnreducedKKTSystem{T, VT, MT, QN, LS, VI, VI32} <: AbstractUnreducedKKTSystem{T, VT, MT, QN}
     hess::VT

@@ -335,6 +335,10 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
                 condensed = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseCondensedKKTSystem, equality_treatment = MadNLP.RelaxEquality),
                 dense = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
                 dense_condensed = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseCondensedKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
+                held_unreduced = (;
+                    callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseUnreducedKKTSystem,
+                    fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality,
+                ),
             )
         )
         qp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [8], equality_cons = [1])
@@ -645,6 +649,7 @@ end
     for (options, treatments) in [
                 (sparse, [(MadNLP.HoldFixed, MadNLP.EnforceEquality), (MadNLP.MakeParameter, MadNLP.HoldEquality), (MadNLP.HoldFixed, MadNLP.HoldEquality)]),
                 ((; sparse..., kkt_system = MadNLP.ScaledSparseKKTSystem), [(MadNLP.HoldFixed, MadNLP.HoldEquality)]),
+                ((; sparse..., kkt_system = MadNLP.SparseUnreducedKKTSystem), [(MadNLP.HoldFixed, MadNLP.EnforceEquality), (MadNLP.MakeParameter, MadNLP.HoldEquality), (MadNLP.HoldFixed, MadNLP.HoldEquality)]),
                 ((; sparse..., kkt_system = MadNLP.SparseCondensedKKTSystem), [(MadNLP.HoldFixed, MadNLP.RelaxEquality)]),
                 ((; dense..., kkt_system = MadNLP.DenseKKTSystem), [(MadNLP.HoldFixed, MadNLP.EnforceEquality)]),
                 ((; dense..., kkt_system = MadNLP.DenseCondensedKKTSystem), [(MadNLP.HoldFixed, MadNLP.EnforceEquality)]),
@@ -677,7 +682,24 @@ end
     # the KKT systems that cannot hold variables or slacks
     @test_throws "HoldEquality is not supported" MadNLPSolver(qp(); sparse..., kkt_system = MadNLP.SparseCondensedKKTSystem, equality_treatment = MadNLP.HoldEquality)
     @test_throws "HoldEquality is not supported" MadNLPSolver(qp(); dense..., kkt_system = MadNLP.DenseKKTSystem, equality_treatment = MadNLP.HoldEquality)
-    @test_throws "HoldFixed is not supported" MadNLPSolver(qp(); sparse..., kkt_system = MadNLP.SparseUnreducedKKTSystem, fixed_variable_treatment = MadNLP.HoldFixed)
+    # reset! after a change of which variables are fixed and which constraints are equalities: x₃
+    # freed, x₁ fixed, row 1 a range and row 2 an equality, on the same matrix pattern
+    change!(nlp) = (nlp.meta.lvar[3] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1] = 0.5; nlp.meta.ucon[1] = 1.0; nlp.meta.ucon[2] = 0.0)
+    for kkt_system in (MadNLP.SparseKKTSystem, MadNLP.SparseUnreducedKKTSystem)
+        held = (; print_level = MadNLP.ERROR, sparse..., kkt_system, fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality)
+        nlp = qp()
+        solver = MadNLPSolver(nlp; held...)
+        MadNLP.solve!(solver)
+        nnz_before = SparseArrays.nnz(MadNLP.get_kkt(MadNLP.get_kkt(solver)))
+        change!(nlp)
+        again = MadNLP.solve!(MadNLP.reset!(solver))
+        fresh = madnlp(nlp; held...)
+        @test SparseArrays.nnz(MadNLP.get_kkt(MadNLP.get_kkt(solver))) == nnz_before
+        @test again.status == fresh.status == MadNLP.SOLVE_SUCCEEDED && again.iter == fresh.iter
+        @test again.solution ≈ fresh.solution atol = 1.0e-10
+        @test again.multipliers ≈ fresh.multipliers atol = 1.0e-10
+        @test again.solution[[1, 9]] == nlp.meta.lvar[[1, 9]]
+    end
     # reset! refills the index sets in place: without allocating on the CPU
     nlp = qp()
     solver = MadNLPSolver(nlp; print_level = MadNLP.ERROR, sparse..., fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality)

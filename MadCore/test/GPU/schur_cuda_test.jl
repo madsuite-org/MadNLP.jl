@@ -221,4 +221,32 @@ using MadNLPTests
         @test isapprox(sol[2], 7.0; atol = 1.0e-3)
         @test isapprox(sol[3], 5.0; atol = 1.0e-3)
     end
+
+    @testset "HoldFixed: a fixed variable, also after reset!, as on the CPU" begin
+        ns, nv, nd, nc = 3, 2, 1, 2
+        lvar_v, uvar_v = fill(-50.0, nv, ns), fill(50.0, nv, ns)
+        lvar_v[2, 2] = uvar_v[2, 2] = 0.7                     # x₄ fixed
+        common = (;
+            ns, nv, nd, nc, hess_v = fill(2.0, nv, ns), hess_d = fill(2.0, nd), g_v = -2 .* [1.0 3.0 2.0; 2.0 4.0 -1.0], g_d = [0.5],
+            A_v = fill(1.0, nc, nv, ns), A_d = fill(1.0, nc, nd, ns),
+            lcon = [0.0 0.0 0.0; -1.0 -2.0 -3.0], ucon = [0.0 0.0 0.0; 1.0 2.0 Inf],
+            lvar_v, uvar_v, lvar_d = fill(-50.0, nd), uvar_d = fill(50.0, nd),
+        )
+        options(solver) = (;
+            callback = MadNLP.SparseCallback, kkt_system = SchurComplementKKTSystem, linear_solver = solver,
+            kkt_options = schur_opts(; ns, nv, nd, nc), print_level = MadNLP.ERROR, fixed_variable_treatment = MadNLP.HoldFixed,
+        )
+        cpu = build_twostage_qp(zeros(Float64, ns * nv + nd); common...)
+        gpu = build_twostage_qp(CUDA.zeros(Float64, ns * nv + nd); common...)
+        close(a, b) = a.status == b.status == MadNLP.SOLVE_SUCCEEDED && a.iter == b.iter &&
+            isapprox(Array(a.solution), Array(b.solution); atol = 1.0e-10) && isapprox(Array(a.multipliers), Array(b.multipliers); atol = 1.0e-10)
+        solver = MadNLPSolver(gpu; options(LapackCUDASolver)...)
+        @test close(MadNLP.solve!(solver), madnlp(cpu; options(LapackCPUSolver)...))
+        # another variable fixed instead
+        for nlp in (cpu, gpu)
+            copyto!(nlp.meta.lvar, [0.2; -50.0; -50.0; -50.0; -50.0; -50.0; -50.0])
+            copyto!(nlp.meta.uvar, [0.2; 50.0; 50.0; 50.0; 50.0; 50.0; 50.0])
+        end
+        @test close(MadNLP.solve!(MadNLP.reset!(solver)), madnlp(cpu; options(LapackCPUSolver)...))
+    end
 end
