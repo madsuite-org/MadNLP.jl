@@ -101,14 +101,19 @@ jobs:
           slug: ${{ github.repository }}
   # GitHub-hosted Apple-silicon runner: Metal.jl is functional on its virtualized
   # Apple GPU, so the Metal tests run with real solves.
+  # The self-hosted Apple-silicon runner. It keeps its Julia depot between runs, so there is
+  # no cache step.
   test-metal:
-    runs-on: macos-latest
+    runs-on:
+      - self-hosted
+      - macOS
+      - gpu
+      - metal
     steps:
       - uses: actions/checkout@v7
       - uses: julia-actions/install-juliaup@v2
         with:
           channel: '1'
-      - uses: julia-actions/cache@v2
       # Metal is added before the packages are developed, in one session: a later
       # Pkg.add that moves an indirect dependency fails on Julia 1.13 with
       # "Unknown package" (Pkg.jl #4866).
