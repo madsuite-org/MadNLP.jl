@@ -8,10 +8,18 @@ function set_aug_diagonal!(kkt::AbstractKKTSystem)
     return
 end
 
-function set_aug_diagonal!(kkt::AbstractUnreducedKKTSystem)
+function set_aug_diagonal!(kkt::AbstractUnreducedKKTSystem{T}) where {T}
     copyto!(kkt.pr_diag, kkt.reg)
-    kkt.l_lower_aug .= sqrt.(kkt.l_lower)
-    kkt.u_lower_aug .= sqrt.(kkt.u_lower)
+    # the rows of the infinite and held bounds: uncoupled, with -1 on the diagonal as the others
+    # have a negative one
+    fill!(kkt.l_lower_aug, zero(T))
+    fill!(kkt.u_lower_aug, zero(T))
+    fill!(kkt.l_diag_aug, -one(T))
+    fill!(kkt.u_diag_aug, -one(T))
+    @inbounds(view(kkt.l_lower_aug, kkt.ind_lb)) .= sqrt.(kkt.l_lower)
+    @inbounds(view(kkt.u_lower_aug, kkt.ind_ub)) .= sqrt.(kkt.u_lower)
+    @inbounds(view(kkt.l_diag_aug, kkt.ind_lb)) .= kkt.l_diag
+    @inbounds(view(kkt.u_diag_aug, kkt.ind_ub)) .= kkt.u_diag
     return
 end
 

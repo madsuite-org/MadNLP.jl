@@ -103,7 +103,11 @@ function test_kkt_system(kkt, cb)
     fill!(MadNLP.full(y), 0.0)
     out2 = mul!(y, kkt, x)
     @test out2 === y
-    @test MadNLP.full(y) ≈ ones(length(x))
+    # the entries of the active bounds: past them, the bound parts have room for bounds that may
+    # become finite in `reset!`
+    @test MadNLP.primal_dual(y) ≈ ones(length(MadNLP.primal_dual(y)))
+    @test MadNLP.dual_lb(y) ≈ ones(length(MadNLP.dual_lb(y)))
+    @test MadNLP.dual_ub(y) ≈ ones(length(MadNLP.dual_ub(y)))
 
     if MadNLP.is_inertia(kkt.linear_solver)
         ni, mi, pi = MadNLP.inertia(kkt.linear_solver)

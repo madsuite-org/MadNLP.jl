@@ -209,29 +209,20 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
         status, k, x = MadNLP.get_status(solver), MadNLP.get_cnt(solver).k, copy(MadNLP.full(MadNLP.get_x(solver)))
         unchanged() = MadNLP.get_status(solver) == status && MadNLP.get_cnt(solver).k == k &&
             MadNLP.full(MadNLP.get_x(solver)) == x
-        # bound values may change; which rows are equalities and which bounds are finite may not
-        for (v, i, value) in [
-                (nlp.meta.ucon, 1, 0.1),   # an equality becomes a range
-                (nlp.meta.uvar, 1, 10.0),  # an infinite bound becomes finite
-            ]
-            old = v[i]
-            v[i] = value
-            @test_throws "which constraints are equalities or which bounds are finite" MadNLP.reset!(solver)
-            @test unchanged()
-            v[i] = old
-        end
+        # bound values may change, and which bounds are finite; which rows are equalities may not
+        nlp.meta.ucon[1] = 0.1  # an equality becomes a range
+        @test_throws "which constraints are equalities" MadNLP.reset!(solver)
+        @test unchanged()
+        nlp.meta.ucon[1] = 0.0
         solver.opt.output_file = joinpath(tempname(), "missing", "log.txt") # a log file that cannot be opened
         @test_throws SystemError MadNLP.reset!(solver)
         @test unchanged()
         solver.opt.output_file = ""
-        # a lower-only bound that becomes upper-only
-        nlp.meta.lvar[1], nlp.meta.uvar[1] = -Inf, 10.0
-        @test_throws "which bounds are finite" MadNLP.reset!(solver)
-        @test unchanged()
         # inconsistent bounds, at construction as in reset!
         inconsistent = MadNLPTests.DenseDummyQP(zeros(4); m = 2)
         inconsistent.meta.lcon[2] = 2.0
         @test_throws "bounds of constraint 2 are inconsistent" MadNLPSolver(inconsistent; print_level = MadNLP.ERROR)
+        # an inconsistent bound
         nlp.meta.lvar[1], nlp.meta.uvar[1] = 1.0, 0.5
         @test_throws "bounds of variable 1 are inconsistent" MadNLP.reset!(solver)
         @test unchanged()
@@ -275,8 +266,7 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
         qp.meta.lvar[1], qp.meta.uvar[1] = l, u
         # under RelaxBound and RelaxEquality, and under HoldFixed and HoldEquality, which variables are
         # fixed and which constraints are equalities are bound values: x₇ becomes free, x₁ fixed, an
-        # equality a range and a range an equality, and the reset solver solves as a new one would;
-        # which bounds are finite still counts
+        # equality a range and a range an equality, and the reset solver solves as a new one would
         treatments = (;
             default = sparse_kkt,
             relaxed = (; sparse_kkt..., fixed_variable_treatment = MadNLP.RelaxBound, equality_treatment = MadNLP.RelaxEquality),
@@ -319,9 +309,6 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
                 @test again.solution[[1, 8]] == qp.meta.lvar[[1, 8]]
                 @test isapprox(again.constraints[2], qp.meta.ucon[2]; atol = 1.0e-8)
             end
-            qp.meta.uvar[2] = Inf
-            @test_throws "which bounds are finite" MadNLP.reset!(s)
-            qp.meta.uvar[2] = 1.0
         end
         # the dimensions (also a variable more and a constraint less), and the numbers of nonzeros
         circ = CircQP(1.0)
@@ -340,10 +327,43 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
         nlp.meta.ucon[1] = 0.1
         @test_throws "which constraints are equalities" MadNLP.reset!(_solver(wrapper))
     end
+    @testset "reset!: which bounds are finite may change ($name)" for (name, options) in pairs(
+            (;
+                sparse = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem),
+                scaled = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.ScaledSparseKKTSystem),
+                unreduced = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseUnreducedKKTSystem),
+                condensed = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseCondensedKKTSystem, equality_treatment = MadNLP.RelaxEquality),
+                dense = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
+                dense_condensed = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseCondensedKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
+            )
+        )
+        qp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [8], equality_cons = [1])
+        s = _solved(qp; options...)
+        # bounds dropped: an upper, a lower, both of x₅, one side of a range and both of another, which
+        # switches that constraint off as CasADi does, then given back
+        dropped = ((qp.meta.uvar, 2, Inf), (qp.meta.lvar, 3, -Inf), (qp.meta.lvar, 5, -Inf), (qp.meta.uvar, 5, Inf), (qp.meta.lcon, 2, -Inf), (qp.meta.ucon, 3, Inf), (qp.meta.lcon, 3, -Inf))
+        old = [v[i] for (v, i, _) in dropped]
+        for values in ([value for (_, _, value) in dropped], old)
+            for ((v, i, _), value) in zip(dropped, values)
+                v[i] = value
+            end
+            MadNLP.initialize!(MadNLP.reset!(s))
+            new_solver = _solver(qp; options...)
+            MadNLP.initialize!(new_solver)
+            @test _state_diff(s, new_solver; skip = _ITERATION_SCRATCH) == String[]
+            again = MadNLP.solve!(MadNLP.reset!(s))
+            new_solver = _solver(qp; options...)
+            @test _same_solve(again, MadNLP.solve!(new_solver))
+            @test _state_diff(s, new_solver) == String[]
+            @test again.status == MadNLP.SOLVE_SUCCEEDED
+        end
+    end
+
     @testset "reset!(solver; rescale = false) keeps the scaling ($name)" for (name, options) in pairs(
             (;
                 sparse = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem),
                 parameter = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem, fixed_variable_treatment = MadNLP.MakeParameter),
+                held = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem, fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality),
                 dense = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
             )
         )
@@ -372,6 +392,28 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
         MadNLP.solve!(MadNLP.reset!(s; rescale = false))
         @test scales(s) == (1.0, ones(4))
         qp.meta.x0 .= 0.0
+    end
+
+    @testset "a constraint with neither bound finite: its multiplier is zero ($name)" for (name, options) in pairs(
+            (;
+                sparse = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem),
+            )
+        )
+        qp = MadNLPTests.DenseDummyQP(zeros(10); m = 4, fixed_variables = [9], equality_cons = [1])
+        qp.meta.lcon[3], qp.meta.ucon[3] = -Inf, Inf
+        reference = MadNLP.solve!(_solver(qp; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem))
+        s = _solver(qp; options...)
+        result = MadNLP.solve!(s)
+        @test result.status == MadNLP.SOLVE_SUCCEEDED && result.iter == reference.iter
+        @test result.solution ≈ reference.solution && result.multipliers ≈ reference.multipliers
+        @test result.multipliers[3] == 0
+        # as many factorizations as iterations, plus the initial one: no refinement or inertia retries
+        @test MadNLP.get_cnt(s).factorization_cnt == result.iter + 1
+        # a given multiplier of it is ignored
+        qp.meta.y0 .= 1.0
+        given = MadNLP.solve!(_solver(qp; options..., dual_initialized = true))
+        @test given.status == MadNLP.SOLVE_SUCCEEDED && given.multipliers[3] == 0
+        qp.meta.y0 .= 0.0
     end
 
     @testset "reset!: a wrapper model, inside a model barrier, reads the inner model's current data" begin

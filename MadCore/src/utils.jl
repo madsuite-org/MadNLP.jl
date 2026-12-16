@@ -199,29 +199,33 @@ length follows that of `ind`: an array sized by the bound index set `ind`.
 similar_active(::Type{VT}, ind::ActiveVector) where {VT} = active_vector(VT(undef, active_capacity(ind)), active_count(ind))
 
 """
-    refill_active!(ind::ActiveVector, masks...)
+    refill_active!(ind::ActiveVector, masks...; split = nothing)
 
 Refill the index set `ind` with the positions at which the masks are `true`, mask after mask:
 the positions in a mask are shifted by the lengths of the masks before it, as in the
 concatenation of the masks. A mask is a vector of `Bool`s or a lazy broadcast. The positions must
-fit in the capacity of `ind`. On the CPU, `refill_active!` does not allocate.
+fit in the capacity of `ind`. If `split` is a `Ref`, it is set to the number of positions found in
+the first mask. On the CPU, `refill_active!` does not allocate.
 """
-function refill_active!(ind::ActiveVector, masks...)
+function refill_active!(ind::ActiveVector, mask, masks...; split = nothing)
     buffer = parent(ind)
     k = offset = 0
-    for mask in masks
+    for (j, mask) in enumerate((mask, masks...))
         found = findall(Broadcast.materialize(mask))
         nfound = length(found)
         k + nfound <= length(buffer) || throw(ArgumentError("refill_active!: more positions than the capacity $(length(buffer))"))
         view(buffer, (k + 1):(k + nfound)) .= found .+ offset
         k += nfound
         offset += length(mask)
+        j == 1 && split !== nothing && (split[] = k)
     end
     active_count(ind)[] = k
     return ind
 end
-function refill_active!(ind::ActiveVector{Int, Vector{Int}}, masks...)
-    active_count(ind)[] = _refill!(parent(ind), 0, 0, masks...)
+function refill_active!(ind::ActiveVector{Int, Vector{Int}}, mask, masks...; split = nothing)
+    k = _refill!(parent(ind), 0, 0, mask)
+    split === nothing || (split[] = k)
+    active_count(ind)[] = _refill!(parent(ind), k, length(mask), masks...)
     return ind
 end
 _refill!(buffer, k, offset) = k

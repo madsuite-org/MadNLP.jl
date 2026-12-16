@@ -28,7 +28,10 @@ using Krylov, LinearAlgebra, SparseArrays
     b = MC.UnreducedKKTVector(solver.kkt)
     x = MC.UnreducedKKTVector(solver.kkt)
     w = MC.UnreducedKKTVector(solver.kkt)
-    MC.full(b) .= 1.0:length(MC.full(b))
+    # the entries of the system: past the active bounds, the bound parts stay zero, as in the solver
+    for v in (MC.primal_dual(b), MC.dual_lb(b), MC.dual_ub(b))
+        v .= 1.0:length(v)
+    end
     @test MC.solve_refine!(x, solver.iterator, b, w)
     copyto!(MC.full(w), MC.full(b))
     mul!(w, solver.kkt, x, -1.0, 1.0)

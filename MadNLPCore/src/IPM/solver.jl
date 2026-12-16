@@ -88,6 +88,7 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where {T}
     if !get_opt(solver).dual_initialized
         initialize_dual(solver, opt.dual_initialization_method)
     end
+    _zero_free_multipliers!(get_y(solver), get_cb(solver))
 
     # Initializing
     set_obj_val!(solver, eval_f_wrapper(solver, get_x(solver)))
@@ -163,9 +164,9 @@ iterations from zero and its wall-time limit from `reset!`.
 
 Change the model in place before calling `reset!`: its function values (e.g. parameters), objective
 sense, starting point, initial multipliers and bound values, but not its structure (dimensions,
-sparsity patterns, which variables are fixed, which constraints are equalities, which bounds are
-finite). Bounds must be consistent, as when the solver is built: no lower bound above its upper
-bound once both are relaxed by `bound_relax_factor`, and none NaN. Under `fixed_variable_treatment = RelaxBound` or `HoldFixed`, which
+sparsity patterns, which variables are fixed, which constraints are equalities); which bounds are
+finite may change. Bounds must be consistent, as when the solver is built: no lower bound above its
+upper bound once both are relaxed by `bound_relax_factor`, and none NaN. Under `fixed_variable_treatment = RelaxBound` or `HoldFixed`, which
 variables are fixed may change, and under `equality_treatment = RelaxEquality` or `HoldEquality`,
 which constraints are equalities: `RelaxBound` and `RelaxEquality` build nothing on them, and
 `HoldFixed` and `HoldEquality` keep room for every bound and refill their index sets in place.
@@ -219,11 +220,12 @@ function reset!(
         )
     )
     fill!(full(get_f(solver)), zero(T))
-    # the KKT vectors, zero as in a new solver: under HoldFixed and HoldEquality, the bound blocks
-    # have room past their active entries, which must stay zero when the bounds change
-    for v in (get_d(solver), get_p(solver), get__w1(solver), get__w2(solver), get__w3(solver), get__w4(solver))
-        fill!(full(v), zero(T))
-    end
+    # the KKT vectors, zero as in a new solver: the bound blocks have room past their active
+    # entries, which must stay zero when the bounds change
+    foreach(
+        v -> fill!(full(v), zero(T)),
+        (get_d(solver), get_p(solver), get__w1(solver), get__w2(solver), get__w3(solver), get__w4(solver)),
+    )
     set_ftype!(solver, " ")
     empty!(get_filter(solver))
     empty!(get_output(solver))

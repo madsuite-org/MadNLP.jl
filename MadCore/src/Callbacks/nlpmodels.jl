@@ -139,10 +139,6 @@ constraints are equalities may then change in `reset!`.
 """
 struct HoldEquality <: AbstractEqualityTreatment end
 
-const BoundKind = @NamedTuple{lower_finite::Bool, upper_finite::Bool, equal::Bool}
-function _bound_kind(l::T, u::T) where {T}
-    return BoundKind((l != -T(Inf), u != T(Inf), l == u))
-end
 
 """
     AbstractCallback{T, VT, FH}
@@ -191,7 +187,7 @@ struct SparseCallback{
     I<:AbstractNLPModel{T,VT},
     FH<:AbstractFixedVariableTreatment,
     EH<:AbstractEqualityTreatment,
-        VK <: AbstractVector{BoundKind},
+        VB <: AbstractVector{Bool},
 } <: AbstractCallback{T,VT, FH}
     nlp::I
     nvar::Int
@@ -228,7 +224,13 @@ struct SparseCallback{
     ind_ub::ActiveVector{Int, VI}
     ind_llb::ActiveVector{Int, VI}
     ind_uub::ActiveVector{Int, VI}
-    bound_kinds::VK
+    # the slacks whose constraints have neither bound finite, as CasADi passes for a constraint
+    # switched off
+    ind_free::ActiveVector{Int, VI}
+    # the numbers of finite bounds of the variables: the first entries of `ind_lb` and `ind_ub`
+    nlb_var::Base.RefValue{Int}
+    nub_var::Base.RefValue{Int}
+    bound_equal::VB  # whether the bounds of each variable and constraint are equal
     # under HoldFixed or HoldEquality, one entry per variable, then per slack: 0 if held at its
     # value, 1 otherwise; empty under the other treatments
     keep::VT
@@ -247,7 +249,7 @@ struct DenseCallback{
     I<:AbstractNLPModel{T,VT},
     FH<:AbstractFixedVariableTreatment,
     EH<:AbstractEqualityTreatment,
-        VK <: AbstractVector{BoundKind},
+        VB <: AbstractVector{Bool},
 } <: AbstractCallback{T,VT, FH}
     nlp::I
     nvar::Int
@@ -272,7 +274,13 @@ struct DenseCallback{
     ind_ub::ActiveVector{Int, VI}
     ind_llb::ActiveVector{Int, VI}
     ind_uub::ActiveVector{Int, VI}
-    bound_kinds::VK
+    # the slacks whose constraints have neither bound finite, as CasADi passes for a constraint
+    # switched off
+    ind_free::ActiveVector{Int, VI}
+    # the numbers of finite bounds of the variables: the first entries of `ind_lb` and `ind_ub`
+    nlb_var::Base.RefValue{Int}
+    nub_var::Base.RefValue{Int}
+    bound_equal::VB  # whether the bounds of each variable and constraint are equal
     # under HoldFixed or HoldEquality, one entry per variable, then per slack: 0 if held at its
     # value, 1 otherwise; empty under the other treatments
     keep::VT
@@ -474,12 +482,10 @@ function create_sparse_fixed_handler(
     return fixed_handler, n, get_nnzj(nlp.meta), get_nnzh(nlp.meta)
 end
 
-# Masks as lazy broadcasts, which allocate nothing: `_both_finite` marks the bounds that could become
-# equal, and `_held_mask` the equal ones, whose variable or slack is held
+# Masks as lazy broadcasts, which allocate nothing: `_held_mask` marks the equal finite bounds,
+# whose variable or slack is held
 _lazy(f, args...) = Broadcast.instantiate(Broadcast.broadcasted(f, args...))
-_count(mask) = count(Broadcast.materialize(mask))
-_both_finite(l, u) = (l != -oftype(l, Inf)) & (u != oftype(u, Inf))
-_is_held(l, u) = (l == u) & _both_finite(l, u)
+_is_held(l, u) = (l == u) & (l != -oftype(l, Inf)) & (u != oftype(u, Inf))
 _held_mask(l, u) = _lazy(_is_held, l, u)
 
 """
@@ -498,26 +504,25 @@ function parse_indexes(lvar::AbstractVector{T}, uvar, lcon, ucon, equality_treat
         ind_eq = similar(lvar, Int, 0)
         ind_ineq = similar(lvar, Int, m) .= 1:m
     end
-    xl = [lvar; @inbounds(view(lcon, ind_ineq))]
-    xu = [uvar; @inbounds(view(ucon, ind_ineq))]
+    ls, us = @inbounds(view(lcon, ind_ineq)), @inbounds(view(ucon, ind_ineq))
 
-    is_upper_unbounded = uvar .== T(Inf)
-    is_lower_unbounded = lvar .== -T(Inf)
-    ind_llb = active_indices(findall((.~is_lower_unbounded) .* is_upper_unbounded))
-    ind_uub = active_indices(findall((is_lower_unbounded) .* (.~is_upper_unbounded)))
-    ind_lb = active_indices(findall(xl .!= -T(Inf)))
-    ind_ub = active_indices(findall(xu .!= T(Inf)))
+    # which bounds are finite may change in `reset!`: the index sets have room for every variable
+    # (and slack)
+    nx, ns = length(lvar), length(ind_ineq)
+    nlb_var, nub_var = Ref(0), Ref(0)
+    ind_llb = refill_active!(empty_active(lvar, nx), _lazy(_lower_only, lvar, uvar))
+    ind_uub = refill_active!(empty_active(lvar, nx), _lazy(_upper_only, lvar, uvar))
+    ind_lb = refill_active!(empty_active(lvar, nx + ns), _lazy(_finite_lower, lvar), _lazy(_finite_lower, ls); split = nlb_var)
+    ind_ub = refill_active!(empty_active(lvar, nx + ns), _lazy(_finite_upper, uvar), _lazy(_finite_upper, us); split = nub_var)
+    ind_free = refill_active!(empty_active(lvar, ns), _lazy(_neither_finite, ls, us))
 
-    return (; ind_eq, ind_ineq, ind_lb, ind_ub, ind_llb, ind_uub)
+    return (; ind_eq, ind_ineq, ind_lb, ind_ub, ind_llb, ind_uub, ind_free, nlb_var, nub_var)
 end
 
 # The indices of the fixed variables. Under `RelaxBound` and `HoldFixed` they may change in `reset!`,
-# so the index set has room for every variable with two finite bounds.
+# so the index set has room for every variable.
 _fixed_indexes(::AbstractFixedVariableTreatment, lvar, uvar) = active_indices(findall(lvar .== uvar))
-function _fixed_indexes(::Union{RelaxBound, HoldFixed}, lvar, uvar)
-    ind_fixed = empty_active(lvar, _count(_lazy(_both_finite, lvar, uvar)))
-    return refill_active!(ind_fixed, _held_mask(lvar, uvar))
-end
+_fixed_indexes(::Union{RelaxBound, HoldFixed}, lvar, uvar) = refill_active!(empty_active(lvar, length(lvar)), _held_mask(lvar, uvar))
 
 #=
     Constructors
@@ -635,7 +640,10 @@ function create_callback(
         indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
-        _built_kinds(nlp),
+        indexes.ind_free,
+        indexes.nlb_var,
+        indexes.nub_var,
+        _built_equal(nlp),
         _keep(fixed_handler, equality_handler, x0, nx + length(indexes.ind_ineq)),
     )
     _update_indexes!(cb)  # hold the variables and slacks as `reset!` does
@@ -703,7 +711,10 @@ function create_callback(
         indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
-        _built_kinds(nlp),
+        indexes.ind_free,
+        indexes.nlb_var,
+        indexes.nub_var,
+        _built_equal(nlp),
         _keep(fixed_handler, equality_handler, x0, n + length(indexes.ind_ineq)),
     )
     _update_indexes!(cb)  # hold the variables and slacks as `reset!` does
@@ -767,15 +778,15 @@ function treat_fixed_variable_initialize!(
     return
 end
 
-function _built_kinds(nlp)
-    kinds = _bound_kinds!(similar(get_lvar(nlp), BoundKind, get_nvar(nlp) + get_ncon(nlp)), nlp)
-    return copyto!(similar(get_lvar(_user_model(nlp)), BoundKind, length(kinds)), kinds)
+function _built_equal(nlp)
+    equal = _bound_equal!(similar(get_lvar(nlp), Bool, get_nvar(nlp) + get_ncon(nlp)), nlp)
+    return copyto!(similar(get_lvar(_user_model(nlp)), Bool, length(equal)), equal)
 end
-function _bound_kinds!(kinds, nlp)
+function _bound_equal!(equal, nlp)
     nvar = get_nvar(nlp)
-    map!(_bound_kind, view(kinds, 1:nvar), get_lvar(nlp), get_uvar(nlp))
-    map!(_bound_kind, view(kinds, (nvar + 1):length(kinds)), get_lcon(nlp), get_ucon(nlp))
-    return kinds
+    map!(==, view(equal, 1:nvar), get_lvar(nlp), get_uvar(nlp))
+    map!(==, view(equal, (nvar + 1):length(equal)), get_lcon(nlp), get_ucon(nlp))
+    return equal
 end
 
 # No bound NaN, and each lower bound at most its upper bound once both are relaxed by `tol` as the
@@ -823,26 +834,17 @@ function _same_pattern(fixed_handler::MakeParameter, cb, jac_I, jac_J, hess_I, h
         _all(==, view(f, view(hess_I, ind_hess)), cb.hess_I) && _all(==, view(f, view(hess_J, ind_hess)), cb.hess_J)
 end
 
-# `reset!` checks the model's bounds against the kinds recorded at construction
-# (`_check_structure`), then records the new kinds (`_update_bounds!`). For each variable and
-# constraint, whether its lower and upper bounds are finite must stay the same.
-# Whether `l == u`, that is, which variables are fixed and which constraints are equalities, must
-# also stay the same, except under the treatments that relax them into narrow ranges (`RelaxBound`,
-# `RelaxEquality`) or keep them in the KKT system (`HoldFixed`, `HoldEquality`); see
-# `_equal_counts`. Under these, `_update_bounds!` also recomputes the index sets that depend on
-# which ones there are.
-_structural_kind(kind::BoundKind, equal_counts::Bool) = equal_counts ? kind : merge(kind, (; equal = false))
+# `reset!` checks which bounds are equal, that is, which variables are fixed and which constraints
+# are equalities, against those recorded at construction (`_check_structure`), then records them
+# (`_update_bounds!`), which recomputes the index sets of the bounds. They must stay the same,
+# except under the treatments that relax them into narrow ranges (`RelaxBound`, `RelaxEquality`) or
+# keep them in the KKT system (`HoldFixed`, `HoldEquality`); see `_equal_counts`. Which bounds are
+# finite may change.
 _equal_counts(::AbstractFixedVariableTreatment) = true
 _equal_counts(::Union{RelaxBound, HoldFixed}) = false
 _equal_counts(::AbstractEqualityTreatment) = true
 _equal_counts(::Union{RelaxEquality, HoldEquality}) = false
-function _same_kinds(kinds, l, u, treatment)
-    # the kernel may capture only bits types; a treatment can hold device arrays (`MakeParameter`)
-    equal_counts = _equal_counts(treatment)
-    return _all(kinds, l, u) do kind, l, u
-        _structural_kind(kind, equal_counts) == _structural_kind(_bound_kind(l, u), equal_counts)
-    end
-end
+_same_equal(equal, l, u, treatment) = !_equal_counts(treatment) || _all((e, l, u) -> e == (l == u), equal, l, u)
 # `all(f.(As...))` without allocating `f.(As...)`: `mapreduce` over the lazy broadcast reduces it
 # in place, on the CPU and on a GPU (where `all` would index element by element)
 _all(f, As...) = mapreduce(identity, &, Broadcast.instantiate(Broadcast.broadcasted(f, As...)); init = true)
@@ -851,38 +853,46 @@ _count(f, As...) = mapreduce(Int, +, Broadcast.instantiate(Broadcast.broadcasted
 function _check_structure(cb::AbstractCallback)
     nlp = _user_model(cb.nlp)
     nvar, ncon = get_nvar(nlp), get_ncon(nlp)
-    nvar + ncon == length(cb.bound_kinds) && ncon == cb.ncon ||
+    nvar + ncon == length(cb.bound_equal) && ncon == cb.ncon ||
         throw(ArgumentError("the numbers of variables or constraints differ from those the solver was built for; build a new solver for the changed model"))
-    vars, cons = view(cb.bound_kinds, 1:nvar), view(cb.bound_kinds, (nvar + 1):(nvar + ncon))
-    _same_kinds(vars, get_lvar(nlp), get_uvar(nlp), cb.fixed_handler) &&
-        _same_kinds(cons, get_lcon(nlp), get_ucon(nlp), cb.equality_handler) ||
-        throw(ArgumentError("which variables are fixed, which constraints are equalities or which bounds are finite differ from what the solver was built for; build a new solver for the changed model (under `fixed_variable_treatment = RelaxBound` which variables are fixed may change, and under `equality_treatment = RelaxEquality` which constraints are equalities)"))
+    vars, cons = view(cb.bound_equal, 1:nvar), view(cb.bound_equal, (nvar + 1):(nvar + ncon))
+    _same_equal(vars, get_lvar(nlp), get_uvar(nlp), cb.fixed_handler) &&
+        _same_equal(cons, get_lcon(nlp), get_ucon(nlp), cb.equality_handler) ||
+        throw(ArgumentError("which variables are fixed or which constraints are equalities differ from what the solver was built for; build a new solver for the changed model (under `fixed_variable_treatment = RelaxBound` or `HoldFixed` which variables are fixed may change, and under `equality_treatment = RelaxEquality` or `HoldEquality` which constraints are equalities)"))
     _check_sparsity(cb, nlp)
     return
 end
 
 function _update_bounds!(cb::AbstractCallback)
     nlp = _user_model(cb.nlp)
-    get_nvar(nlp) + get_ncon(nlp) == length(cb.bound_kinds) && _bound_kinds!(cb.bound_kinds, nlp)
+    get_nvar(nlp) + get_ncon(nlp) == length(cb.bound_equal) && _bound_equal!(cb.bound_equal, nlp)
     _update_indexes!(cb)
     return
 end
 function _update_indexes!(cb::AbstractCallback)
     lvar, uvar = get_lvar(cb.nlp), get_uvar(cb.nlp)
     cb.fixed_handler isa Union{RelaxBound, HoldFixed} && refill_active!(cb.ind_fixed, _held_mask(lvar, uvar))
-    _holds(cb) || return
     # the variables of the solver (under MakeParameter, the free ones) and the slacks
     lv, uv = _solver_bounds(cb, lvar, uvar)
     ls = @inbounds(view(get_lcon(cb.nlp), cb.ind_ineq))
     us = @inbounds(view(get_ucon(cb.nlp), cb.ind_ineq))
-    _hold_equal!(_keep_variables(cb), lv, uv)
-    _hold_equal!(_keep_slacks(cb), ls, us)
-    _fold_held!(cb)
-    # the bound index sets, without the held variables and slacks
-    keep_v = view(cb.keep, 1:cb.nvar)
-    keep_s = view(cb.keep, (cb.nvar + 1):length(cb.keep))
-    refill_active!(cb.ind_lb, _lazy(_kept_lower, lv, keep_v), _lazy(_kept_lower, ls, keep_s))
-    refill_active!(cb.ind_ub, _lazy(_kept_upper, uv, keep_v), _lazy(_kept_upper, us, keep_s))
+    # the variables with one finite bound; a held variable has two
+    refill_active!(cb.ind_llb, _lazy(_lower_only, lv, uv))
+    refill_active!(cb.ind_uub, _lazy(_upper_only, lv, uv))
+    refill_active!(cb.ind_free, _lazy(_neither_finite, ls, us))
+    # the finite bounds, without those of the held variables and slacks
+    if _holds(cb)
+        _hold_equal!(_keep_variables(cb), lv, uv)
+        _hold_equal!(_keep_slacks(cb), ls, us)
+        _fold_held!(cb)
+        keep_v = view(cb.keep, 1:cb.nvar)
+        keep_s = view(cb.keep, (cb.nvar + 1):length(cb.keep))
+        refill_active!(cb.ind_lb, _lazy(_kept_lower, lv, keep_v), _lazy(_kept_lower, ls, keep_s); split = cb.nlb_var)
+        refill_active!(cb.ind_ub, _lazy(_kept_upper, uv, keep_v), _lazy(_kept_upper, us, keep_s); split = cb.nub_var)
+    else
+        refill_active!(cb.ind_lb, _lazy(_finite_lower, lv), _lazy(_finite_lower, ls); split = cb.nlb_var)
+        refill_active!(cb.ind_ub, _lazy(_finite_upper, uv), _lazy(_finite_upper, us); split = cb.nub_var)
+    end
     return
 end
 # Under HoldFixed, a SparseCallback zeroes the Jacobian columns and the Hessian rows and columns of
@@ -900,11 +910,24 @@ _hold_equal!(::Nothing, l, u) = nothing
 _hold_equal!(keep::AbstractVector, l, u) = (keep .= .!_is_held.(l, u); nothing)
 _kept_lower(l, keep) = (l != -oftype(l, Inf)) & !iszero(keep)
 _kept_upper(u, keep) = (u != oftype(u, Inf)) & !iszero(keep)
+_finite_lower(l) = l != -oftype(l, Inf)
+_finite_upper(u) = u != oftype(u, Inf)
+_neither_finite(l, u) = !_finite_lower(l) & !_finite_upper(u)
+_lower_only(l, u) = _finite_lower(l) & !_finite_upper(u)
+
+# The multiplier of a constraint with neither bound finite is zero, also when given in `y0`
+function _zero_free_multipliers!(y, cb::AbstractCallback)
+    @inbounds(view(y, @inbounds(view(cb.ind_ineq, cb.ind_free)))) .= zero(eltype(y))
+    return y
+end
+_upper_only(l, u) = !_finite_lower(l) & _finite_upper(u)
 
 # The bounds of the solver's variables. Under MakeParameter, a SparseCallback has removed the fixed
-# variables. A DenseCallback keeps them but needs no method: with MakeParameter it could only hold
-# slacks (HoldEquality), which no dense KKT system supports.
+# variables, and a DenseCallback, which keeps them, drops their bounds.
 _solver_bounds(cb::AbstractCallback, lvar, uvar) = (lvar, uvar)
+function _solver_bounds(cb::DenseCallback{T, VT, VI, NLP, FH}, lvar, uvar) where {T, VT, VI, NLP, FH <: MakeParameter}
+    return _lazy((l, u) -> ifelse(l == u, -T(Inf), l), lvar, uvar), _lazy((l, u) -> ifelse(l == u, T(Inf), u), lvar, uvar)
+end
 function _solver_bounds(cb::SparseCallback{T, VT, VI, NLP, FH}, lvar, uvar) where {T, VT, VI, NLP, FH <: MakeParameter}
     free = cb.fixed_handler.free
     return @inbounds(view(lvar, free)), @inbounds(view(uvar, free))
