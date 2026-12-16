@@ -57,6 +57,7 @@ define them as problem's parameters.
 struct MakeParameter{T, VT,VI} <: AbstractFixedVariableTreatment
     free::VI
     fixed::VI
+    free_index::VI  # of each variable among the free ones, 0 for a fixed one (sparse callbacks only)
     ind_jac_free::VI
     ind_hess_free::VI
     hash_x::Base.RefValue{T}
@@ -173,6 +174,8 @@ struct SparseCallback{
     jac_J::VI
     hess_I::VI
     hess_J::VI
+    # the Jacobian's and the Hessian's patterns as `reset!` reads them from the model, to check them
+    pattern::NTuple{4, VI}
 
     obj_scale::Base.RefValue{T}
     obj_sign::Base.RefValue{T} # constant during a solve: read at construction and by `initialize!`
@@ -304,13 +307,13 @@ end
 # The entries of the free variables `free` (of `n` variables) in the Jacobian's and the Hessian's
 # coordinates: their positions, and their coordinates with the free variables numbered `1:length(free)`.
 function _free_entries(free, n, jac_I, jac_J, hess_I, hess_J)
-    map_full_to_free = similar(jac_I, n) ; fill!(map_full_to_free, -1)
+    map_full_to_free = similar(jac_I, n) ; fill!(map_full_to_free, 0)
     map_full_to_free[free] .= 1:length(free)
     isfree = map_full_to_free .> 0
     ind_jac_free = findall(@view(isfree[jac_J]))
     ind_hess_free = findall(@view(isfree[hess_I]) .&& @view(isfree[hess_J]))
     return ind_jac_free, ind_hess_free, jac_I[ind_jac_free], map_full_to_free[jac_J[ind_jac_free]],
-        map_full_to_free[hess_I[ind_hess_free]], map_full_to_free[hess_J[ind_hess_free]]
+        map_full_to_free[hess_I[ind_hess_free]], map_full_to_free[hess_J[ind_hess_free]], map_full_to_free
 end
 
 """
@@ -347,7 +350,7 @@ function create_sparse_fixed_handler(
 
     free = findall(isfree)
     nx = length(free)
-    ind_jac_free, ind_hess_free, Ji, Jj, Hi, Hj = _free_entries(free, n, jac_I, jac_J, hess_I, hess_J)
+    ind_jac_free, ind_hess_free, Ji, Jj, Hi, Hj, free_index = _free_entries(free, n, jac_I, jac_J, hess_I, hess_J)
 
     nnzh = length(ind_hess_free)
     resize!(hess_I, nnzh)
@@ -366,6 +369,7 @@ function create_sparse_fixed_handler(
     fixed_handler = MakeParameter(
         free,
         fixed,
+        free_index,
         ind_jac_free,
         ind_hess_free,
         Ref(NaN),
@@ -390,6 +394,7 @@ function create_dense_fixed_handler(fixed_variable_treatment::Type{MakeParameter
         return MakeParameter(
             free,
             fixed,
+            similar(fixed, 0),
             similar(fixed, 0),
             similar(fixed, 0),
             Ref(NaN),
@@ -503,6 +508,7 @@ function create_callback(
 
     hess_buffer = similar(x0, nnzh)
     fill!(hess_buffer, zero(T))
+    pattern = (copy(jac_I), copy(jac_J), copy(hess_I), copy(hess_J))  # as `reset!` reads them
     fixed_handler, nx, nnzj, nnzh = create_sparse_fixed_handler(
         fixed_variable_treatment,
         nlp,
@@ -552,6 +558,7 @@ function create_callback(
         jac_J,
         hess_I,
         hess_J,
+        pattern,
         obj_scale,
         Ref(_obj_sign(T, nlp)),
         con_scale,
@@ -693,8 +700,7 @@ _check_sparsity(cb::DenseCallback, nlp) = nothing
 function _check_sparsity(cb::SparseCallback, nlp)
     get_nnzj(nlp) == length(cb.jac_buffer) && get_nnzh(nlp) == length(cb.hess_buffer) ||
         throw(ArgumentError("the numbers of nonzeros of the Jacobian or the Hessian differ from those the solver was built for; build a new solver for the changed model"))
-    jac_I, jac_J = similar(cb.jac_I, length(cb.jac_buffer)), similar(cb.jac_J, length(cb.jac_buffer))
-    hess_I, hess_J = similar(cb.hess_I, length(cb.hess_buffer)), similar(cb.hess_J, length(cb.hess_buffer))
+    jac_I, jac_J, hess_I, hess_J = cb.pattern
     length(jac_I) > 0 && NLPModels.jac_structure!(cb.nlp, jac_I, jac_J)
     length(hess_I) > 0 && NLPModels.hess_structure!(cb.nlp, hess_I, hess_J)
     _same_pattern(cb.fixed_handler, cb, jac_I, jac_J, hess_I, hess_J) ||
@@ -704,10 +710,15 @@ end
 function _same_pattern(fixed_handler::AbstractFixedVariableTreatment, cb, jac_I, jac_J, hess_I, hess_J)
     return jac_I == cb.jac_I && jac_J == cb.jac_J && hess_I == cb.hess_I && hess_J == cb.hess_J
 end
+# Under MakeParameter, the entries of the free variables are those kept at construction, numbered
+# among the free variables as the callback's (views of the patterns, not of views of them, which
+# would copy)
 function _same_pattern(fixed_handler::MakeParameter, cb, jac_I, jac_J, hess_I, hess_J)
-    ind_jac, ind_hess, Ji, Jj, Hi, Hj = _free_entries(fixed_handler.free, get_nvar(cb.nlp), jac_I, jac_J, hess_I, hess_J)
-    return ind_jac == fixed_handler.ind_jac_free && ind_hess == fixed_handler.ind_hess_free &&
-        Ji == cb.jac_I && Jj == cb.jac_J && Hi == cb.hess_I && Hj == cb.hess_J
+    f, ind_jac, ind_hess = fixed_handler.free_index, fixed_handler.ind_jac_free, fixed_handler.ind_hess_free
+    jf, hfi, hfj = view(f, jac_J), view(f, hess_I), view(f, hess_J)
+    return _count(>(0), jf) == length(ind_jac) && _count((i, j) -> (i > 0) & (j > 0), hfi, hfj) == length(ind_hess) &&
+        _all(==, view(jac_I, ind_jac), cb.jac_I) && _all(==, view(f, view(jac_J, ind_jac)), cb.jac_J) &&
+        _all(==, view(f, view(hess_I, ind_hess)), cb.hess_I) && _all(==, view(f, view(hess_J, ind_hess)), cb.hess_J)
 end
 
 # `reset!` checks the model's bounds against the kinds recorded at construction
@@ -732,6 +743,7 @@ end
 # `all(f.(As...))` without allocating `f.(As...)`: `mapreduce` over the lazy broadcast reduces it
 # in place, on the CPU and on a GPU (where `all` would index element by element)
 _all(f, As...) = mapreduce(identity, &, Broadcast.instantiate(Broadcast.broadcasted(f, As...)); init = true)
+_count(f, As...) = mapreduce(Int, +, Broadcast.instantiate(Broadcast.broadcasted(f, As...)); init = 0)
 
 function _check_structure(cb::AbstractCallback)
     nlp = _user_model(cb.nlp)
