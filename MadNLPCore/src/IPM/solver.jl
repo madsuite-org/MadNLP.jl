@@ -64,19 +64,14 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where {T}
     fill!(get_zl_r(solver), T(opt.bound_mult_init_val))
     fill!(get_zu_r(solver), T(opt.bound_mult_init_val))
 
-    # Initializing scaling factors
-    if opt.nlp_scaling
-        set_scaling!(
-            get_cb(solver),
-            get_x(solver),
-            get_xl(solver),
-            get_xu(solver),
-            get_y(solver),
-            get_rhs(solver),
-            get_ind_ineq(solver),
-            opt.nlp_scaling_max_gradient
-        )
+    # Initializing scaling factors: computed at the starting point, unless kept by `reset!`
+    cb = get_cb(solver)
+    if !opt.nlp_scaling
+        unit_scaling!(cb)
+    elseif !cb.scaled[]
+        compute_scaling!(cb, get_x(solver), opt.nlp_scaling_max_gradient)
     end
+    apply_scaling!(cb, get_x(solver), get_xl(solver), get_xu(solver), get_y(solver), get_rhs(solver), get_ind_ineq(solver))
 
     # Initializing KKT system
     initialize!(get_kkt(solver))
@@ -156,7 +151,7 @@ function reinitialize!(solver::AbstractMadNLPSolver{T}) where T
 end
 
 """
-    reset!(solver::MadNLPSolver; check_structure = true, reanalyze = false) -> solver
+    reset!(solver::MadNLPSolver; check_structure = true, reanalyze = false, rescale = true) -> solver
 
 Return `solver` to the state of a new solver for the same model, reusing its memory: the KKT
 system, the linear solvers with their symbolic analysis (unless `reanalyze = true`), and the
@@ -185,9 +180,13 @@ Keyword arguments:
   changed.
 - `reanalyze`: make the next factorization redo the linear solvers' symbolic analysis; a linear
   solver whose analysis reads only the sparsity pattern may ignore it (see `reset!(linear_solver)`).
+- `rescale`: compute the scaling of the objective and the constraints again, at the next starting
+  point, as a new solver does (with `nlp_scaling`). With `rescale = false`, the next solve keeps the
+  scales of the last, and skips the evaluations of the gradient and the Jacobian that compute them:
+  the same scaling across a sequence of solves, from a solver that has computed one.
 """
 function reset!(
-        solver::MadNLPSolver{T}; check_structure::Bool = true, reanalyze::Bool = false,
+        solver::MadNLPSolver{T}; check_structure::Bool = true, reanalyze::Bool = false, rescale::Bool = true,
     ) where {T}
     start_time = _now()
     cb, opt, logger = get_cb(solver), get_opt(solver), get_logger(solver)
@@ -197,6 +196,7 @@ function reset!(
     _copy_meta!(cb.nlp)
     _update_bounds!(cb)
     reset!(get_kkt(solver); reanalyze)
+    rescale && (cb.scaled[] = false)  # else the next solve keeps the scales of the last
     reset!(get_iterator(solver))
     reset!(get_cnt(solver); start_time)
     # the iteration's state, as in a new solver (`foreach` over a tuple is unrolled, so each call

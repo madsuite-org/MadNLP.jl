@@ -305,6 +305,40 @@ end
         nlp.meta.ucon[1] = 0.1
         @test_throws "which constraints are equalities" MadNLP.reset!(_solver(wrapper))
     end
+    @testset "reset!(solver; rescale = false) keeps the scaling ($name)" for (name, options) in pairs(
+            (;
+                sparse = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem),
+                parameter = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem, fixed_variable_treatment = MadNLP.MakeParameter),
+                dense = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
+            )
+        )
+        # a small gradient bound, so that the scales differ from one and depend on the starting point
+        options = (; options..., nlp_scaling_max_gradient = 1.0e-2)
+        qp = MadNLPTests.DenseDummyQP(zeros(10); m = 4, fixed_variables = [9], equality_cons = [1])
+        scales(s) = (MadNLP.get_cb(s).obj_scale[], copy(MadNLP.get_cb(s).con_scale))
+        s = _solved(qp; options...)
+        first = scales(s)
+        @test first[1] < 1 && any(<(1), first[2])
+        # the same model: as a new solver
+        kept = MadNLP.solve!(MadNLP.reset!(s; rescale = false))
+        @test scales(s) == first && _same_solve(kept, MadNLP.solve!(_solver(qp; options...)))
+        # from another starting point, at which a new solver computes other scales: those of the last
+        # solve, and the same solution up to the tolerance, which the scaling changes
+        qp.meta.x0 .= 0.7
+        kept = MadNLP.solve!(MadNLP.reset!(s; rescale = false))
+        @test kept.status == MadNLP.SOLVE_SUCCEEDED && scales(s) == first
+        fresh = MadNLP.solve!(_solver(qp; options...))
+        @test isapprox(kept.objective, fresh.objective; rtol = 1.0e-5)
+        # rescaled, as a new solver
+        rescaled = MadNLP.solve!(MadNLP.reset!(s))
+        @test scales(s) != first && _same_solve(rescaled, fresh)
+        # without scaling, the scales are one whatever was kept
+        s.opt.nlp_scaling = false
+        MadNLP.solve!(MadNLP.reset!(s; rescale = false))
+        @test scales(s) == (1.0, ones(4))
+        qp.meta.x0 .= 0.0
+    end
+
     @testset "reset!: a wrapper model, inside a model barrier, reads the inner model's current data" begin
         wrap(nlp) = MadNLP.ModelBarrier(MadNLP.SparseWrapperModel(Array, nlp))
         nlp = CircQP(1.0)
