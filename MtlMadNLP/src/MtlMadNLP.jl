@@ -29,5 +29,10 @@ end
 using MadCore: SDSSolver
 export SDSSolver, MetalBackend
 
+# No precompile workload (unlike CuMadNLP and RocMadNLP): with Metal.jl (1.11 to 1.13), every kernel
+# launched while precompiling keeps memory that is never released (about 9 KB per launch, on an
+# Apple M1), so a workload of GPU solves grows by tens of GB, and a precompilation that launches
+# kernels ends with an open command encoder, which aborts the process. GPU code compiles on
+# the first solve instead.
 
 end # module
