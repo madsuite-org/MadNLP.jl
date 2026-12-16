@@ -114,3 +114,35 @@ end
         end
     end
 end
+
+# The quasi-Newton approximations live in the block of the variables, which eliminating the slacks
+# does not touch: the iterates are those of the system with slacks. (Dense BFGS under MakeParameter
+# does not converge on this problem, with or without the slacks.)
+@testset "MadNLP: $QN, slacks eliminated, $fixed + $equality" for (QN, K, callback, linear_solver, fixed, equality) in [
+        (MadNLP.CompactLBFGS, MadNLP.SparseKKTSystem, MadNLP.SparseCallback, MadNLP.MumpsSolver, MadNLP.MakeParameter, MadNLP.EnforceEquality),
+        (MadNLP.CompactLBFGS, MadNLP.SparseKKTSystem, MadNLP.SparseCallback, MadNLP.MumpsSolver, MadNLP.HoldFixed, MadNLP.EnforceEquality),
+        (MadNLP.CompactLBFGS, MadNLP.SparseKKTSystem, MadNLP.SparseCallback, MadNLP.MumpsSolver, MadNLP.HoldFixed, MadNLP.HoldEquality),
+        (MadNLP.BFGS, MadNLP.DenseKKTSystem, MadNLP.DenseCallback, LapackCPUSolver, MadNLP.HoldFixed, MadNLP.EnforceEquality),
+        (MadNLP.BFGS, MadNLP.DenseKKTSystem, MadNLP.DenseCallback, LapackCPUSolver, MadNLP.HoldFixed, MadNLP.HoldEquality),
+        (MadNLP.DampedBFGS, MadNLP.DenseKKTSystem, MadNLP.DenseCallback, LapackCPUSolver, MadNLP.HoldFixed, MadNLP.EnforceEquality),
+        (MadNLP.DampedBFGS, MadNLP.DenseKKTSystem, MadNLP.DenseCallback, LapackCPUSolver, MadNLP.HoldFixed, MadNLP.HoldEquality),
+    ]
+    nlp = MadNLPTests.DenseDummyQP(zeros(10); m = 5, fixed_variables = [2], equality_cons = [1, 3])
+    opts = (; callback, linear_solver, hessian_approximation = QN, fixed_variable_treatment = fixed, print_level = MadNLP.ERROR)
+    eliminated = MadNLP.MadNLPSolver(nlp; opts..., kkt_system = MadNLP.SlackEliminatedKKTSystem{K}, equality_treatment = equality)
+    result = MadNLP.solve!(eliminated)
+    @test result.status == MadNLP.SOLVE_SUCCEEDED
+    @test eliminated.cnt.lag_hess_cnt == 0
+    # the dense system holds no slacks: its reference enforces the equalities
+    plain_equality = K <: MadNLP.DenseKKTSystem && equality == MadNLP.HoldEquality ? MadNLP.EnforceEquality : equality
+    reference = MadNLP.solve!(MadNLP.MadNLPSolver(nlp; opts..., kkt_system = K, equality_treatment = plain_equality))
+    # the same iterations, counted at a tolerance far above round-off: near 1e-8, the objective changes
+    # by less than its rounding error, which then decides the step length
+    iterations(kkt_system, equality_treatment) =
+        MadNLP.solve!(MadNLP.MadNLPSolver(nlp; opts..., kkt_system, equality_treatment, tol = 1.0e-4)).iter
+    if plain_equality == equality
+        @test iterations(MadNLP.SlackEliminatedKKTSystem{K}, equality) == iterations(K, equality)
+    end
+    @test result.solution ≈ reference.solution atol = 1.0e-6
+    @test result.multipliers ≈ reference.multipliers atol = 1.0e-5
+end

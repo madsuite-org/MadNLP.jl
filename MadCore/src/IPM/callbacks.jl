@@ -134,10 +134,10 @@ function eval_lag_hess_wrapper!(
     @trace(get_logger(solver), "Update BFGS matrices.")
 
     qn = kkt.quasi_newton
-    Bk = kkt.hess
+    Bk = get_hessian(kkt)
     sk, yk = qn.sk, qn.yk
     n = length(qn.sk)
-    m = size(kkt.jac, 1)
+    m = length(l)
 
     if cnt.obj_grad_cnt >= 2
         # Build sk = x+ - x

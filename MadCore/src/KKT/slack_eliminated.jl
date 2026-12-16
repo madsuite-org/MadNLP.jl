@@ -94,8 +94,6 @@ function create_kkt_system(
         ::Type{SlackEliminatedKKTSystem{K}}, cb::AbstractCallback{T, VT}, linear_solver::Type;
         hessian_approximation = ExactHessian, kwargs...,
     ) where {K, T, VT}
-    hessian_approximation <: ExactHessian ||
-        throw(ArgumentError("SlackEliminatedKKTSystem supports only the exact Hessian"))
     n = cb.nvar
     # the bounds of the variables come first in the bound index sets
     cb_x = _without_slacks(cb, _variable_bounds(cb.ind_lb, cb.nlb_var, n), _variable_bounds(cb.ind_ub, cb.nub_var, n))
