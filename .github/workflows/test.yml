@@ -132,11 +132,15 @@ jobs:
               PackageSpec(path="./MadNLPTests"),
               PackageSpec(path="./MtlMadNLP"),
           ])
-      # The tests skip their solves when Metal is not functional; fail here instead,
-      # so that the job cannot pass without running them.
-      - name: check that Metal is functional
-        run: julia --project=./MadCore/test/GPU --color=yes -e 'using Metal; Metal.versioninfo(); Metal.functional() || error("Metal.jl is not functional on this runner")'
+      # The tests skip their solves when Metal or MtlMadNLP is unavailable; fail here
+      # instead, with the real error (a failed precompilation of MtlMadNLP, for one), so
+      # that the job cannot pass without running them. Same flags as the test steps, so
+      # that the package images built here are the ones they load.
+      - name: check that Metal and MtlMadNLP load and Metal is functional
+        run: julia --project=./MadCore/test/GPU --code-coverage=user --color=yes -e 'using Metal, MtlMadNLP; Metal.versioninfo(); Metal.functional() || error("Metal.jl is not functional on this runner")'
       - name: test the GPU extensions of MadCore
+        env:
+          MADNLP_REQUIRE_METAL: 1
         run: julia --project=./MadCore/test/GPU --code-coverage=user --color=yes MadCore/test/GPU/runtests.jl
       - name: test MtlMadNLP
         run: julia --project=./MadCore/test/GPU --code-coverage=user --color=yes MtlMadNLP/test/runtests.jl
