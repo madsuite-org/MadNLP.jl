@@ -20,7 +20,15 @@ pattern does not depend on which constraints are equalities or which slacks are 
 `HoldEquality`, a held slack only zeroes its term on the diagonal, and costs nothing in the
 factorization.
 
-The eliminated slacks are positive pivots: the inertia of the matrix is that of `K` without slacks.
+A constraint with neither bound finite, as CasADi passes for a constraint switched off, has a slack
+with no barrier term, whose ``Σ_k`` is the regularization only, possibly zero. Its multiplier is held
+instead: the row of its slack, without the regularization, gives ``Δy_r = r_{s,k} / c_k``, which
+keeps ``y_r`` at zero; the row ``r`` of `K` is decoupled, with ``-1`` on the diagonal, and
+``J_r^T Δy_r`` moves to the right-hand side; the slack step comes from the row of the constraint, so
+that the slack follows ``g_r(x)``. Which constraints these are may change in `reset!`.
+
+The eliminated slacks are positive pivots: the inertia of the matrix is that of `K` without slacks,
+a decoupled row counting as the row of a constraint.
 """
 struct SlackEliminatedKKTSystem{
         K, T, VT, MT, QN, KKT <: AbstractKKTSystem{T, VT, MT, QN}, LS, VI, KV,
@@ -51,6 +59,19 @@ struct SlackEliminatedKKTSystem{
     # rows, and the product of the Jacobian with the step of the variables
     rhs_ineq::VT
     jac_dx::VT
+    # the constraints with neither bound finite, whose multipliers are held: their slacks, kept by the
+    # callback, one for each slack whose constraint is one (else zero), and per constraint, zero for
+    # them (else one)
+    ind_free::ActiveVector{Int, VI}
+    free::VT
+    row_keep::VT
+    # the entries of the Jacobian in the nonzeros of a sparse inner matrix, and their rows (empty for a
+    # dense one), to decouple the rows of the free constraints
+    jac_nz::VI
+    jac_row::VI
+    # the held steps of the multipliers, and their product with the transposed Jacobian
+    dy_held::VT
+    dx_held::VT
 end
 
 # The callback of the problem without slacks: no inequality constraint is given a slack, and the
@@ -85,7 +106,8 @@ end
 function _slack_eliminated(::Type{K}, inner::AbstractKKTSystem{T, VT, MT, QN}, cb) where {K, T, VT, MT, QN}
     n, m, ns = cb.nvar, cb.ncon, length(cb.ind_ineq)
     w, x = UnreducedKKTVector(inner), UnreducedKKTVector(inner)
-    return SlackEliminatedKKTSystem{K, T, VT, MT, QN, typeof(inner), typeof(inner.linear_solver), typeof(cb.ind_ineq), typeof(w)}(
+    jac_nz, jac_row = _jacobian_entries(inner, cb.ind_ineq, n, m)
+    kkt = SlackEliminatedKKTSystem{K, T, VT, MT, QN, typeof(inner), typeof(inner.linear_solver), typeof(cb.ind_ineq), typeof(w)}(
         inner,
         VT(undef, n + ns), VT(undef, n + ns), VT(undef, m),
         similar_active(VT, cb.ind_lb), similar_active(VT, cb.ind_ub),
@@ -95,7 +117,42 @@ function _slack_eliminated(::Type{K}, inner::AbstractKKTSystem{T, VT, MT, QN}, c
         inner.linear_solver, inner.quasi_newton,
         w, x,
         VT(undef, ns), VT(undef, m),
+        cb.ind_free, VT(undef, ns), VT(undef, m), jac_nz, jac_row,
+        fill!(VT(undef, m), zero(T)), fill!(VT(undef, n), zero(T)),
     )
+    return _find_free_constraints!(kkt)
+end
+
+# The positions in the nonzeros of the inner matrix of the entries of the Jacobian, those of the rows
+# of the constraints and the columns of the variables, and their rows
+function _jacobian_entries(inner::Union{SparseKKTSystem, ScaledSparseKKTSystem, SparseUnreducedKKTSystem}, ind, n, m)
+    I, J = Array(inner.aug_raw.I), Array(inner.aug_raw.J)
+    entries = findall(k -> n < I[k] <= n + m && J[k] <= n, eachindex(I))
+    nz = Array(inner.aug_csc_map)[entries]
+    return copyto!(similar(ind, length(nz)), nz), copyto!(similar(ind, length(entries)), I[entries] .- n)
+end
+_jacobian_entries(inner::DenseKKTSystem, ind, n, m) = (similar(ind, 0), similar(ind, 0))
+
+# The masks of the constraints with neither bound finite, from the callback's index set
+function _find_free_constraints!(kkt::SlackEliminatedKKTSystem{K, T}) where {K, T}
+    fill!(kkt.free, zero(T))
+    @inbounds(view(kkt.free, kkt.ind_free)) .= one(T)
+    fill!(kkt.row_keep, one(T))
+    @inbounds(view(kkt.row_keep, kkt.ind_ineq)) .= one(T) .- kkt.free
+    return kkt
+end
+_has_free(kkt::SlackEliminatedKKTSystem) = !isempty(kkt.ind_free)
+
+# The rows of the free constraints, decoupled in the inner matrix: their entries of the Jacobian zero
+function _decouple_free_rows!(inner::Union{SparseKKTSystem, ScaledSparseKKTSystem, SparseUnreducedKKTSystem}, kkt)
+    @inbounds(view(nonzeros(inner.aug_com), kkt.jac_nz)) .*= @inbounds(view(kkt.row_keep, kkt.jac_row))
+    return
+end
+function _decouple_free_rows!(inner::DenseKKTSystem, kkt)
+    n, m = _nvar(kkt), length(kkt.row_keep)
+    view(inner.aug_com, (n + 1):(n + m), 1:n) .*= kkt.row_keep
+    view(inner.aug_com, 1:n, (n + 1):(n + m)) .*= transpose(kkt.row_keep)
+    return
 end
 
 holds_variables(::Type{<:SlackEliminatedKKTSystem{K}}) where {K} = holds_variables(K)
@@ -144,6 +201,9 @@ function initialize!(kkt::SlackEliminatedKKTSystem{K, T}) where {K, T}
 end
 
 function reset!(kkt::SlackEliminatedKKTSystem; reanalyze::Bool = false)
+    _find_free_constraints!(kkt)  # which bounds are finite or held may have changed
+    fill!(kkt.dy_held, zero(eltype(kkt.pr_diag)))  # as in a new system
+    fill!(kkt.dx_held, zero(eltype(kkt.pr_diag)))
     # the entries past the new bound counts are not overwritten by the next copies
     fill!(full(kkt.inner_w), zero(eltype(kkt.pr_diag)))
     fill!(full(kkt.inner_x), zero(eltype(kkt.pr_diag)))
@@ -187,8 +247,11 @@ end
 function build_kkt!(kkt::SlackEliminatedKKTSystem{K, T}) where {K, T}
     du = kkt.inner.du_diag
     du .= kkt.du_diag
-    @inbounds(view(du, kkt.ind_ineq)) .-= kkt.coupling .^ 2 ./ _slacks(kkt.pr_diag, kkt)
+    # a free constraint's row decoupled, with -1 on the diagonal (its Σ may be zero)
+    du_s = @inbounds(view(du, kkt.ind_ineq))
+    du_s .= ifelse.(iszero.(kkt.free), du_s .- kkt.coupling .^ 2 ./ _slacks(kkt.pr_diag, kkt), -one(T))
     build_kkt!(kkt.inner)
+    _has_free(kkt) && _decouple_free_rows!(kkt.inner, kkt)
     # the matrix holds the eliminated diagonal; the inner `mul!`, which reads `du_diag`, then applies
     # the uneliminated one, without adding and removing c²/Σ, which is large when Σ is small
     copyto!(du, kkt.du_diag)
@@ -207,7 +270,7 @@ end
 
 function solve_kkt!(kkt::SlackEliminatedKKTSystem{K, T}, w::AbstractKKTVector) where {K, T}
     n, nlb, nub = _nvar(kkt), kkt.nlb[], kkt.nub[]
-    Σs, c = _slacks(kkt.pr_diag, kkt), kkt.coupling
+    Σs, c, free = _slacks(kkt.pr_diag, kkt), kkt.coupling, kkt.free
     ws, wy_s = _slacks(primal(w), kkt), @inbounds(view(dual(w), kkt.ind_ineq))
     ilb, iub = _slack_bounds(kkt.ind_lb, nlb), _slack_bounds(kkt.ind_ub, nub)
     zl, zu = _slack_bounds(dual_lb(w), nlb), _slack_bounds(dual_ub(w), nub)
@@ -215,7 +278,15 @@ function solve_kkt!(kkt::SlackEliminatedKKTSystem{K, T}, w::AbstractKKTVector) w
     @inbounds(view(primal(w), ilb)) .-= zl ./ _slack_bounds(kkt.l_diag, nlb)
     @inbounds(view(primal(w), iub)) .-= zu ./ _slack_bounds(kkt.u_diag, nub)
     copyto!(kkt.rhs_ineq, wy_s)
-    wy_s .-= c .* ws ./ Σs
+    # a free constraint holds its multiplier, with the step Δy = r_s / c from the row of its slack
+    # without the regularization: the right-hand side of its decoupled row is -Δy, and Jᵀ Δy moves to
+    # that of the variables
+    if _has_free(kkt)
+        @inbounds(view(kkt.dy_held, kkt.ind_ineq)) .= ifelse.(iszero.(free), zero(T), ws ./ c)
+        jtprod!(kkt.dx_held, kkt.inner, kkt.dy_held)
+        view(primal(w), 1:n) .-= kkt.dx_held
+    end
+    wy_s .= ifelse.(iszero.(free), wy_s .- c .* ws ./ Σs, .-ws ./ c)
     # the system without slacks
     _copy_parts!(kkt.inner_w, w, n, nlb, nub)
     solve_kkt!(kkt.inner, kkt.inner_w)
@@ -224,9 +295,10 @@ function solve_kkt!(kkt::SlackEliminatedKKTSystem{K, T}, w::AbstractKKTVector) w
     # and of the duals of their bounds
     _jprod!(kkt.jac_dx, kkt.inner, view(primal(w), 1:n))
     jdx, δ = @inbounds(view(kkt.jac_dx, kkt.ind_ineq)), @inbounds(view(kkt.du_diag, kkt.ind_ineq))
-    # (a held slack, with `c` zero, takes the first: the second divides by one, not by zero)
+    # (a held slack, with `c` zero, takes the first: the second divides by one, not by zero; a free
+    # constraint's slack the second)
     ws .= ifelse.(
-        Σs .>= abs.(c), (ws .- c .* wy_s) ./ Σs,
+        (Σs .>= abs.(c)) .& iszero.(free), (ws .- c .* wy_s) ./ Σs,
         (kkt.rhs_ineq .- jdx .- δ .* wy_s) ./ ifelse.(iszero.(c), one.(c), c),
     )
     zl .= (.-zl .+ _slack_bounds(kkt.l_lower, nlb) .* @inbounds(view(primal(w), ilb))) ./ _slack_bounds(kkt.l_diag, nlb)
@@ -246,7 +318,8 @@ function mul!(w::AbstractKKTVector{T}, kkt::SlackEliminatedKKTSystem, x::Abstrac
     mul!(kkt.inner_w, kkt.inner, kkt.inner_x, alpha, beta)
     _copy_parts!(w, kkt.inner_w, n, nlb, nub)
     wy_s .+= alpha .* c .* xs
-    ws .= beta .* ws .+ alpha .* (_slacks(kkt.reg, kkt) .* xs .+ c .* xy_s)
+    # (a free constraint's slack without its regularization, as `solve_kkt!` solves)
+    ws .= beta .* ws .+ alpha .* (ifelse.(iszero.(kkt.free), _slacks(kkt.reg, kkt), zero(T)) .* xs .+ c .* xy_s)
     # the bounds of the slacks, as in kktmul!
     ilb, iub = _slack_bounds(kkt.ind_lb, nlb), _slack_bounds(kkt.ind_ub, nub)
     xzl, xzu = _slack_bounds(dual_lb(x), nlb), _slack_bounds(dual_ub(x), nub)

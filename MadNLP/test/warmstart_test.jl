@@ -343,6 +343,9 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
                 condensed = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseCondensedKKTSystem, equality_treatment = MadNLP.RelaxEquality),
                 dense = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
                 dense_condensed = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.DenseCondensedKKTSystem, linear_solver = MadNLP.LapackCPUSolver),
+                eliminated = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem}),
+                eliminated_unreduced = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseUnreducedKKTSystem}),
+                eliminated_dense = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.DenseKKTSystem}, linear_solver = MadNLP.LapackCPUSolver),
                 held_unreduced = (;
                     callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseUnreducedKKTSystem,
                     fixed_variable_treatment = MadNLP.HoldFixed, equality_treatment = MadNLP.HoldEquality,
@@ -409,6 +412,10 @@ _hold_change!(nlp) = (nlp.meta.lvar[7] = 0.0; nlp.meta.lvar[1] = nlp.meta.uvar[1
     @testset "a constraint with neither bound finite: its multiplier is zero ($name)" for (name, options) in pairs(
             (;
                 sparse = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SparseKKTSystem),
+                eliminated = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem}),
+                eliminated_scaled = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.ScaledSparseKKTSystem}),
+                eliminated_unreduced = (; callback = MadNLP.SparseCallback, kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseUnreducedKKTSystem}),
+                eliminated_dense = (; callback = MadNLP.DenseCallback, kkt_system = MadNLP.SlackEliminatedKKTSystem{MadNLP.DenseKKTSystem}, linear_solver = MadNLP.LapackCPUSolver),
             )
         )
         qp = MadNLPTests.DenseDummyQP(zeros(10); m = 4, fixed_variables = [9], equality_cons = [1])
