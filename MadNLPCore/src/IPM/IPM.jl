@@ -179,6 +179,7 @@ function build_solver(
               "Please choose one that does, e.g. linear_solver = LDLSolver, which supports any AbstractFloat.")
 
     cnt = MadNLPCounters(start_time = _now(), timer = create_timer(VT))
+    _check_bounds(nlp, options.interior_point.bound_relax_factor)
     cb = create_callback(CB, nlp, FVT, EQT)
     # The callback type depends on the model's data (whether it has fixed variables), so it is not
     # known at compile time. Building the rest in a separate function (a function barrier) lets

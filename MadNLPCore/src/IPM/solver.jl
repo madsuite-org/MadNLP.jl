@@ -161,7 +161,8 @@ iterations from zero and its wall-time limit from `reset!`.
 Change the model in place before calling `reset!`: its function values (e.g. parameters), objective
 sense, starting point, initial multipliers and bound values, but not its structure (dimensions,
 sparsity patterns, which variables are fixed, which constraints are equalities, which bounds are
-finite or inconsistent). Under `fixed_variable_treatment = RelaxBound`, which variables are fixed
+finite). Bounds must be consistent, as when the solver is built: no lower bound above its upper
+bound once both are relaxed by `bound_relax_factor`, and none NaN. Under `fixed_variable_treatment = RelaxBound`, which variables are fixed
 may change, and under `equality_treatment = RelaxEquality`, which constraints are equalities: these
 treatments build nothing on them. A wrapper model's data is copied from its inner model.
 
@@ -191,7 +192,11 @@ function reset!(
     start_time = _now()
     cb, opt, logger = get_cb(solver), get_opt(solver), get_logger(solver)
     # the steps that can fail come first, so that their failure leaves the solver as it was
-    check_structure && _check_structure(cb)
+    if check_structure
+        nlp = _user_model(cb.nlp)
+        _check_bounds(nlp, opt.bound_relax_factor)
+        _check_structure(cb)
+    end
     file = opt.output_file == "" ? nothing : open(opt.output_file, "w+")
     _copy_meta!(cb.nlp)
     _update_bounds!(cb)

@@ -105,9 +105,9 @@ constraints only up to a tolerance ``ϵ``.
 """
 struct RelaxEquality <: AbstractEqualityTreatment end
 
-const BoundKind = @NamedTuple{lower_finite::Bool, upper_finite::Bool, equal::Bool, consistent::Bool}
+const BoundKind = @NamedTuple{lower_finite::Bool, upper_finite::Bool, equal::Bool}
 function _bound_kind(l::T, u::T) where {T}
-    return BoundKind((l != -T(Inf), u != T(Inf), l == u, l <= u))
+    return BoundKind((l != -T(Inf), u != T(Inf), l == u))
 end
 
 """
@@ -701,6 +701,28 @@ function _bound_kinds!(kinds, nlp)
     return kinds
 end
 
+# A lazy broadcast, which allocates nothing
+_lazy(f, args...) = Broadcast.instantiate(Broadcast.broadcasted(f, args...))
+
+# No bound NaN, and each lower bound at most its upper bound once both are relaxed by `tol` as the
+# solver relaxes them (`bound_relax_factor`): checked when a solver is built and in `reset!`
+function _check_bounds(nlp::AbstractNLPModel, tol)
+    for (kind, l, u) in (("variable", get_lvar(nlp), get_uvar(nlp)), ("constraint", get_lcon(nlp), get_ucon(nlp)))
+        if !_all((l, u) -> _consistent(l, u, tol), l, u)
+            i = findfirst(!, Broadcast.materialize(_lazy((l, u) -> _consistent(l, u, tol), l, u)))
+            li, ui = only(Array(view(l, i:i))), only(Array(view(u, i:i)))  # on a GPU too
+            throw(ArgumentError("the bounds of $kind $i are inconsistent: lower $li, upper $ui (a lower bound above its upper bound, an infinite bound on the wrong side, or NaN)"))
+        end
+    end
+    return
+end
+# `false` for NaN, as are the comparisons
+function _consistent(l, u, tol)
+    l != oftype(l, Inf) && u != -oftype(u, Inf) || return false
+    relax(x, t) = isfinite(x) ? x + max(one(x), abs(x)) * t : x
+    return relax(l, -tol) <= relax(u, tol)
+end
+
 # The patterns are queried through `cb.nlp`, so that they come in the solver's array type
 _check_sparsity(cb::DenseCallback, nlp) = nothing
 function _check_sparsity(cb::SparseCallback, nlp)
@@ -729,7 +751,7 @@ end
 
 # `reset!` checks the model's bounds against the kinds recorded at construction
 # (`_check_structure`), then records the new kinds (`_update_bounds!`). For each variable and
-# constraint, whether its lower and upper bounds are finite and whether `l ≤ u` must stay the same.
+# constraint, whether its lower and upper bounds are finite must stay the same.
 # Whether `l == u`, that is, which variables are fixed and which constraints are equalities, must
 # also stay the same, except under the treatments that relax them into narrow ranges (`RelaxBound`,
 # `RelaxEquality`; see `_equal_counts`). Under `RelaxBound`, `_update_bounds!` also recomputes
@@ -759,7 +781,7 @@ function _check_structure(cb::AbstractCallback)
     vars, cons = view(cb.bound_kinds, 1:nvar), view(cb.bound_kinds, (nvar + 1):(nvar + ncon))
     _same_kinds(vars, get_lvar(nlp), get_uvar(nlp), cb.fixed_handler) &&
         _same_kinds(cons, get_lcon(nlp), get_ucon(nlp), cb.equality_handler) ||
-        throw(ArgumentError("which variables are fixed, which constraints are equalities, which bounds are finite or which bounds are inconsistent (a lower bound above its upper bound, or NaN) differ from what the solver was built for; build a new solver for the changed model (under `fixed_variable_treatment = RelaxBound` which variables are fixed may change, and under `equality_treatment = RelaxEquality` which constraints are equalities)"))
+        throw(ArgumentError("which variables are fixed, which constraints are equalities or which bounds are finite differ from what the solver was built for; build a new solver for the changed model (under `fixed_variable_treatment = RelaxBound` which variables are fixed may change, and under `equality_treatment = RelaxEquality` which constraints are equalities)"))
     _check_sparsity(cb, nlp)
     return
 end

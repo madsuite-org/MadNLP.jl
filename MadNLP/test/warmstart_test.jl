@@ -213,7 +213,7 @@ end
             ]
             old = v[i]
             v[i] = value
-            @test_throws "which constraints are equalities, which bounds are finite" MadNLP.reset!(solver)
+            @test_throws "which constraints are equalities or which bounds are finite" MadNLP.reset!(solver)
             @test unchanged()
             v[i] = old
         end
@@ -224,6 +224,14 @@ end
         # a lower-only bound that becomes upper-only
         nlp.meta.lvar[1], nlp.meta.uvar[1] = -Inf, 10.0
         @test_throws "which bounds are finite" MadNLP.reset!(solver)
+        @test unchanged()
+        # inconsistent bounds, at construction as in reset!
+        inconsistent = MadNLPTests.DenseDummyQP(zeros(4); m = 2)
+        inconsistent.meta.lcon[2] = 2.0
+        @test_throws "bounds of constraint 2 are inconsistent" MadNLPSolver(inconsistent; print_level = MadNLP.ERROR)
+        nlp.meta.lvar[1], nlp.meta.uvar[1] = 1.0, 0.5
+        @test_throws "bounds of variable 1 are inconsistent" MadNLP.reset!(solver)
+        @test unchanged()
         @test MadNLP.reset!(solver; check_structure = false) === solver
         nlp.meta.lvar[1], nlp.meta.uvar[1] = 0.0, Inf
         # in the inner model of a wrapper model inside a model barrier
@@ -248,17 +256,24 @@ end
         qp.jcols[end] = 1
         @test_throws "sparsity pattern" MadNLP.reset!(s)
         qp.jcols[end] = jcol
-        # a free variable and a fixed one whose bounds become inconsistent (l > u, or NaN)
-        for i in (1, 7), (lnew, unew) in ((2.0, 1.5), (NaN, 1.5))
-            l, u = qp.meta.lvar[i], qp.meta.uvar[i]
-            qp.meta.lvar[i], qp.meta.uvar[i] = lnew, unew
-            @test_throws "which bounds are inconsistent" MadNLP.reset!(s)
-            qp.meta.lvar[i], qp.meta.uvar[i] = l, u
+        # a free variable and a fixed one whose bounds become inconsistent (l > u, an infinite bound
+        # on the wrong side, or NaN), and a constraint; l above u by less than the relaxation of the
+        # bounds is accepted
+        for (v, w, i) in ((qp.meta.lvar, qp.meta.uvar, 1), (qp.meta.lvar, qp.meta.uvar, 7), (qp.meta.lcon, qp.meta.ucon, 2)),
+                (lnew, unew) in ((2.0, 1.5), (NaN, 1.5), (Inf, Inf), (-Inf, -Inf))
+            l, u = v[i], w[i]
+            v[i], w[i] = lnew, unew
+            @test_throws "bounds of $(v === qp.meta.lvar ? "variable" : "constraint") $i are inconsistent" MadNLP.reset!(s)
+            v[i], w[i] = l, u
         end
+        l, u = qp.meta.lvar[1], qp.meta.uvar[1]
+        qp.meta.lvar[1], qp.meta.uvar[1] = 0.5 + 1.0e-9, 0.5
+        @test MadNLP.reset!(s) === s
+        qp.meta.lvar[1], qp.meta.uvar[1] = l, u
         # under RelaxBound and RelaxEquality, which variables are fixed and which constraints are
         # equalities are bound values: x₇ becomes free, x₁ fixed, an equality a range and a range an
-        # equality, and the reset solver solves as a new one would; which bounds are finite or
-        # inconsistent still count
+        # equality, and the reset solver solves as a new one would; which bounds are finite still
+        # counts
         relaxed = (; sparse_kkt..., fixed_variable_treatment = MadNLP.RelaxBound, equality_treatment = MadNLP.RelaxEquality)
         for check in (:default, :relaxed)
             qp = MadNLPTests.DenseDummyQP(zeros(8); m = 3, fixed_variables = [7, 8], equality_cons = [1])
@@ -281,12 +296,9 @@ end
             @test _same_solve(again, MadNLP.solve!(new_solver))
             @test _state_diff(s, new_solver) == String[]
             @test again.status == MadNLP.SOLVE_SUCCEEDED && isapprox(again.solution[[1, 7]], [0.5, 0.0]; atol = 1.0e-6)
-            for (v, i, value) in ((qp.meta.uvar, 2, Inf), (qp.meta.lvar, 3, 2.0))
-                old = v[i]
-                v[i] = value
-                @test_throws "which bounds are finite or which bounds are inconsistent" MadNLP.reset!(s)
-                v[i] = old
-            end
+            qp.meta.uvar[2] = Inf
+            @test_throws "which bounds are finite" MadNLP.reset!(s)
+            qp.meta.uvar[2] = 1.0
         end
         # the dimensions (also a variable more and a constraint less), and the numbers of nonzeros
         circ = CircQP(1.0)
