@@ -230,6 +230,7 @@ struct SparseCallback{
     # the numbers of finite bounds of the variables: the first entries of `ind_lb` and `ind_ub`
     nlb_var::Base.RefValue{Int}
     nub_var::Base.RefValue{Int}
+    refills::ActiveRefills{VI}  # of the index sets, in `reset!`
     bound_equal::VB  # whether the bounds of each variable and constraint are equal
     # under HoldFixed or HoldEquality, one entry per variable, then per slack: 0 if held at its
     # value, 1 otherwise; empty under the other treatments
@@ -280,6 +281,7 @@ struct DenseCallback{
     # the numbers of finite bounds of the variables: the first entries of `ind_lb` and `ind_ub`
     nlb_var::Base.RefValue{Int}
     nub_var::Base.RefValue{Int}
+    refills::ActiveRefills{VI}  # of the index sets, in `reset!`
     bound_equal::VB  # whether the bounds of each variable and constraint are equal
     # under HoldFixed or HoldEquality, one entry per variable, then per slack: 0 if held at its
     # value, 1 otherwise; empty under the other treatments
@@ -515,8 +517,9 @@ function parse_indexes(lvar::AbstractVector{T}, uvar, lcon, ucon, equality_treat
     ind_lb = refill_active!(empty_active(lvar, nx + ns), _lazy(_finite_lower, lvar), _lazy(_finite_lower, ls); split = nlb_var)
     ind_ub = refill_active!(empty_active(lvar, nx + ns), _lazy(_finite_upper, uvar), _lazy(_finite_upper, us); split = nub_var)
     ind_free = refill_active!(empty_active(lvar, ns), _lazy(_neither_finite, ls, us))
+    refills = ActiveRefills(lvar, nx + ns)
 
-    return (; ind_eq, ind_ineq, ind_lb, ind_ub, ind_llb, ind_uub, ind_free, nlb_var, nub_var)
+    return (; ind_eq, ind_ineq, ind_lb, ind_ub, ind_llb, ind_uub, ind_free, nlb_var, nub_var, refills)
 end
 
 # The indices of the fixed variables. Under `RelaxBound` and `HoldFixed` they may change in `reset!`,
@@ -643,6 +646,7 @@ function create_callback(
         indexes.ind_free,
         indexes.nlb_var,
         indexes.nub_var,
+        indexes.refills,
         _built_equal(nlp),
         _keep(fixed_handler, equality_handler, x0, nx + length(indexes.ind_ineq)),
     )
@@ -714,6 +718,7 @@ function create_callback(
         indexes.ind_free,
         indexes.nlb_var,
         indexes.nub_var,
+        indexes.refills,
         _built_equal(nlp),
         _keep(fixed_handler, equality_handler, x0, n + length(indexes.ind_ineq)),
     )
@@ -871,15 +876,16 @@ function _update_bounds!(cb::AbstractCallback)
 end
 function _update_indexes!(cb::AbstractCallback)
     lvar, uvar = get_lvar(cb.nlp), get_uvar(cb.nlp)
-    cb.fixed_handler isa Union{RelaxBound, HoldFixed} && refill_active!(cb.ind_fixed, _held_mask(lvar, uvar))
+    r = cb.refills  # on a GPU, the counts are read together, at the end
+    cb.fixed_handler isa Union{RelaxBound, HoldFixed} && refill_active!(r, cb.ind_fixed, _held_mask(lvar, uvar))
     # the variables of the solver (under MakeParameter, the free ones) and the slacks
     lv, uv = _solver_bounds(cb, lvar, uvar)
     ls = @inbounds(view(get_lcon(cb.nlp), cb.ind_ineq))
     us = @inbounds(view(get_ucon(cb.nlp), cb.ind_ineq))
     # the variables with one finite bound; a held variable has two
-    refill_active!(cb.ind_llb, _lazy(_lower_only, lv, uv))
-    refill_active!(cb.ind_uub, _lazy(_upper_only, lv, uv))
-    refill_active!(cb.ind_free, _lazy(_neither_finite, ls, us))
+    refill_active!(r, cb.ind_llb, _lazy(_lower_only, lv, uv))
+    refill_active!(r, cb.ind_uub, _lazy(_upper_only, lv, uv))
+    refill_active!(r, cb.ind_free, _lazy(_neither_finite, ls, us))
     # the finite bounds, without those of the held variables and slacks
     if _holds(cb)
         _hold_equal!(_keep_variables(cb), lv, uv)
@@ -887,12 +893,13 @@ function _update_indexes!(cb::AbstractCallback)
         _fold_held!(cb)
         keep_v = view(cb.keep, 1:cb.nvar)
         keep_s = view(cb.keep, (cb.nvar + 1):length(cb.keep))
-        refill_active!(cb.ind_lb, _lazy(_kept_lower, lv, keep_v), _lazy(_kept_lower, ls, keep_s); split = cb.nlb_var)
-        refill_active!(cb.ind_ub, _lazy(_kept_upper, uv, keep_v), _lazy(_kept_upper, us, keep_s); split = cb.nub_var)
+        refill_active!(r, cb.ind_lb, _lazy(_kept_lower, lv, keep_v), _lazy(_kept_lower, ls, keep_s); split = cb.nlb_var)
+        refill_active!(r, cb.ind_ub, _lazy(_kept_upper, uv, keep_v), _lazy(_kept_upper, us, keep_s); split = cb.nub_var)
     else
-        refill_active!(cb.ind_lb, _lazy(_finite_lower, lv), _lazy(_finite_lower, ls); split = cb.nlb_var)
-        refill_active!(cb.ind_ub, _lazy(_finite_upper, uv), _lazy(_finite_upper, us); split = cb.nub_var)
+        refill_active!(r, cb.ind_lb, _lazy(_finite_lower, lv), _lazy(_finite_lower, ls); split = cb.nlb_var)
+        refill_active!(r, cb.ind_ub, _lazy(_finite_upper, uv), _lazy(_finite_upper, us); split = cb.nub_var)
     end
+    finish_refills!(r)
     return
 end
 # Under HoldFixed, a SparseCallback zeroes the Jacobian columns and the Hessian rows and columns of
@@ -900,9 +907,9 @@ end
 _fold_held!(cb::AbstractCallback) = nothing
 function _fold_held!(cb::SparseCallback{T, VT, VI, NLP, FH}) where {T, VT, VI, NLP, FH <: HoldFixed}
     keep = cb.keep  # not `_keep_variables(cb)`: indexing a view with `jac_J` would allocate
-    set_jac_scale_sparse!(cb.jac_scale, cb.con_scale, cb.jac_I)
-    cb.jac_scale .*= view(keep, cb.jac_J)
-    cb.fixed_handler.hess_keep .= view(keep, cb.hess_I) .* view(keep, cb.hess_J)
+    # `@inbounds`: on a GPU, checking the indices of the patterns would reduce them, and allocate
+    cb.jac_scale .= @inbounds(view(cb.con_scale, cb.jac_I)) .* @inbounds(view(keep, cb.jac_J))
+    cb.fixed_handler.hess_keep .= @inbounds(view(keep, cb.hess_I)) .* @inbounds(view(keep, cb.hess_J))
     return
 end
 # `keep` is 0 where the bounds are equal; a bound is in the index sets if finite and not held

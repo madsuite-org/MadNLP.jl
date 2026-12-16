@@ -36,6 +36,7 @@ const AbstractGPUVectorOrSubVector{T, VT <: AbstractGPUVector{T}} = Union{Abstra
 import Adapt, GPUArrays
 Adapt.adapt_structure(to, r::MadCore.ActiveOneTo) = Base.OneTo(r.count[])
 Adapt.adapt_structure(::GPUArrays.ToGPU, r::MadCore.ActiveOneTo) = r
+include("active.jl")
 
 include("KKT/kernels_dense.jl")
 include("KKT/kernels_sparse.jl")

@@ -239,6 +239,47 @@ function _refill!(buffer, k, offset, mask, masks...)
     return _refill!(buffer, k, offset + length(mask), masks...)
 end
 
+"""
+    ActiveRefills(template, len)
+
+Refills of index sets, by `refill_active!(refills, ind, masks...; split)`, whose counts are known
+once [`finish_refills!`](@ref) is called: on a GPU, read together in one transfer rather than one
+per index set; on the CPU, each refill is done at once. `len` bounds the total length of the masks
+of a refill, and `template` gives the array type.
+"""
+struct ActiveRefills{VI}
+    blocks::VI    # per block of positions, the number found, then the number in the blocks before
+    found::VI     # per refill, the number of positions found, and of those in the first mask
+    host::Vector{Int}
+    # per refill, the count and the capacity of its index set, and where its split goes
+    counts::Vector{Base.RefValue{Int}}
+    capacities::Vector{Int}
+    splits::Vector{Base.RefValue{Int}}
+    nowhere::Base.RefValue{Int}  # the split of a refill without one
+    pending::Base.RefValue{Int}
+end
+# The most refills between two `finish_refills!`, and the positions per block on a GPU
+const _MAX_REFILLS = 8
+const _REFILL_BLOCK = 256
+function ActiveRefills(template::AbstractVector, len::Int)
+    blocks = fill!(similar(template, Int, cld(len, _REFILL_BLOCK) + 1), 0)
+    found = fill!(similar(template, Int, 2 * _MAX_REFILLS), 0)
+    nowhere = Ref(0)
+    return ActiveRefills(
+        blocks, found, zeros(Int, 2 * _MAX_REFILLS),
+        fill(nowhere, _MAX_REFILLS), zeros(Int, _MAX_REFILLS), fill(nowhere, _MAX_REFILLS), nowhere, Ref(0),
+    )
+end
+
+refill_active!(::ActiveRefills, ind::ActiveVector, masks...; split = nothing) = refill_active!(ind, masks...; split)
+
+"""
+    finish_refills!(refills::ActiveRefills)
+
+Set the counts of the index sets refilled with `refills` since the last call.
+"""
+finish_refills!(::ActiveRefills) = nothing
+
 # An index set with room for `capacity` indices, none of them active
 empty_active(template, capacity) = active_vector(fill!(similar(template, Int, capacity), 0), Ref(0))
 

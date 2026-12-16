@@ -28,7 +28,7 @@ const PUBLIC_NAMES = (
     :jac_sparsity_callback!, :MakeParameter, :n_constraints, :n_variables,
     :NoFixedVariables, :NoUserCallback, :parse_indexes, :RelaxBound, :RelaxEquality,
     :HoldFixed, :HoldEquality, :hold_diagonal!, :hold_steps!, :holds_variables, :holds_slacks,
-    :couple_slacks!, :refill_active!, :empty_active,
+    :couple_slacks!, :refill_active!, :empty_active, :ActiveRefills, :finish_refills!,
     :set_con_scale_sparse!, :set_jac_scale_sparse!, :set_obj_scale!, :compute_scaling!, :apply_scaling!, :unit_scaling!,
     :SparseCallback, :treat_equality_initialize!, :treat_fixed_variable_initialize!,
     :unpack_cons!, :unpack_x!, :unpack_y!, :unpack_z!, :update_z!,

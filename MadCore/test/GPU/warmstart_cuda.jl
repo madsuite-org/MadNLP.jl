@@ -79,4 +79,31 @@ end
         @test same(again.solution, fresh.solution) && same(again.multipliers, fresh.multipliers)
         @test same(again.multipliers_L, fresh.multipliers_L) && same(again.multipliers_U, fresh.multipliers_U)
     end
+    # reset! refills the index sets on the device as on the CPU, without allocating there
+    nlp, cpu_nlp = qp(), qp()
+    solver = MadNLPSolver(MadNLP.SparseWrapperModel(CuVector, nlp); gpu_opts...)
+    cpu_solver = MadNLPSolver(cpu_nlp; cpu_opts...)
+    cb, cpu_cb = MadNLP.get_cb(solver), MadNLP.get_cb(cpu_solver)
+    MadNLP._update_bounds!(cb)
+    change!(nlp)
+    change!(cpu_nlp)
+    MadCore._copy_meta!(cb.nlp)
+    @test CUDA.@allocated(MadNLP._update_bounds!(cb)) == 0
+    MadNLP._update_bounds!(cpu_cb)
+    for f in (:ind_fixed, :ind_lb, :ind_ub, :keep)
+        @test Array(getfield(cb, f)) == getfield(cpu_cb, f)
+    end
+    # masks of many chunks of the kernel's workgroup, and one of them a lazy broadcast over a view
+    lazy(f, args...) = Broadcast.instantiate(Broadcast.broadcasted(f, args...))
+    for len in (255, 256, 257, 3000), p in (0.0, 0.3, 1.0)
+        a, b = rand(len) .< p, rand(len ÷ 2) .< p
+        cpu = MadCore.refill_active!(MadCore.empty_active(zeros(Int, 1), count(a) + count(b) + 3), a, b)
+        ind = MadCore.empty_active(CuVector{Int}(undef, 1), count(a) + count(b) + 3)
+        bv = CuVector(Float64.(b))
+        MadCore.refill_active!(ind, CuVector(a), lazy(>, view(bv, CuVector(1:length(b))), 0.5))
+        @test Array(collect(ind)) == collect(cpu)
+        count(a) + count(b) > 1 && @test_throws ArgumentError MadCore.refill_active!(
+            MadCore.empty_active(CuVector{Int}(undef, 1), count(a) + count(b) - 1), CuVector(a), CuVector(b),
+        )
+    end
 end
