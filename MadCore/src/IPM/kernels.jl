@@ -403,7 +403,7 @@ end
 factors, and the primal infeasibility, scaled dual infeasibility and scaled complementarity (with
 `mu = 0`); `inf_pr_orig = ‖orig‖∞` and `norm_x = ‖xvar‖∞` when those vectors are given (else zero).
 """
-function get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max; orig = nothing, xvar = nothing)
+function get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max; orig = nothing, xvar = nothing, mu = nothing)
     T = eltype(c)
     sd = get_sd(y, zl_r, zu_r, s_max)
     sc = get_sc(zl_r, zu_r, s_max)
@@ -412,6 +412,10 @@ function get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl,
         inf_compl = get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, zero(T), sc),
         inf_pr_orig = orig === nothing ? zero(T) : norm(orig, Inf),
         norm_x = xvar === nothing ? zero(T) : norm(xvar, Inf),
+        # with `mu`: θ, the barrier terms and the unscaled complementarity of the progress test
+        theta = mu === nothing ? zero(T) : get_theta(c),
+        bsum = mu === nothing ? zero(T) : barrier_sum(x_lr, xl_r, xu_r, x_ur, mu),
+        compl_mu = mu === nothing ? zero(T) : get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, one(T)),
     )
 end
 

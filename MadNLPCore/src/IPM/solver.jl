@@ -301,12 +301,21 @@ function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     jtprod!(get_jacl(solver), get_kkt(solver), get_y(solver))
     # one reduction on a GPU, so the host waits for the device once here
     # with the primal infeasibility of the original constraints and ‖x‖∞ (divergence) of the termination test
-    (; sd, sc, inf_pr, inf_du, inf_compl, inf_pr_orig, norm_x) = get_convergence_values(
+    # an adaptive barrier with globalization also takes its progress test's values from this reduction
+    barrier = get_opt(solver).barrier
+    progress_values = barrier isa AbstractAdaptiveUpdate && barrier.globalization
+    (; sd, sc, inf_pr, inf_du, inf_compl, inf_pr_orig, norm_x, theta, bsum, compl_mu) = get_convergence_values(
         get_y(solver), get_c(solver),
         get_x_lr(solver), get_xl_r(solver), get_zl_r(solver), get_xu_r(solver), get_x_ur(solver), get_zu_r(solver),
         full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), T(get_opt(solver).s_max);
         orig = _inf_pr_orig_buf!(solver), xvar = variable(get_x(solver)),
+        mu = progress_values ? get_mu(solver) : nothing,
     )
+    if progress_values
+        st = get_barrier_state(solver)
+        st.prog_k, st.prog_mu = get_cnt(solver).k, Float64(get_mu(solver))
+        st.prog_theta, st.prog_bsum, st.prog_compl = Float64(theta), Float64(bsum), Float64(compl_mu)
+    end
     set_inf_pr!(solver, inf_pr)
     set_inf_du!(solver, inf_du)
     set_inf_compl!(solver, inf_compl)

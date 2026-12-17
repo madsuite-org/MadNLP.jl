@@ -130,9 +130,15 @@ function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
     kappa_1 = T(1e-5) # filter margin width
     kappa_2 = T(1.0)  # filter margin maximum width
     # Check current progress using filter line search
-    # θ, φ and the complementarity of the current μ in one reduction (one host synchronization on a GPU)
-    (; theta, varphi, inf_compl) = get_trial_values(get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver);
-                                                    zl_r = get_zl_r(solver), zu_r = get_zu_r(solver), sc)
+    # θ, φ and the complementarity of the current μ: from the convergence check's reduction when it
+    # computed them at this iterate and μ, else in one reduction (one host synchronization on a GPU)
+    st = get_barrier_state(solver)
+    if st.prog_k == get_cnt(solver).k && st.prog_mu == Float64(get_mu(solver))
+        theta, varphi, inf_compl = T(st.prog_theta), get_obj_val(solver) + T(st.prog_bsum), T(st.prog_compl) / sc
+    else
+        (; theta, varphi, inf_compl) = get_trial_values(get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver);
+                                                        zl_r = get_zl_r(solver), zu_r = get_zu_r(solver), sc)
+    end
     kkt_error = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
     delta = kappa_1 * min(kappa_2, kkt_error)
     return (is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta), theta, inf_compl)
