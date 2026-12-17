@@ -121,31 +121,33 @@ _monotone_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where {T} =
     hasproperty(barrier, :monotone_mu_decrease_max) ? T(barrier.monotone_mu_decrease_max) : T(Inf)
 _kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
 
-# (progress, θ): θ is `nothing` when it was not computed (no globalization)
-function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T
+# (progress, θ, the complementarity of get_inf_compl(solver, sc)): θ and the complementarity are
+# `nothing` when they were not computed (no globalization)
+function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
     if !barrier.globalization
-        return (true, nothing)
+        return (true, nothing, nothing)
     end
     kappa_1 = T(1e-5) # filter margin width
     kappa_2 = T(1.0)  # filter margin maximum width
     # Check current progress using filter line search
-    # θ and φ in one reduction (one host synchronization on a GPU)
-    (; theta, varphi) = get_trial_values(get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver))
+    # θ, φ and the complementarity of the current μ in one reduction (one host synchronization on a GPU)
+    (; theta, varphi, inf_compl) = get_trial_values(get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver);
+                                                    zl_r = get_zl_r(solver), zu_r = get_zu_r(solver), sc)
     kkt_error = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
     delta = kappa_1 * min(kappa_2, kkt_error)
-    return (is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta), theta)
+    return (is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta), theta, inf_compl)
 end
 
 function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
     old_mu = get_mu(solver)
     state = get_barrier_state(solver)
-    progress, theta = _check_progress(barrier, solver)
+    progress, theta, inf_compl_mu = _check_progress(barrier, solver, sc)
     # Update state of barrier algorithm
     if !state.free_mode
         # The filter is reset whenever mu changes, so the progress test alone passes right after
         # a monotone decrease. Leave only after a filter entry and a decrease of the KKT error, or,
         # when the steps are f-type (theta <= theta_min), once the barrier subproblem is solved.
-        set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
+        set_inf_compl_mu!(solver, inf_compl_mu === nothing ? get_inf_compl(solver, sc) : inf_compl_mu)
         entry = length(get_filter(solver)) > 1 && _kkt_error(solver) <= barrier.kkt_reduction * state.kkt_ref
         # θ of the current iterate, from the progress test when it computed it
         subproblem_solved = (theta === nothing ? get_theta(get_c(solver)) : theta) <= get_theta_min(solver) &&

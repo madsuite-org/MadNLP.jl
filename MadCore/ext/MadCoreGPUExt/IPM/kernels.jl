@@ -115,32 +115,39 @@ end
 # the others get their initial values. AcceleratedKernels reduces the index range on the device,
 # so the host waits for the device once per phase.
 
-function MadCore.get_convergence_values(y::AbstractGPUVectorOrSubVector{T}, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max) where {T}
+function MadCore.get_convergence_values(y::AbstractGPUVectorOrSubVector{T}, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max;
+                                        orig = nothing, xvar = nothing) where {T}
     m, nlb, nub, n = length(y), length(zl_r), length(zu_r), length(f)
     o = zero(T)
-    # (‖y‖₁, ‖zl‖₁, ‖zu‖₁, primal infeasibility, unscaled dual infeasibility, lower and upper complementarity)
-    l1_y, l1_zl, l1_zu, inf_pr, du, compl_lb, compl_ub = AcceleratedKernels.mapreduce(
+    # `orig` (length m) and `xvar` (at most n entries) ride along for ‖orig‖∞ and ‖xvar‖∞; empty when not given
+    ob = orig === nothing ? similar(y, 0) : orig
+    xv = xvar === nothing ? similar(y, 0) : xvar
+    no, nx = length(ob), length(xv)
+    # (‖y‖₁, ‖zl‖₁, ‖zu‖₁, primal infeasibility, unscaled dual infeasibility, lower and upper complementarity,
+    # ‖orig‖∞, ‖xvar‖∞)
+    l1_y, l1_zl, l1_zu, inf_pr, du, compl_lb, compl_ub, inf_orig, norm_x = AcceleratedKernels.mapreduce(
         function (i)
             return @inbounds if i <= m
-                (abs(y[i]), o, o, abs(c[i]), o, o, o)
+                (abs(y[i]), o, o, abs(c[i]), o, o, o, i <= no ? abs(ob[i]) : o, o)
             elseif i <= m + nlb
                 j = i - m
-                (o, abs(zl_r[j]), o, o, o, abs((x_lr[j] - xl_r[j]) * zl_r[j]), o)
+                (o, abs(zl_r[j]), o, o, o, abs((x_lr[j] - xl_r[j]) * zl_r[j]), o, o, o)
             elseif i <= m + nlb + nub
                 j = i - m - nlb
-                (o, o, abs(zu_r[j]), o, o, o, abs((xu_r[j] - x_ur[j]) * zu_r[j]))
+                (o, o, abs(zu_r[j]), o, o, o, abs((xu_r[j] - x_ur[j]) * zu_r[j]), o, o)
             else
                 j = i - m - nlb - nub
-                (o, o, o, o, abs(f[j] - zl[j] + zu[j] + jacl[j]), o, o)
+                (o, o, o, o, abs(f[j] - zl[j] + zu[j] + jacl[j]), o, o, o, j <= nx ? abs(xv[j]) : o)
             end
         end,
-        (a, b) -> (a[1] + b[1], a[2] + b[2], a[3] + b[3], max(a[4], b[4]), max(a[5], b[5]), max(a[6], b[6]), max(a[7], b[7])),
+        (a, b) -> (a[1] + b[1], a[2] + b[2], a[3] + b[3], max(a[4], b[4]), max(a[5], b[5]), max(a[6], b[6]), max(a[7], b[7]),
+                   max(a[8], b[8]), max(a[9], b[9])),
         1:(m + nlb + nub + n);
-        init = (o, o, o, o, o, o, o), backend = get_backend(y),
+        init = (o, o, o, o, o, o, o, o, o), backend = get_backend(y),
     )
     sd = max(s_max, (l1_y + l1_zl + l1_zu) / max(1, m + nlb + nub)) / s_max
     sc = max(s_max, (l1_zl + l1_zu) / max(1, nlb + nub)) / s_max
-    return (; sd, sc, inf_pr, inf_du = du / sd, inf_compl = max(compl_lb, compl_ub) / sc)
+    return (; sd, sc, inf_pr, inf_du = du / sd, inf_compl = max(compl_lb, compl_ub) / sc, inf_pr_orig = inf_orig, norm_x)
 end
 
 function MadCore.get_line_search_values(obj_val, c::AbstractGPUVectorOrSubVector{T}, x_lr, xl_r, zl_r, dzl, xu_r, x_ur, zu_r, dzu, f, x, xl, xu, dx, mu, tau) where {T}
@@ -181,26 +188,32 @@ function MadCore.get_line_search_values(obj_val, c::AbstractGPUVectorOrSubVector
     )
 end
 
-function MadCore.get_trial_values(obj_val, c::AbstractGPUVectorOrSubVector{T}, x_lr, xl_r, xu_r, x_ur, mu) where {T}
+function MadCore.get_trial_values(obj_val, c::AbstractGPUVectorOrSubVector{T}, x_lr, xl_r, xu_r, x_ur, mu;
+                                  zl_r = nothing, zu_r = nothing, sc = one(T)) where {T}
     m, nlb, nub = length(c), length(x_lr), length(x_ur)
     o = zero(T)
-    # (θ, barrier terms of the lower and upper bounds)
-    theta, varphi_lb, varphi_ub = AcceleratedKernels.mapreduce(
+    # the multipliers, when given, add the complementarity of `get_inf_compl` with this mu
+    zl = zl_r === nothing ? similar(c, 0) : zl_r
+    zu = zu_r === nothing ? similar(c, 0) : zu_r
+    withz = zl_r !== nothing
+    # (θ, barrier terms of the lower and upper bounds, complementarity)
+    theta, varphi_lb, varphi_ub, compl = AcceleratedKernels.mapreduce(
         function (i)
             return @inbounds if i <= m
-                (abs(c[i]), o, o)
+                (abs(c[i]), o, o, o)
             elseif i <= m + nlb
-                (o, get_barrier_term(x_lr[i - m], xl_r[i - m], mu), o)
+                j = i - m
+                (o, get_barrier_term(x_lr[j], xl_r[j], mu), o, withz ? abs((x_lr[j] - xl_r[j]) * zl[j] - mu) : o)
             else
                 j = i - m - nlb
-                (o, o, get_barrier_term(xu_r[j], x_ur[j], mu))
+                (o, o, get_barrier_term(xu_r[j], x_ur[j], mu), withz ? abs((xu_r[j] - x_ur[j]) * zu[j] - mu) : o)
             end
         end,
-        (a, b) -> (a[1] + b[1], a[2] + b[2], a[3] + b[3]),
+        (a, b) -> (a[1] + b[1], a[2] + b[2], a[3] + b[3], max(a[4], b[4])),
         1:(m + nlb + nub);
-        init = (o, o, o), backend = get_backend(c),
+        init = (o, o, o, o), backend = get_backend(c),
     )
-    return (; theta, varphi = obj_val + varphi_lb + varphi_ub)
+    return (; theta, varphi = obj_val + varphi_lb + varphi_ub, inf_compl = compl / sc)
 end
 
 function MadCore.get_quality_steps(x::AbstractGPUVectorOrSubVector{T}, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau) where {T}

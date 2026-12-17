@@ -300,10 +300,12 @@ end
 function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     jtprod!(get_jacl(solver), get_kkt(solver), get_y(solver))
     # one reduction on a GPU, so the host waits for the device once here
-    (; sd, sc, inf_pr, inf_du, inf_compl) = get_convergence_values(
+    # with the primal infeasibility of the original constraints and ‖x‖∞ (divergence) of the termination test
+    (; sd, sc, inf_pr, inf_du, inf_compl, inf_pr_orig, norm_x) = get_convergence_values(
         get_y(solver), get_c(solver),
         get_x_lr(solver), get_xl_r(solver), get_zl_r(solver), get_xu_r(solver), get_x_ur(solver), get_zu_r(solver),
-        full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), T(get_opt(solver).s_max),
+        full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), T(get_opt(solver).s_max);
+        orig = _inf_pr_orig_buf!(solver), xvar = variable(get_x(solver)),
     )
     set_inf_pr!(solver, inf_pr)
     set_inf_du!(solver, inf_du)
@@ -314,8 +316,6 @@ function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     # evaluate termination criteria
     @trace(get_logger(solver), "Evaluating termination criteria.")
     !(get_intermediate_callback(solver)(solver, UserCallbackRegular())::Bool) && return (USER_REQUESTED_STOP, sc)
-    # the primal infeasibility of the original constraints and ‖x‖∞ (divergence) in one reduction
-    inf_pr_orig, norm_x = MadCore.norm_pair(_inf_pr_orig_buf!(solver), Inf, variable(get_x(solver)), Inf)
     inf_total = max(inf_pr_orig, get_inf_du(solver), get_inf_compl(solver))
     inf_total <= get_opt(solver).tol && return (SOLVE_SUCCEEDED, sc)
     inf_total <= get_opt(solver).acceptable_tol ?

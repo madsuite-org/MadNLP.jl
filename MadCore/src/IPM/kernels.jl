@@ -397,18 +397,21 @@ end
 # host waits for the device once per phase.
 
 """
-    get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max)
+    get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max; orig = nothing, xvar = nothing)
 
-`(; sd, sc, inf_pr, inf_du, inf_compl)` of the convergence check: the scaling factors, and the
-primal infeasibility, scaled dual infeasibility and scaled complementarity (with `mu = 0`).
+`(; sd, sc, inf_pr, inf_du, inf_compl, inf_pr_orig, norm_x)` of the convergence check: the scaling
+factors, and the primal infeasibility, scaled dual infeasibility and scaled complementarity (with
+`mu = 0`); `inf_pr_orig = ‖orig‖∞` and `norm_x = ‖xvar‖∞` when those vectors are given (else zero).
 """
-function get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max)
+function get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max; orig = nothing, xvar = nothing)
     T = eltype(c)
     sd = get_sd(y, zl_r, zu_r, s_max)
     sc = get_sc(zl_r, zu_r, s_max)
     return (;
         sd, sc, inf_pr = get_inf_pr(c), inf_du = get_inf_du(f, zl, zu, jacl, sd),
         inf_compl = get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, zero(T), sc),
+        inf_pr_orig = orig === nothing ? zero(T) : norm(orig, Inf),
+        norm_x = xvar === nothing ? zero(T) : norm(xvar, Inf),
     )
 end
 
@@ -427,11 +430,15 @@ function get_line_search_values(obj_val, c, x_lr, xl_r, zl_r, dzl, xu_r, x_ur, z
 end
 
 """
-    get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu)
+    get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu; zl_r = nothing, zu_r = nothing, sc = 1)
 
-`(; theta, varphi)` at a trial point of the line search.
+`(; theta, varphi, inf_compl)` at a trial point of the line search; `inf_compl` is
+`get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, sc)` when the multipliers are given, else zero.
 """
-get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu) = (; theta = get_theta(c), varphi = get_varphi(obj_val, x_lr, xl_r, xu_r, x_ur, mu))
+get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu; zl_r = nothing, zu_r = nothing, sc = one(eltype(c))) = (;
+    theta = get_theta(c), varphi = get_varphi(obj_val, x_lr, xl_r, xu_r, x_ur, mu),
+    inf_compl = zl_r === nothing ? zero(eltype(c)) : get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, sc),
+)
 
 """
     get_quality_steps(x, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau)
