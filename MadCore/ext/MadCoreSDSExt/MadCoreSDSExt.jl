@@ -123,8 +123,9 @@ function MadCore.factorize!(M::SDSState)
     return M
 end
 
+# the solution stays on the device queue: what reads it next is ordered after the solve
 function MadCore.solve_linear_system!(M::SDSState, xb)
-    SDS.solve!(M.inner, xb)
+    SDS.solve!(M.inner, xb; synchronous = false)
     return xb
 end
 

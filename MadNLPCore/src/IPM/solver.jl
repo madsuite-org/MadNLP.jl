@@ -314,7 +314,9 @@ function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     # evaluate termination criteria
     @trace(get_logger(solver), "Evaluating termination criteria.")
     !(get_intermediate_callback(solver)(solver, UserCallbackRegular())::Bool) && return (USER_REQUESTED_STOP, sc)
-    inf_total = get_inf_total(solver)
+    # the primal infeasibility of the original constraints and ‖x‖∞ (divergence) in one reduction
+    inf_pr_orig, norm_x = MadCore.norm_pair(_inf_pr_orig_buf!(solver), Inf, variable(get_x(solver)), Inf)
+    inf_total = max(inf_pr_orig, get_inf_du(solver), get_inf_compl(solver))
     inf_total <= get_opt(solver).tol && return (SOLVE_SUCCEEDED, sc)
     inf_total <= get_opt(solver).acceptable_tol ?
         (
@@ -325,7 +327,7 @@ function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     # A watchdog trial step may blow up the iterate before the rollback, so the test waits
     # until the watchdog ends.
     !watchdog_active(solver) &&
-        norm(variable(get_x(solver)), Inf) > get_opt(solver).diverging_iterates_tol && return (DIVERGING_ITERATES, sc)
+        norm_x > get_opt(solver).diverging_iterates_tol && return (DIVERGING_ITERATES, sc)
     get_cnt(solver).k >= get_opt(solver).max_iter && return (MAXIMUM_ITERATIONS_EXCEEDED, sc)
     _now() - get_cnt(solver).start_time >= get_opt(solver).max_wall_time && return (MAXIMUM_WALLTIME_EXCEEDED, sc)
     return (nothing, sc)

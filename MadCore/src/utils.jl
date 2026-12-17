@@ -370,3 +370,8 @@ function timing_madnlp(ips; ntrials=10)
         time_callbacks=timing_callbacks(ips; ntrials=ntrials),
     )
 end
+
+# A view that skips the bounds check. GPUArrays' `view` checks a device index vector on the host, a
+# device-to-host copy and a host synchronization, even under `@inbounds`. The solver builds these
+# index vectors itself, so they are in bounds by construction.
+@inline uview(A, I...) = Base.unsafe_view(A, Base.to_indices(A, I)...)

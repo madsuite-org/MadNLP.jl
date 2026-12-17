@@ -6,20 +6,19 @@ function get_inf_du(f::VT, zl::VT, zu::VT, jacl::VT, sd) where {VT <: AbstractGP
 end
 
 
+# both bounds in one reduction over their indices laid end to end: one host synchronization
 function get_inf_compl(x_lr::VT, xl_r::VT, zl_r::VT, xu_r::VT, x_ur::VT, zu_r::VT, mu, sc) where {VT <: AbstractGPUVectorOrSubVector}
-    return max(
-        mapreduce(
-            (x_lr, xl_r, zl_r) -> abs((x_lr - xl_r) * zl_r - mu),
-            max,
-            x_lr, xl_r, zl_r;
-            init = zero(eltype(x_lr))
-        ),
-        mapreduce(
-            (xu_r, x_ur, zu_r) -> abs((xu_r - x_ur) * zu_r - mu),
-            max,
-            xu_r, x_ur, zu_r;
-            init = zero(eltype(x_lr))
-        )
+    nlb, nub = length(x_lr), length(x_ur)
+    return AcceleratedKernels.mapreduce(
+        function (i)
+            return @inbounds if i <= nlb
+                abs((x_lr[i] - xl_r[i]) * zl_r[i] - mu)
+            else
+                j = i - nlb
+                abs((xu_r[j] - x_ur[j]) * zu_r[j] - mu)
+            end
+        end,
+        max, 1:(nlb + nub); init = zero(eltype(x_lr)), backend = get_backend(x_lr),
     ) / sc
 end
 
@@ -48,9 +47,19 @@ function get_average_complementarity(
     ) where {T}
     n_lb, n_ub = length(x_lr), length(x_ur)
     n_lb + n_ub == 0 && return zero(T)
-    cc_lb = mapreduce((x_l, xl, zl) -> (x_l - xl) * zl, +, x_lr, xl_r, zl_r, init = zero(T))
-    cc_ub = mapreduce((x_u, xu, zu) -> (xu - x_u) * zu, +, x_ur, xu_r, zu_r, init = zero(T))
-    return (cc_lb + cc_ub) / (n_lb + n_ub)
+    # both bounds in one reduction: one host synchronization
+    cc = AcceleratedKernels.mapreduce(
+        function (i)
+            return @inbounds if i <= n_lb
+                (x_lr[i] - xl_r[i]) * zl_r[i]
+            else
+                j = i - n_lb
+                (xu_r[j] - x_ur[j]) * zu_r[j]
+            end
+        end,
+        +, 1:(n_lb + n_ub); init = zero(T), backend = get_backend(x_lr),
+    )
+    return cc / (n_lb + n_ub)
 end
 
 function get_alpha_max(
@@ -234,4 +243,82 @@ function MadCore.get_quality_compl(x_lr::AbstractGPUVectorOrSubVector{T}, xl_r, 
         init = (o, o), backend = get_backend(x_lr),
     )
     return (; inf_compl_lb, inf_compl_ub)
+end
+
+# the barrier terms of both bounds in one reduction (`get_varphi`): one host synchronization
+function MadCore.barrier_sum(x_lr::AbstractGPUVectorOrSubVector{T}, xl_r, xu_r, x_ur, mu) where {T}
+    nlb, nub = length(x_lr), length(x_ur)
+    nlb + nub == 0 && return zero(T)
+    return AcceleratedKernels.mapreduce(
+        function (i)
+            return @inbounds if i <= nlb
+                MadCore.get_barrier_term(x_lr[i], xl_r[i], mu)
+            else
+                j = i - nlb
+                MadCore.get_barrier_term(xu_r[j], x_ur[j], mu)
+            end
+        end,
+        +, 1:(nlb + nub); init = zero(T), backend = get_backend(x_lr),
+    )
+end
+
+# (‖a‖_pa, ‖b‖_pb) in one reduction over the indices of a and b laid end to end
+@inline _pacc(x, p) = p == 1 ? abs(x) : p == 2 ? abs2(x) : abs(x)
+@inline _pcomb(u, v, p) = p == Inf ? max(u, v) : u + v
+function MadCore.norm_pair(a::AbstractGPUVectorOrSubVector{T}, pa::Real, b::AbstractGPUVectorOrSubVector{T}, pb::Real) where {T}
+    (pa in (1, 2, Inf) && pb in (1, 2, Inf)) || return (norm(a, pa), norm(b, pb))
+    na, nb = length(a), length(b)
+    o = zero(real(T))
+    ra, rb = AcceleratedKernels.mapreduce(
+        function (i)
+            return @inbounds i <= na ? (_pacc(a[i], pa), o) : (o, _pacc(b[i - na], pb))
+        end,
+        (u, v) -> (_pcomb(u[1], v[1], pa), _pcomb(u[2], v[2], pb)),
+        1:(na + nb); init = (o, o), backend = get_backend(a),
+    )
+    return (pa == 2 ? sqrt(ra) : ra, pb == 2 ? sqrt(rb) : rb)
+end
+
+
+# the quality function's step lengths and complementarity terms with one host synchronization: the
+# step lengths are reduced into a device buffer that the complementarity reduction reads, and carries
+# through its result
+function MadCore.get_quality_values(steps::Tuple{AbstractGPUVectorOrSubVector{T}, Vararg}, compl::Tuple) where {T}
+    x, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau = steps
+    x_lr, xl_r, dx_lr, zl_rc, dzlc, x_ur, xu_r, dx_ur, zu_rc, dzuc = compl
+    n, nlb, nub = length(x), length(zl_r), length(zu_r)
+    mlb, mub = length(x_lr), length(x_ur)
+    mlb + mub == 0 && return invoke(MadCore.get_quality_values, Tuple{Tuple, Tuple}, steps, compl)
+    backend = get_backend(x)
+    l, inf, o = one(T), T(Inf), zero(T)
+    alpha = KernelAbstractions.allocate(backend, Tuple{T, T}, 1)
+    AcceleratedKernels.mapreducedim!(
+        function (i)
+            return @inbounds if i <= n
+                (min(dx[i] < 0 ? (xl[i] - x[i]) * tau / dx[i] : inf, dx[i] > 0 ? (xu[i] - x[i]) * tau / dx[i] : inf), l)
+            elseif i <= n + nlb
+                j = i - n
+                (l, dzl[j] < 0 ? -zl_r[j] * tau / dzl[j] : inf)
+            else
+                j = i - n - nlb
+                (l, dzu[j] < 0 ? -zu_r[j] * tau / dzu[j] : inf)
+            end
+        end,
+        (a, b) -> (min(a[1], b[1]), min(a[2], b[2])),
+        alpha, 1:(n + nlb + nub); init = (l, l), backend,
+    )
+    inf_compl_lb, inf_compl_ub, alpha_pr, alpha_du = AcceleratedKernels.mapreduce(
+        function (i)
+            apr, adu = @inbounds alpha[1]
+            return @inbounds if i <= mlb
+                (((x_lr[i] + apr * dx_lr[i] - xl_r[i]) * (zl_rc[i] + adu * dzlc[i]))^2, o, apr, adu)
+            else
+                j = i - mlb
+                (o, ((xu_r[j] - x_ur[j] - apr * dx_ur[j]) * (zu_rc[j] + adu * dzuc[j]))^2, apr, adu)
+            end
+        end,
+        (a, b) -> (a[1] + b[1], a[2] + b[2], min(a[3], b[3]), min(a[4], b[4])),
+        1:(mlb + mub); init = (o, o, inf, inf), backend,
+    )
+    return (; alpha_pr, alpha_du, inf_compl_lb, inf_compl_ub)
 end

@@ -38,41 +38,43 @@ function solve_refine!(
     ) where {T, VT, R <: RichardsonIterator{T}}
     @debug(iterator.logger, "Iterative solver initiated")
 
-    norm_b = norm(full(b), Inf)
     residual_ratio = zero(T)
 
     fill!(full(x), zero(T))
-    # a zero right-hand side takes no backsolve
     iterator.cnt.ir = 0
+    copyto!(full(w), full(b))
 
-    if norm_b != zero(T)
+    while true
+        solve_kkt!(iterator.kkt, w)
+        axpy!(one(T), full(w), full(x))
         copyto!(full(w), full(b))
 
-        while true
-            solve_kkt!(iterator.kkt, w)
-            axpy!(one(T), full(w), full(x))
-            copyto!(full(w), full(b))
+        @timed_region iterator.cnt :kkt_mul_time mul!(w, iterator.kkt, x, -one(T), one(T))
+        iterator.cnt.kkt_mul_cnt += 1
 
-            @timed_region iterator.cnt :kkt_mul_time mul!(w, iterator.kkt, x, -one(T), one(T))
-            iterator.cnt.kkt_mul_cnt += 1
+        # (‖w‖∞, ‖x‖∞, ‖b‖∞) in one reduction, so a GPU solve waits for the device once here;
+        # ‖b‖∞ rides along instead of costing a wait of its own before the first backsolve
+        norm_w, norm_x, norm_b = mapreduce(
+            identity, (a, b) -> (max(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])),
+            Broadcast.broadcasted((w, x, b) -> (abs(w), abs(x), abs(b)), full(w), full(x), full(b));
+            init = (zero(T), zero(T), zero(T)),
+        )
+        # a zero right-hand side has the zero solution
+        if norm_b == zero(T)
+            fill!(full(x), zero(T))
+            residual_ratio = zero(T)
+            break
+        end
+        residual_ratio = norm_w / (min(norm_x, 1e6 * norm_b) + norm_b)
 
-            # (‖w‖∞, ‖x‖∞) in one reduction, so a GPU solve waits for the device once here
-            norm_w, norm_x = mapreduce(
-                identity, (a, b) -> (max(a[1], b[1]), max(a[2], b[2])),
-                Broadcast.broadcasted((w, x) -> (abs(w), abs(x)), full(w), full(x));
-                init = (zero(T), zero(T)),
-            )
-            residual_ratio = norm_w / (min(norm_x, 1e6 * norm_b) + norm_b)
+        if mod(iterator.cnt.ir, 10)==0
+            @debug(iterator.logger,"iterator.cnt.ir ||res||")
+        end
+        @debug(iterator.logger, @sprintf("%4i %6.2e", iterator.cnt.ir, residual_ratio))
+        iterator.cnt.ir += 1
 
-            if mod(iterator.cnt.ir, 10)==0
-                @debug(iterator.logger,"iterator.cnt.ir ||res||")
-            end
-            @debug(iterator.logger, @sprintf("%4i %6.2e", iterator.cnt.ir, residual_ratio))
-            iterator.cnt.ir += 1
-
-            if (iterator.cnt.ir >= max_iter_factor * iterator.opt.richardson_max_iter) || (residual_ratio < iterator.opt.richardson_tol)
-                break
-            end
+        if (iterator.cnt.ir >= max_iter_factor * iterator.opt.richardson_max_iter) || (residual_ratio < iterator.opt.richardson_tol)
+            break
         end
     end
 

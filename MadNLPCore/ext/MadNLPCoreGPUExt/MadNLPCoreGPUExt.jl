@@ -1,6 +1,7 @@
 module MadNLPCoreGPUExt
 
 import MadNLPCore
+import MadCore
 import MadCore: SubVector, SDSSolver
 import GPUArraysCore: AbstractGPUVector
 

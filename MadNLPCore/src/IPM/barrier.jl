@@ -125,8 +125,8 @@ function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
     kappa_1 = T(1e-5) # filter margin width
     kappa_2 = T(1.0)  # filter margin maximum width
     # Check current progress using filter line search
-    theta = get_theta(get_c(solver))
-    varphi = get_varphi(get_obj_val(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver))
+    # θ and φ in one reduction (one host synchronization on a GPU)
+    (; theta, varphi) = get_trial_values(get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver))
     kkt_error = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
     delta = kappa_1 * min(kappa_2, kkt_error)
     return is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta)
@@ -188,14 +188,11 @@ function _evaluate_quality_function(solver::AbstractMadNLPSolver{T}, sigma, step
     d = get_d(solver) # Load buffer
     # Δ(σ) = Δ_aff + σ Δ_cen
     full(d) .= full(step_aff) .+ sigma .* full(step_cen)
-    (; alpha_pr, alpha_du) = get_quality_steps(
-        primal(get_x(solver)), primal(get_xl(solver)), primal(get_xu(solver)), primal(d),
-        get_zl_r(solver), get_zu_r(solver), dual_lb(d), dual_ub(d), tau,
-    )
-    (; inf_compl_lb, inf_compl_ub) = get_quality_compl(
-        get_x_lr(solver), get_xl_r(solver), get_dx_lr(solver), get_zl_r(solver), dual_lb(d),
-        get_x_ur(solver), get_xu_r(solver), get_dx_ur(solver), get_zu_r(solver), dual_ub(d),
-        alpha_pr, alpha_du,
+    (; alpha_pr, alpha_du, inf_compl_lb, inf_compl_ub) = MadCore.get_quality_values(
+        (primal(get_x(solver)), primal(get_xl(solver)), primal(get_xu(solver)), primal(d),
+         get_zl_r(solver), get_zu_r(solver), dual_lb(d), dual_ub(d), tau),
+        (get_x_lr(solver), get_xl_r(solver), get_dx_lr(solver), get_zl_r(solver), dual_lb(d),
+         get_x_ur(solver), get_xu_r(solver), get_dx_ur(solver), get_zu_r(solver), dual_ub(d)),
     )
     # Primal infeasibility
     inf_pr = (m > 0) ? (one(T) - alpha_pr)^2 * res_primal^2 / m : zero(T)
@@ -284,8 +281,7 @@ function get_adaptive_mu(solver::AbstractMadNLPSolver{T}, barrier::QualityFuncti
     # Affine step
     set_aug_rhs!(solver, get_kkt(solver), get_c(solver), zero(T))
     # Get primal and dual infeasibility directly from the values in RHS p
-    res_primal = norm(dual(get_p(solver)))
-    res_dual = norm(primal(get_p(solver)))
+    res_primal, res_dual = MadCore.norm_pair(dual(get_p(solver)), 2, primal(get_p(solver)), 2)
     # Get approximate solution without iterative refinement
     copyto!(full(step_aff), full(get_p(solver)))
     @timed_region get_cnt(solver) :linear_solver_time @timed_region get_cnt(solver) :solve_time solve_kkt!(get_kkt(solver), step_aff)
