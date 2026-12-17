@@ -9,12 +9,15 @@ function update_barrier! end
 
 # Implement monotone update in a dedicated function as this code is reused
 # throughout all the barrier updates.
+# `inf_compl_set`: the caller has just set inf_compl_mu for the current μ and sc, which the update
+# then does not compute again (a host synchronization on a GPU)
 function _update_monotone!(
     barrier::AbstractBarrierUpdate{T},
     solver::AbstractMadNLPSolver{T},
-    sc::T
+    sc::T;
+    inf_compl_set::Bool = false,
 ) where T
-    set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
+    inf_compl_set || set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
     # After a tiny step, μ decreases once even if the barrier sub-problem is not solved. This is
     # a simplified form of Ipopt's tiny_step_flag, which waits for a second consecutive tiny step.
     tiny = get_cnt(solver).tiny_step
@@ -118,9 +121,10 @@ _monotone_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where {T} =
     hasproperty(barrier, :monotone_mu_decrease_max) ? T(barrier.monotone_mu_decrease_max) : T(Inf)
 _kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
 
+# (progress, θ): θ is `nothing` when it was not computed (no globalization)
 function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T
     if !barrier.globalization
-        return true
+        return (true, nothing)
     end
     kappa_1 = T(1e-5) # filter margin width
     kappa_2 = T(1.0)  # filter margin maximum width
@@ -129,13 +133,13 @@ function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
     (; theta, varphi) = get_trial_values(get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver))
     kkt_error = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
     delta = kappa_1 * min(kappa_2, kkt_error)
-    return is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta)
+    return (is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta), theta)
 end
 
 function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
     old_mu = get_mu(solver)
     state = get_barrier_state(solver)
-    progress = _check_progress(barrier, solver)
+    progress, theta = _check_progress(barrier, solver)
     # Update state of barrier algorithm
     if !state.free_mode
         # The filter is reset whenever mu changes, so the progress test alone passes right after
@@ -143,13 +147,14 @@ function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
         # when the steps are f-type (theta <= theta_min), once the barrier subproblem is solved.
         set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
         entry = length(get_filter(solver)) > 1 && _kkt_error(solver) <= barrier.kkt_reduction * state.kkt_ref
-        subproblem_solved = get_theta(get_c(solver)) <= get_theta_min(solver) &&
+        # θ of the current iterate, from the progress test when it computed it
+        subproblem_solved = (theta === nothing ? get_theta(get_c(solver)) : theta) <= get_theta_min(solver) &&
             get_inf_barrier(solver) <= get_opt(solver).barrier_tol_factor * get_mu(solver)
         if progress && (!barrier.globalization || entry || subproblem_solved)
             @trace(get_logger(solver), "Moving adaptive barrier back to free mode.")
             state.free_mode = true
         else
-            _update_monotone!(barrier, solver, sc)
+            _update_monotone!(barrier, solver, sc; inf_compl_set = true)
             # at most monotone_mu_decrease_max per iteration
             mu_floor = old_mu / _monotone_mu_decrease_max(barrier)
             if get_mu(solver) < mu_floor
