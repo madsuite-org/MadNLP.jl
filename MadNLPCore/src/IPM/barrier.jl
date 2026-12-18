@@ -144,6 +144,10 @@ function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
     return (is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta), theta, inf_compl)
 end
 
+# whether the iterate makes progress (the decision does not depend on sc)
+_check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T =
+    first(_check_progress(barrier, solver, one(T)))
+
 function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
     old_mu = get_mu(solver)
     state = get_barrier_state(solver)
