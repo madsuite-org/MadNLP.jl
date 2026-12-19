@@ -351,16 +351,16 @@ function get_alpha_z_R(
 ) where {T, VT <: AbstractVector{T}, VI}
     alpha_z_R = one(T)
     for ii in eachindex(dzl)
-        alpha_z_R = min(alpha_z_R, dzl[ii] < 0.0 ? -zl_r[ii]*tau_R/dzl[ii] : T(Inf))
+        alpha_z_R = min(alpha_z_R, dzl[ii] < zero(T) ? -zl_r[ii]*tau_R/dzl[ii] : T(Inf))
     end
     for ii in eachindex(dzu)
-        alpha_z_R = min(alpha_z_R, dzu[ii] < 0.0 ? -zu_r[ii]*tau_R/dzu[ii] : T(Inf))
+        alpha_z_R = min(alpha_z_R, dzu[ii] < zero(T) ? -zu_r[ii]*tau_R/dzu[ii] : T(Inf))
     end
     for ii in eachindex(dzp)
-        alpha_z_R = min(alpha_z_R, dzp[ii] < 0.0 ? -zp[ii]*tau_R/dzp[ii] : T(Inf))
+        alpha_z_R = min(alpha_z_R, dzp[ii] < zero(T) ? -zp[ii]*tau_R/dzp[ii] : T(Inf))
     end
     for ii in eachindex(dzn)
-        alpha_z_R = min(alpha_z_R, dzn[ii] < 0.0 ? -zn[ii]*tau_R/dzn[ii] : T(Inf))
+        alpha_z_R = min(alpha_z_R, dzn[ii] < zero(T) ? -zn[ii]*tau_R/dzn[ii] : T(Inf))
     end
     return alpha_z_R
 end
@@ -378,17 +378,17 @@ function get_varphi_R(
     varphi_R = obj_val
     for ii in eachindex(x_lr)
         d = x_lr[ii] - xl_r[ii]
-        varphi_R -= d < 0.0 ? T(Inf) : mu_R * log(d)
+        varphi_R -= d < zero(T) ? T(Inf) : mu_R * log(d)
     end
     for ii in eachindex(xu_r)
         d = xu_r[ii] - x_ur[ii]
-        varphi_R -= d < 0.0 ? T(Inf) : mu_R * log(d)
+        varphi_R -= d < zero(T) ? T(Inf) : mu_R * log(d)
     end
     for ii in eachindex(pp)
-        varphi_R -= pp[ii] < 0.0 ? T(Inf) : mu_R*log(pp[ii])
+        varphi_R -= pp[ii] < zero(T) ? T(Inf) : mu_R*log(pp[ii])
     end
     for ii in eachindex(nn)
-        varphi_R -= nn[ii] < 0.0 ? T(Inf) : mu_R*log(nn[ii])
+        varphi_R -= nn[ii] < zero(T) ? T(Inf) : mu_R*log(nn[ii])
     end
     return varphi_R
 end
