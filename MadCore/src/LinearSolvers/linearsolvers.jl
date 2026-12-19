@@ -168,6 +168,13 @@ LinearSolverBarrier(s::AbstractLinearSolver{T}) where {T} =
     LinearSolverBarrier{T}(s, Ref{Union{Nothing, MadNLPCounters}}(nothing))
 LinearSolverBarrier(s::LinearSolverBarrier) = s
 
+# KKT system option `linear_solver_barrier`. With `Val(true)` (the default), the linear solver is
+# wrapped in a `LinearSolverBarrier`. With `Val(false)`, it is stored with its own type, so calls
+# on it are dispatched statically, as `juliac --trim` requires. Triangular solves are then not
+# counted.
+_barrier(::Val{true}, s) = LinearSolverBarrier(s)
+_barrier(::Val{false}, s) = s
+
 Base.getproperty(s::LinearSolverBarrier, name::Symbol) =
     name === :wrapped ? getfield(s, :wrapped) : getproperty(getfield(s, :wrapped), name)
 Base.hasproperty(s::LinearSolverBarrier, name::Symbol) =
