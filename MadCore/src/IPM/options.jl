@@ -8,13 +8,29 @@ parse_option(type::Type{T},i::Int64) where {T<:Enum} = type(i)
 # `Float32` or in `ForwardDiff.Dual`.
 parse_option(::Type{T}, x::Real) where {T<:Real} = convert(T, x)
 
+# The value `val` of the option `key` of the options type `O`, as the type of its field. A value
+# that cannot be taken as one is refused with the name of the option, not with the bare
+# `MethodError` of `parse_option` or of a conversion.
+function parse_option_value(::Type{O}, key::Symbol, val) where {O}
+    T = fieldtype(O, key)
+    val isa T && return val
+    return try
+        parse_option(T, val)
+    catch err
+        err isa Union{MethodError, InexactError, ArgumentError} || rethrow()
+        throw(
+            ArgumentError(
+                "option `$key` takes a value of type $T; got $(repr(val)) of type $(typeof(val))",
+            )
+        )
+    end
+end
+
 function set_options!(opt::AbstractOptions, options)
     other_options = Dict{Symbol, Any}()
     for (key, val) in options
         if hasproperty(opt, key)
-            T = fieldtype(typeof(opt), key)
-            val isa T ? setproperty!(opt,key,val) :
-                setproperty!(opt,key,parse_option(T,val))
+            setproperty!(opt, key, parse_option_value(typeof(opt), key, val))
         else
             other_options[key] = val
         end
@@ -42,11 +58,12 @@ the GPU entry points set it for their array types.
 """
 default_dense_solver(nlp) = LapackCPUSolver
 
+# A `Base` warning rather than the solver's logger: an option name with a typo is silenced
+# along with the iteration log under `print_level = ERROR` or JuMP's `set_silent`.
 function print_ignored_options(logger,option_dict)
-    @warn(logger,"The following options are ignored: ")
-    for (key,val) in option_dict
-        @warn(logger," - "*string(key))
-    end
+    names = sort!([string(key) for key in keys(option_dict)])
+    Base.@warn("The following options are ignored: " * join(names, ", "))
+    return
 end
 
 function get_primary_options(options, keys = (:tol, :linear_solver, :callback, :kkt_system))
