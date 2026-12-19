@@ -6,6 +6,8 @@ MadNLP = "2621e9c9-9eb4-46b1-8089-e8c72242dfb6"
 KrylovPreconditioners = "45d422c2-293f-44ce-8315-2cb988662dec"
 MadNLPTests = "b52a2a03-04ab-4a5f-9698-6a2deff93217"
 Metis = "2679e427-3c69-5b7f-982b-ece356f1e94b"
+DoubleFloats = "497a8b3b-efae-58df-a0af-a86822472b78"
+MultiFloats = "bdf0d083-296b-4888-a5b6-7498122e68a5"
 NLPModels = "a4795742-8479-5a88-8948-cc11e1c8c1a6"
 SparseArrays = "2f01184e-e22b-5df5-ae63-d93ebab69eaf"
 SparseDirectSolver = "dc8e0fd9-41f1-440b-9624-22817132f700"
@@ -18,4 +20,6 @@ MadNLPCore = {path = "../../../MadNLPCore"}
 MadNLPTests = {path = "../../../MadNLPTests"}
 
 [compat]
+DoubleFloats = "2"
+MultiFloats = "3"
 SparseDirectSolver = "0.4.1"

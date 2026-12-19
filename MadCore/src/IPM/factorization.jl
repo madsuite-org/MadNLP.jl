@@ -46,8 +46,8 @@ end
 function solve_kkt!(kkt::ScaledSparseKKTSystem, w::AbstractKKTVector)
     r3 = kkt.buffer1
     r4 = kkt.buffer2
-    fill!(r3, 0.0)
-    fill!(r4, 0.0)
+    fill!(r3, zero(eltype(r3)))
+    fill!(r4, zero(eltype(r4)))
 
     wzl = dual_lb(w)  # size nlb
     wzu = dual_ub(w)  # size nub

@@ -6,10 +6,12 @@ function _fallback_margin(l::T, u::T) where {T}
     l == u && return zero(T)
     isfinite(l) || isfinite(u) || return zero(T)
     a = isfinite(l) ? (isfinite(u) ? min(abs(l), abs(u)) : abs(l)) : abs(u)
-    return min(T(1.0e-8) * max(one(T), a), (u - l) / 4)
+    m = T(1.0e-8) * max(one(T), a)
+    # infinite bounds are tested explicitly: MultiFloats gives NaN for `Inf - x` and `Inf + 0`
+    return ifelse(isfinite(l) & isfinite(u), min(m, (u - l) / 4), m)
 end
-_fallback_lo(l, u) = l == u ? l : l + _fallback_margin(l, u)
-_fallback_hi(l, u) = l == u ? u : u - _fallback_margin(l, u)
+_fallback_lo(l, u) = (l == u) | !isfinite(l) ? l : l + _fallback_margin(l, u)
+_fallback_hi(l, u) = (l == u) | !isfinite(u) ? u : u - _fallback_margin(l, u)
 
 # A restoration phase that fails after one has detected a local infeasibility in the same solve
 # keeps that diagnosis.

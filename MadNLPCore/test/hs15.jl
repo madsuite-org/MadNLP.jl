@@ -27,13 +27,13 @@ function HS15Model(;T = Float64, x0=zeros(T,2), y0=zeros(T,2))
 end
 
 function NLPModels.obj(nlp::HS15Model, x::AbstractVector)
-    return 100.0 * (x[2] - x[1]^2)^2 + (1.0 - x[1])^2
+    return 100 * (x[2] - x[1]^2)^2 + (1 - x[1])^2
 end
 
 function NLPModels.grad!(nlp::HS15Model, x::AbstractVector, g::AbstractVector)
     z = x[2] - x[1]^2
-    g[1] = -400.0 * z * x[1] - 2.0 * (1.0 - x[1])
-    g[2] = 200.0 * z
+    g[1] = -400 * z * x[1] - 2 * (1 - x[1])
+    g[2] = 200 * z
     return
 end
 
@@ -50,7 +50,7 @@ end
 function NLPModels.jac_coord!(nlp::HS15Model, x::AbstractVector, J::AbstractVector)
     J[1] = x[2]    # (1, 1)
     J[2] = x[1]    # (1, 2)
-    J[3] = 1.0     # (2, 1)
+    J[3] = 1       # (2, 1)
     J[4] = 2*x[2]  # (2, 2)
     return J
 end
@@ -72,15 +72,15 @@ function NLPModels.hess_structure!(nlp::HS15Model, I::AbstractVector{T}, J::Abst
     copyto!(J, [1, 1, 2])
 end
 
-function NLPModels.hess_coord!(nlp::HS15Model, x, y, H::AbstractVector; obj_weight=1.0)
+function NLPModels.hess_coord!(nlp::HS15Model, x, y, H::AbstractVector; obj_weight=1)
     # Objective
-    H[1] = obj_weight * (-400.0 * x[2] + 1200.0 * x[1]^2 + 2.0)
-    H[2] = obj_weight * (-400.0 * x[1])
-    H[3] = obj_weight * 200.0
+    H[1] = obj_weight * (-400 * x[2] + 1200 * x[1]^2 + 2)
+    H[2] = obj_weight * (-400 * x[1])
+    H[3] = obj_weight * 200
     # First constraint
-    H[2] += y[1] * 1.0
+    H[2] += y[1]
     # Second constraint
-    H[3] += y[2] * 2.0
+    H[3] += 2 * y[2]
     return H
 end
 

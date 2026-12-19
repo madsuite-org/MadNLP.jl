@@ -48,6 +48,13 @@ function filter_line_search!(solver::AbstractMadNLPSolver{T}) where T
     set_alpha_z!(solver, alpha_z)
     alpha_min = get_alpha_min(theta,varphi_d,get_theta_min(solver),get_opt(solver).gamma_theta,get_opt(solver).gamma_phi,
                                 get_opt(solver).alpha_min_frac,get_opt(solver).delta,get_opt(solver).s_theta,get_opt(solver).s_phi)
+    # A NaN search direction (seen in `varphi_d`) or step length cannot be backtracked on: a NaN
+    # step length is never accepted and never falls below `alpha_min`. End the solve as a failed
+    # step computation.
+    if isnan(alpha_max) || isnan(varphi_d) || isnan(alpha_min)
+        @debug(get_logger(solver), "The line search got a non-finite step at iteration $(get_cnt(solver).k).")
+        return ERROR_IN_STEP_COMPUTATION
+    end
     get_cnt(solver).l = 1
     set_alpha!(solver, alpha_max)
     varphi_trial= zero(T)
@@ -199,6 +206,11 @@ function filter_line_search_RR!(solver::AbstractMadNLPSolver{T}) where T
     alpha_min = get_alpha_min(theta_R,varphi_d_R,get_theta_min(solver),get_opt(solver).gamma_theta,get_opt(solver).gamma_phi,
                                 get_opt(solver).alpha_min_frac,get_opt(solver).delta,get_opt(solver).s_theta,get_opt(solver).s_phi)
 
+    # as in `filter_line_search!`
+    if isnan(alpha_max) || isnan(varphi_d_R) || isnan(alpha_min)
+        @debug(get_logger(solver), "The restoration line search got a non-finite step at iteration $(get_cnt(solver).k).")
+        return ERROR_IN_STEP_COMPUTATION
+    end
     set_alpha!(solver, alpha_max)
     get_cnt(solver).l = 1
     theta_R_trial = zero(T)

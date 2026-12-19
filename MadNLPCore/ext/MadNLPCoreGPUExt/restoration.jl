@@ -138,13 +138,7 @@ function get_alpha_max_R(
 ) where T
     return min(
         mapreduce(
-            (x,xl,xu,dx) -> if dx < 0
-                (-x+xl)*tau_R/dx
-            elseif dx > 0
-                (-x+xu)*tau_R/dx
-            else
-                T(Inf)
-            end,
+            (x,xl,xu,dx) -> min(MadCore.step_to_lower(x, xl, dx, tau_R), MadCore.step_to_upper(x, xu, dx, tau_R)),
             min,
             x,xl,xu,dx;
             init = one(T)
@@ -315,7 +309,7 @@ function get_varphi_d_R(
     f(x,dx) = (rho - mu_R/x) * dx
     return +(
         mapreduce(
-            (f_R, x, xl, xu, dx) -> (f_R - mu_R/(x-xl) + mu_R/(xu-x)) * dx,
+            (f_R, x, xl, xu, dx) -> (f_R + MadCore.barrier_slope(x, xl, xu, mu_R)) * dx,
             +,
             f_R, x, xl, xu, dx;
             init = zero(T)

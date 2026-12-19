@@ -25,7 +25,7 @@ function MadNLPCore.default_options(
     opt.sds_pivoting = :none
     opt.sds_matching = "algo6"
     opt.sds_deferred_analysis = true
-    opt.sds_pivot_epsilon = Float64(MadNLPCore.preset_perturbation(T))
+    opt.sds_pivot_epsilon = MadNLPCore.option_float64(MadNLPCore.preset_perturbation(T))
     opt.sds_pivot_sign = :keep
     opt.sds_ir = 0
     return opt

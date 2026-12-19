@@ -1,7 +1,7 @@
 module MadCoreGPUExt
 
 import LinearAlgebra
-import SparseArrays: SparseMatrixCSC, nonzeros, nnz, getcolptr, rowvals
+import SparseArrays: SparseMatrixCSC, AbstractSparseMatrix, nonzeros, nnz, getcolptr, rowvals
 import LinearAlgebra: Symmetric, mul!, norm, dot
 
 # GPU abstractions
@@ -25,7 +25,8 @@ import MadCore:
     solve_cholesky!, solve_lu!, solve_qr!, solve_evd!, solve_bunchkaufman!
 import MadCore:
     get_barrier_term, get_varphi, get_inf_du, get_inf_compl, get_min_complementarity, get_average_complementarity,
-    get_varphi_d, get_alpha_max, get_alpha_z, get_rel_search_norm, SubVector, count_lu_bounds
+    get_varphi_d, get_alpha_max, get_alpha_z, get_rel_search_norm, SubVector, count_lu_bounds,
+    step_to_lower, step_to_upper, barrier_slope
 
 const AbstractGPUVectorOrSubVector{T, VT <: AbstractGPUVector{T}} = Union{AbstractGPUVector{T}, SubVector{T, VT}}
 
@@ -35,6 +36,7 @@ include("KKT/kernels_qn.jl")
 include("utils.jl")
 include("KKT/gpu_dense.jl")
 include("KKT/gpu_sparse.jl")
+include("KKT/sparse_products.jl")
 include("KKT/gpu_qn.jl")
 include("IPM/utils.jl")
 include("IPM/kernels.jl")
