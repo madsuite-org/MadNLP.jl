@@ -19,14 +19,19 @@ catch
     false
 end
 
-# No CI runner has an Apple GPU: the Metal tests run where Metal and MtlMadNLP (Julia 1.13)
-# are installed by hand, as CUDA and AMDGPU are on their runners.
+# CI runs the Metal tests in job test-metal, on a self-hosted Apple-silicon runner; elsewhere
+# they run where Metal and MtlMadNLP (Julia 1.13) are installed. With MADNLP_REQUIRE_METAL=1
+# (set by that job) a failure to load them, or a Metal that is not functional, is an error
+# rather than a reason to skip the Metal tests.
+const REQUIRE_METAL = get(ENV, "MADNLP_REQUIRE_METAL", "0") == "1"
 const HAS_METAL = try
     using Metal, MtlMadNLP
     true
 catch
+    REQUIRE_METAL && rethrow()
     false
 end
+REQUIRE_METAL && !Metal.functional() && error("MADNLP_REQUIRE_METAL=1, but Metal.jl is not functional")
 
 @testset "MadCore GPU test" begin
     include("cpu_test.jl")

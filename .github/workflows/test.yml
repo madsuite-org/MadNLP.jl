@@ -38,7 +38,7 @@ jobs:
         if: matrix.os == 'ubuntu-latest'
         run: julia --project=./OneMadNLP --color=yes -e 'using Pkg; Pkg.Registry.update(); Pkg.test()'
       - name: test MtlMadNLP without a GPU
-        # loads the Metal extension of MadCore; the solves need an Apple GPU
+        # loads the Metal extension of MadCore without a GPU; job test-metal runs the solves
         if: matrix.os == 'ubuntu-latest'
         run: julia --project=./MtlMadNLP --color=yes -e 'using Pkg; Pkg.Registry.update(); Pkg.test()'
       - name: test MadNLP
@@ -92,6 +92,61 @@ jobs:
       - uses: julia-actions/julia-processcoverage@v1
         with:
           directories: MadCore/ext,MadNLP/ext
+      - uses: codecov/codecov-action@v5
+        with:
+          files: lcov.info
+          token: ${{ secrets.CODECOV_TOKEN }}
+          # The org-wide token cannot imply a repository; the slug says
+          # which repo this upload is for.
+          slug: ${{ github.repository }}
+  # GitHub-hosted Apple-silicon runner: Metal.jl is functional on its virtualized
+  # Apple GPU, so the Metal tests run with real solves.
+  # The self-hosted Apple-silicon runner. It keeps its Julia depot between runs, so there is
+  # no cache step.
+  test-metal:
+    runs-on:
+      - self-hosted
+      - macOS
+      - gpu
+      - metal
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/install-juliaup@v2
+        with:
+          channel: '1'
+      # Metal is added before the packages are developed, in one session: a later
+      # Pkg.add that moves an indirect dependency fails on Julia 1.13 with
+      # "Unknown package" (Pkg.jl #4866).
+      - name: Setup test environment
+        env:
+          JULIA_PKG_PRECOMPILE_AUTO: 0
+        shell: julia --project=./MadCore/test/GPU --color=yes {0}
+        run: |
+          using Pkg
+          Pkg.Registry.update()
+          Pkg.add("Metal")
+          Pkg.develop([
+              PackageSpec(path="./MadCore"),
+              PackageSpec(path="./MadNLPCore"),
+              PackageSpec(path="./MadNLP"),
+              PackageSpec(path="./MadNLPTests"),
+              PackageSpec(path="./MtlMadNLP"),
+          ])
+      # The tests skip their solves when Metal or MtlMadNLP is unavailable; fail here
+      # instead, with the real error (a failed precompilation of MtlMadNLP, for one), so
+      # that the job cannot pass without running them. Same flags as the test steps, so
+      # that the package images built here are the ones they load.
+      - name: check that Metal and MtlMadNLP load and Metal is functional
+        run: julia --project=./MadCore/test/GPU --code-coverage=user --color=yes -e 'using Metal, MtlMadNLP; Metal.versioninfo(); Metal.functional() || error("Metal.jl is not functional on this runner")'
+      - name: test the GPU extensions of MadCore
+        env:
+          MADNLP_REQUIRE_METAL: 1
+        run: julia --project=./MadCore/test/GPU --code-coverage=user --color=yes MadCore/test/GPU/runtests.jl
+      - name: test MtlMadNLP
+        run: julia --project=./MadCore/test/GPU --code-coverage=user --color=yes MtlMadNLP/test/runtests.jl
+      - uses: julia-actions/julia-processcoverage@v1
+        with:
+          directories: MadCore/src,MadCore/ext,MadNLPCore/ext,MtlMadNLP/src
       - uses: codecov/codecov-action@v5
         with:
           files: lcov.info
