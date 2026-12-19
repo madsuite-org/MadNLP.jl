@@ -28,7 +28,7 @@ MadNLPMOI = "MathOptInterface"
 
 [compat]
 AMD = "0.5"
-AppleAccelerate = "0.6"
+AppleAccelerate = "0.9"
 HSL = "0.5.3"
 Krylov = "0.10"
 MadCore = "=0.12.1"
