@@ -254,7 +254,6 @@ Base.hasproperty(m::ModelBarrier, s::Symbol) =
     s === :inner || s === :meta || s === :counters || Base.invokelatest(hasproperty, getfield(m, :inner), s)::Bool
 
 NLPModels.obj(m::ModelBarrier{T}, x::AbstractVector) where {T} = Base.invokelatest(NLPModels.obj, m.inner, x)::T
-NLPModels.obj!(m::ModelBarrier, x::AbstractVector, f::AbstractArray) = (Base.invokelatest(model_obj!, m.inner, x, f); f)
 NLPModels.grad!(m::ModelBarrier, x::AbstractVector, g::AbstractVector) =
     (Base.invokelatest(NLPModels.grad!, m.inner, x, g); g)
 NLPModels.cons!(m::ModelBarrier, x::AbstractVector, c::AbstractVector) =

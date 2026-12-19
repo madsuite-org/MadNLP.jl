@@ -434,21 +434,15 @@ function get_line_search_values(obj_val, c, x_lr, xl_r, zl_r, dzl, xu_r, x_ur, z
 end
 
 """
-    get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu; zl_r = nothing, zu_r = nothing, sc = 1, obj_dev = nothing)
+    get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu; zl_r = nothing, zu_r = nothing, sc = 1)
 
-`(; theta, varphi, inf_compl, obj)` at a trial point of the line search; `inf_compl` is
+`(; theta, varphi, inf_compl)` at a trial point of the line search; `inf_compl` is
 `get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, sc)` when the multipliers are given, else zero.
-With `obj_dev`, a one-element array holding the objective (on the device for a GPU model), the
-objective is read from it in place of `obj_val`, and returned as `obj`.
 """
-function get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu; zl_r = nothing, zu_r = nothing, sc = one(eltype(c)), obj_dev = nothing)
-    obj = obj_dev === nothing ? obj_val : Array(obj_dev)[1]
-    return (;
-        theta = get_theta(c), varphi = get_varphi(obj, x_lr, xl_r, xu_r, x_ur, mu),
-        inf_compl = zl_r === nothing ? zero(eltype(c)) : get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, sc),
-        obj,
-    )
-end
+get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu; zl_r = nothing, zu_r = nothing, sc = one(eltype(c))) = (;
+    theta = get_theta(c), varphi = get_varphi(obj_val, x_lr, xl_r, xu_r, x_ur, mu),
+    inf_compl = zl_r === nothing ? zero(eltype(c)) : get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, sc),
+)
 
 """
     get_quality_steps(x, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau)

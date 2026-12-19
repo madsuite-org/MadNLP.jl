@@ -886,27 +886,6 @@ function eval_f_callback(cb::AbstractCallback, x::AbstractVector)
 end
 
 """
-    model_obj!(nlp, x, f)
-
-The objective of `nlp` at `x` written into the one-element array `f`: through `NLPModels.obj!`
-when `nlp` has a method for it (a GPU model can then leave the value on the device), else through
-`NLPModels.obj`.
-"""
-model_obj!(nlp, x, f) = hasmethod(NLPModels.obj!, Tuple{typeof(nlp), typeof(x), typeof(f)}) ?
-    NLPModels.obj!(nlp, x, f) : fill!(f, NLPModels.obj(nlp, x))
-
-"""
-    eval_f_callback!(cb::AbstractCallback, x, f)
-
-Store in the one-element array `f` the scaled objective at `x` (see [`model_obj!`](@ref)).
-"""
-function eval_f_callback!(cb::AbstractCallback, x::AbstractVector, f::AbstractArray)
-    model_obj!(cb.nlp, x, f)
-    f .*= cb.obj_scale[]
-    return f
-end
-
-"""
     eval_cons_callback!(cb::AbstractCallback, x, c)
 
 Store in `c` the scaled constraints at `x`.
@@ -1090,17 +1069,6 @@ function eval_f_callback(
     update_x!(cb.fixed_handler, x)
     x_full = cb.fixed_handler.x_full
     return NLPModels.obj(cb.nlp, x_full) * cb.obj_scale[]
-end
-
-function eval_f_callback!(
-        cb::SparseCallback{T, VT, VI, NLP, FH},
-        x::AbstractVector,
-        f::AbstractArray,
-    ) where {T, VT, VI, NLP, FH <: MakeParameter}
-    update_x!(cb.fixed_handler, x)
-    model_obj!(cb.nlp, cb.fixed_handler.x_full, f)
-    f .*= cb.obj_scale[]
-    return f
 end
 
 function eval_cons_callback!(
