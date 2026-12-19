@@ -239,17 +239,17 @@ function _build_solver(
     c = VT(undef, m)
     rhs = VT(undef, m)
 
-    c_slk = @inbounds(view(c, cb.ind_ineq))
-    x_lr = @inbounds(view(full(x), cb.ind_lb))
-    x_ur = @inbounds(view(full(x), cb.ind_ub))
-    xl_r = @inbounds(view(full(xl), cb.ind_lb))
-    xu_r = @inbounds(view(full(xu), cb.ind_ub))
-    zl_r = @inbounds(view(full(zl), cb.ind_lb))
-    zu_r = @inbounds(view(full(zu), cb.ind_ub))
-    x_trial_lr = @inbounds(view(full(x_trial), cb.ind_lb))
-    x_trial_ur = @inbounds(view(full(x_trial), cb.ind_ub))
-    dx_lr = @inbounds(view(d.xp, cb.ind_lb)) # TODO
-    dx_ur = @inbounds(view(d.xp, cb.ind_ub)) # TODO
+    c_slk = MadCore.uview(c, cb.ind_ineq)
+    x_lr = MadCore.uview(full(x), cb.ind_lb)
+    x_ur = MadCore.uview(full(x), cb.ind_ub)
+    xl_r = MadCore.uview(full(xl), cb.ind_lb)
+    xu_r = MadCore.uview(full(xu), cb.ind_ub)
+    zl_r = MadCore.uview(full(zl), cb.ind_lb)
+    zu_r = MadCore.uview(full(zu), cb.ind_ub)
+    x_trial_lr = MadCore.uview(full(x_trial), cb.ind_lb)
+    x_trial_ur = MadCore.uview(full(x_trial), cb.ind_ub)
+    dx_lr = MadCore.uview(d.xp, cb.ind_lb) # TODO
+    dx_ur = MadCore.uview(d.xp, cb.ind_ub) # TODO
 
     inertia_correction_method = if ICM == InertiaAuto
         is_inertia(kkt.linear_solver)::Bool ? InertiaBased : InertiaFree

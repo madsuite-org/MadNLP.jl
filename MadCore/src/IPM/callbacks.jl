@@ -61,7 +61,7 @@ function eval_cons_wrapper!(solver::AbstractMadNLPSolver, c::AbstractVector{T}, 
         variable(x),
         c,
     )
-    @inbounds(view(c, get_ind_ineq(solver))) .-= slack(x)
+    MadCore.uview(c, get_ind_ineq(solver)) .-= slack(x)
     c .-= get_rhs(solver)
     cnt.con_cnt+=1
     if cnt.con_cnt == 1 && !is_valid(c)

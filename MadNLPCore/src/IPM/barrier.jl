@@ -9,12 +9,15 @@ function update_barrier! end
 
 # Implement monotone update in a dedicated function as this code is reused
 # throughout all the barrier updates.
+# `inf_compl_set`: the caller has just set inf_compl_mu for the current μ and sc, which the update
+# then does not compute again (a host synchronization on a GPU)
 function _update_monotone!(
     barrier::AbstractBarrierUpdate{T},
     solver::AbstractMadNLPSolver{T},
-    sc::T
+        sc::T;
+        inf_compl_set::Bool = false,
 ) where T
-    set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
+    inf_compl_set || set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
     # After a tiny step, μ decreases once even if the barrier sub-problem is not solved. This is
     # a simplified form of Ipopt's tiny_step_flag, which waits for a second consecutive tiny step.
     tiny = get_cnt(solver).tiny_step
@@ -118,38 +121,54 @@ _monotone_mu_decrease_max(barrier::AbstractAdaptiveUpdate{T}) where {T} =
     hasproperty(barrier, :monotone_mu_decrease_max) ? T(barrier.monotone_mu_decrease_max) : T(Inf)
 _kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
 
-function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T
+# (progress, θ, the complementarity of get_inf_compl(solver, sc)): θ and the complementarity are
+# `nothing` when they were not computed (no globalization)
+function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where {T}
     if !barrier.globalization
-        return true
+        return (true, nothing, nothing)
     end
     kappa_1 = T(1e-5) # filter margin width
     kappa_2 = T(1.0)  # filter margin maximum width
     # Check current progress using filter line search
-    theta = get_theta(get_c(solver))
-    varphi = get_varphi(get_obj_val(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver))
+    # θ, φ and the complementarity of the current μ: from the convergence check's reduction when it
+    # computed them at this iterate and μ, else in one reduction (one host synchronization on a GPU)
+    st = get_barrier_state(solver)
+    if st.prog_k == get_cnt(solver).k && st.prog_mu == Float64(get_mu(solver))
+        theta, varphi, inf_compl = T(st.prog_theta), get_obj_val(solver) + T(st.prog_bsum), T(st.prog_compl) / sc
+    else
+        (; theta, varphi, inf_compl) = get_trial_values(
+            get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver);
+            zl_r = get_zl_r(solver), zu_r = get_zu_r(solver), sc
+        )
+    end
     kkt_error = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
     delta = kappa_1 * min(kappa_2, kkt_error)
-    return is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta)
+    return (is_filter_acceptable(get_filter(solver), theta + delta, varphi + delta), theta, inf_compl)
 end
+
+# whether the iterate makes progress (the decision does not depend on sc)
+_check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where {T} =
+    first(_check_progress(barrier, solver, one(T)))
 
 function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
     old_mu = get_mu(solver)
     state = get_barrier_state(solver)
-    progress = _check_progress(barrier, solver)
+    progress, theta, inf_compl_mu = _check_progress(barrier, solver, sc)
     # Update state of barrier algorithm
     if !state.free_mode
         # The filter is reset whenever mu changes, so the progress test alone passes right after
         # a monotone decrease. Leave only after a filter entry and a decrease of the KKT error, or,
         # when the steps are f-type (theta <= theta_min), once the barrier subproblem is solved.
-        set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
+        set_inf_compl_mu!(solver, inf_compl_mu === nothing ? get_inf_compl(solver, sc) : inf_compl_mu)
         entry = length(get_filter(solver)) > 1 && _kkt_error(solver) <= barrier.kkt_reduction * state.kkt_ref
-        subproblem_solved = get_theta(get_c(solver)) <= get_theta_min(solver) &&
+        # θ of the current iterate, from the progress test when it computed it
+        subproblem_solved = (theta === nothing ? get_theta(get_c(solver)) : theta) <= get_theta_min(solver) &&
             get_inf_barrier(solver) <= get_opt(solver).barrier_tol_factor * get_mu(solver)
         if progress && (!barrier.globalization || entry || subproblem_solved)
             @trace(get_logger(solver), "Moving adaptive barrier back to free mode.")
             state.free_mode = true
         else
-            _update_monotone!(barrier, solver, sc)
+            _update_monotone!(barrier, solver, sc; inf_compl_set = true)
             # at most monotone_mu_decrease_max per iteration
             mu_floor = old_mu / _monotone_mu_decrease_max(barrier)
             if get_mu(solver) < mu_floor
@@ -188,14 +207,15 @@ function _evaluate_quality_function(solver::AbstractMadNLPSolver{T}, sigma, step
     d = get_d(solver) # Load buffer
     # Δ(σ) = Δ_aff + σ Δ_cen
     full(d) .= full(step_aff) .+ sigma .* full(step_cen)
-    (; alpha_pr, alpha_du) = get_quality_steps(
-        primal(get_x(solver)), primal(get_xl(solver)), primal(get_xu(solver)), primal(d),
-        get_zl_r(solver), get_zu_r(solver), dual_lb(d), dual_ub(d), tau,
-    )
-    (; inf_compl_lb, inf_compl_ub) = get_quality_compl(
-        get_x_lr(solver), get_xl_r(solver), get_dx_lr(solver), get_zl_r(solver), dual_lb(d),
-        get_x_ur(solver), get_xu_r(solver), get_dx_ur(solver), get_zu_r(solver), dual_ub(d),
-        alpha_pr, alpha_du,
+    (; alpha_pr, alpha_du, inf_compl_lb, inf_compl_ub) = MadCore.get_quality_values(
+        (
+            primal(get_x(solver)), primal(get_xl(solver)), primal(get_xu(solver)), primal(d),
+            get_zl_r(solver), get_zu_r(solver), dual_lb(d), dual_ub(d), tau,
+        ),
+        (
+            get_x_lr(solver), get_xl_r(solver), get_dx_lr(solver), get_zl_r(solver), dual_lb(d),
+            get_x_ur(solver), get_xu_r(solver), get_dx_ur(solver), get_zu_r(solver), dual_ub(d),
+        ),
     )
     # Primal infeasibility
     inf_pr = (m > 0) ? (one(T) - alpha_pr)^2 * res_primal^2 / m : zero(T)
@@ -284,8 +304,7 @@ function get_adaptive_mu(solver::AbstractMadNLPSolver{T}, barrier::QualityFuncti
     # Affine step
     set_aug_rhs!(solver, get_kkt(solver), get_c(solver), zero(T))
     # Get primal and dual infeasibility directly from the values in RHS p
-    res_primal = norm(dual(get_p(solver)))
-    res_dual = norm(primal(get_p(solver)))
+    res_primal, res_dual = MadCore.norm_pair(dual(get_p(solver)), 2, primal(get_p(solver)), 2)
     # Get approximate solution without iterative refinement
     copyto!(full(step_aff), full(get_p(solver)))
     @timed_region get_cnt(solver) :linear_solver_time @timed_region get_cnt(solver) :solve_time solve_kkt!(get_kkt(solver), step_aff)
