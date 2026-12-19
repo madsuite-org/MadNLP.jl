@@ -123,8 +123,14 @@ function MadCore.factorize!(M::SDSState)
     return M
 end
 
+# The solution stays on the device queue: what reads it next is ordered after the solve. A
+# SparseDirectSolver without the `synchronous` keyword waits at the end of the solve.
 function MadCore.solve_linear_system!(M::SDSState, xb)
-    SDS.solve!(M.inner, xb)
+    if hasmethod(SDS.solve!, Tuple{typeof(M.inner), typeof(xb)}, (:synchronous,))
+        SDS.solve!(M.inner, xb; synchronous = false)
+    else
+        SDS.solve!(M.inner, xb)
+    end
     return xb
 end
 

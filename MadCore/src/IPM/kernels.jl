@@ -3,8 +3,8 @@
 # Set diagonal
 function set_aug_diagonal!(kkt::AbstractKKTSystem)
     copyto!(kkt.pr_diag, kkt.reg)
-    @inbounds(view(kkt.pr_diag, kkt.ind_lb)) .-= kkt.l_lower ./ kkt.l_diag
-    @inbounds(view(kkt.pr_diag, kkt.ind_ub)) .-= kkt.u_lower ./ kkt.u_diag
+    MadCore.uview(kkt.pr_diag, kkt.ind_lb) .-= kkt.l_lower ./ kkt.l_diag
+    MadCore.uview(kkt.pr_diag, kkt.ind_ub) .-= kkt.u_lower ./ kkt.u_diag
     return
 end
 
@@ -338,6 +338,14 @@ end
 The log-barrier term `-mu * log(x - xb)` of a variable `x` with lower bound `xb`, and `Inf`
 when `x < xb`. For an upper bound `xu`, call `get_barrier_term(xu, x, mu)`.
 """
+# (‖a‖_pa, ‖b‖_pb), pa and pb in (1, 2, Inf); a GPU method computes both in one reduction
+norm_pair(a, pa, b, pb) = (norm(a, pa), norm(b, pb))
+
+# the barrier terms of both bounds summed; a GPU method does it in one reduction
+barrier_sum(x_lr, xl_r, xu_r, x_ur, mu) =
+    mapreduce((x1, x2) -> get_barrier_term(x1, x2, mu), +, x_lr, xl_r; init = zero(eltype(x_lr))) +
+    mapreduce((x1, x2) -> get_barrier_term(x1, x2, mu), +, xu_r, x_ur; init = zero(eltype(x_lr)))
+
 function get_barrier_term(x::T, xb::T, mu::T) where {T}
     d = x - xb
     if d < 0
@@ -389,18 +397,25 @@ end
 # host waits for the device once per phase.
 
 """
-    get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max)
+    get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max; orig = nothing, xvar = nothing)
 
-`(; sd, sc, inf_pr, inf_du, inf_compl)` of the convergence check: the scaling factors, and the
-primal infeasibility, scaled dual infeasibility and scaled complementarity (with `mu = 0`).
+`(; sd, sc, inf_pr, inf_du, inf_compl, inf_pr_orig, norm_x)` of the convergence check: the scaling
+factors, and the primal infeasibility, scaled dual infeasibility and scaled complementarity (with
+`mu = 0`); `inf_pr_orig = ‖orig‖∞` and `norm_x = ‖xvar‖∞` when those vectors are given (else zero).
 """
-function get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max)
+function get_convergence_values(y, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max; orig = nothing, xvar = nothing, mu = nothing)
     T = eltype(c)
     sd = get_sd(y, zl_r, zu_r, s_max)
     sc = get_sc(zl_r, zu_r, s_max)
     return (;
         sd, sc, inf_pr = get_inf_pr(c), inf_du = get_inf_du(f, zl, zu, jacl, sd),
         inf_compl = get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, zero(T), sc),
+        inf_pr_orig = orig === nothing ? zero(T) : norm(orig, Inf),
+        norm_x = xvar === nothing ? zero(T) : norm(xvar, Inf),
+        # with `mu`: θ, the barrier terms and the unscaled complementarity of the progress test
+        theta = mu === nothing ? zero(T) : get_theta(c),
+        bsum = mu === nothing ? zero(T) : barrier_sum(x_lr, xl_r, xu_r, x_ur, mu),
+        compl_mu = mu === nothing ? zero(T) : get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, one(T)),
     )
 end
 
@@ -419,11 +434,21 @@ function get_line_search_values(obj_val, c, x_lr, xl_r, zl_r, dzl, xu_r, x_ur, z
 end
 
 """
-    get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu)
+    get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu; zl_r = nothing, zu_r = nothing, sc = 1, obj_dev = nothing)
 
-`(; theta, varphi)` at a trial point of the line search.
+`(; theta, varphi, inf_compl, obj)` at a trial point of the line search; `inf_compl` is
+`get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, sc)` when the multipliers are given, else zero.
+With `obj_dev`, a one-element array holding the objective (on the device for a GPU model), the
+objective is read from it in place of `obj_val`, and returned as `obj`.
 """
-get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu) = (; theta = get_theta(c), varphi = get_varphi(obj_val, x_lr, xl_r, xu_r, x_ur, mu))
+function get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu; zl_r = nothing, zu_r = nothing, sc = one(eltype(c)), obj_dev = nothing)
+    obj = obj_dev === nothing ? obj_val : Array(obj_dev)[1]
+    return (;
+        theta = get_theta(c), varphi = get_varphi(obj, x_lr, xl_r, xu_r, x_ur, mu),
+        inf_compl = zl_r === nothing ? zero(eltype(c)) : get_inf_compl(x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, mu, sc),
+        obj,
+    )
+end
 
 """
     get_quality_steps(x, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau)
@@ -432,6 +457,20 @@ get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu) = (; theta = get_theta(
 the adaptive barrier update.
 """
 get_quality_steps(x, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau) = (; alpha_pr = get_alpha_max(x, xl, xu, dx, tau), alpha_du = get_alpha_z(zl_r, zu_r, dzl, dzu, tau))
+
+"""
+    get_quality_values(steps, compl)
+
+`(; alpha_pr, alpha_du, inf_compl_lb, inf_compl_ub)`: the step lengths of
+`get_quality_steps(steps...)` and the complementarity terms of
+`get_quality_compl(compl..., alpha_pr, alpha_du)`. A GPU method keeps the step lengths on the
+device between the two reductions, so the host waits for the device once.
+"""
+function get_quality_values(steps::Tuple, compl::Tuple)
+    (; alpha_pr, alpha_du) = get_quality_steps(steps...)
+    (; inf_compl_lb, inf_compl_ub) = get_quality_compl(compl..., alpha_pr, alpha_du)
+    return (; alpha_pr, alpha_du, inf_compl_lb, inf_compl_ub)
+end
 
 """
     get_quality_compl(x_lr, xl_r, dx_lr, zl_r, dzl, x_ur, xu_r, dx_ur, zu_r, dzu, alpha_pr, alpha_du)

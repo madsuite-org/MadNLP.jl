@@ -143,8 +143,15 @@ mutable struct AdaptiveBarrierState
     free_mode::Bool
     n_update::Int
     kkt_ref::Float64
+    # the progress test's values at iteration `prog_k` and barrier parameter `prog_mu`, computed by the
+    # convergence check's reduction: θ, the barrier terms of φ, the unscaled complementarity (-1: none)
+    prog_k::Int
+    prog_mu::Float64
+    prog_theta::Float64
+    prog_bsum::Float64
+    prog_compl::Float64
 end
-AdaptiveBarrierState() = AdaptiveBarrierState(true, 0, Inf)
+AdaptiveBarrierState() = AdaptiveBarrierState(true, 0, Inf, -1, NaN, NaN, NaN, NaN)
 
 """
     QualityFunctionUpdate{T} <: AbstractAdaptiveUpdate{T}
