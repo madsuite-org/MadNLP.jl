@@ -100,8 +100,18 @@ and of the variables' bounds. In addition, the user should pass
 the linear solver `linear_solver` that will be used to solve the KKT system
 after it has been assembled.
 
+The solver calls the positional form `create_kkt_system(KKT, cb, linear_solver,
+hessian_approximation, opt_linear_solver, qn_options; kwargs...)`, which lets the compiler infer
+the type of the KKT system it returns. A new KKT system only needs to implement the keyword form
+above: the positional form falls back to it.
+
 """
 function create_kkt_system end
+# Positional form, called by the solver. Types passed as keyword arguments are not inferred,
+# so the linear solver and Hessian approximation types are passed positionally here. KKT systems
+# that implement only the keyword form fall back to it through this method.
+create_kkt_system(::Type{KKT}, cb, ::Type{LS}, ::Type{HA}, opt_linear_solver, qn_options; kwargs...) where {KKT, LS, HA} =
+    create_kkt_system(KKT, cb, LS; opt_linear_solver, hessian_approximation = HA, qn_options, kwargs...)
 
 "Number of primal variables (including slacks) associated to the KKT system."
 function num_variables end

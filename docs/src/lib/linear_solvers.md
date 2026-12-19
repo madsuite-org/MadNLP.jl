@@ -83,6 +83,7 @@ unscaled, unshifted system.
 ```@docs
 create_kkt_linear_solver
 ScaledShiftedSolver
+NoShift
 AbstractScaler
 NoScaler
 JacobiScaler
