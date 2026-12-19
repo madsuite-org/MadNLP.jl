@@ -32,6 +32,7 @@ const PUBLIC_NAMES = (
     :factorize!, :factorize_wrapper!, :inertia, :introduce, :is_supported, :LapackOptions,
     :LDLSolver, :LinearFactorization, :LinearSolverException, :LU, :MumpsSolver, :QR,
     :RichardsonIterator, :set_block_structure!, :solve_linear_system!, :SolveException,
+    :GesddWorkspace, :gesdd!,
     :SyevdWorkspace, :syevd!,
     :SyevrWorkspace, :syevr!,
     # Quasi-Newton
