@@ -890,9 +890,10 @@ end
 
 The objective of `nlp` at `x` written into the one-element array `f`: through `NLPModels.obj!`
 when `nlp` has a method for it (a GPU model can then leave the value on the device), else through
-`NLPModels.obj`.
+`NLPModels.obj`. NLPModels has the `obj!` function from version 0.21.10.
 """
-model_obj!(nlp, x, f) = hasmethod(NLPModels.obj!, Tuple{typeof(nlp), typeof(x), typeof(f)}) ?
+model_obj!(nlp, x, f) =
+    isdefined(NLPModels, :obj!) && hasmethod(NLPModels.obj!, Tuple{typeof(nlp), typeof(x), typeof(f)}) ?
     NLPModels.obj!(nlp, x, f) : fill!(f, NLPModels.obj(nlp, x))
 
 """
