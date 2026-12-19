@@ -1093,10 +1093,10 @@ function eval_f_callback(
 end
 
 function eval_f_callback!(
-    cb::SparseCallback{T, VT, VI, NLP, FH},
-    x::AbstractVector,
-    f::AbstractArray,
-) where {T, VT, VI, NLP, FH<:MakeParameter}
+        cb::SparseCallback{T, VT, VI, NLP, FH},
+        x::AbstractVector,
+        f::AbstractArray,
+    ) where {T, VT, VI, NLP, FH <: MakeParameter}
     update_x!(cb.fixed_handler, x)
     model_obj!(cb.nlp, cb.fixed_handler.x_full, f)
     f .*= cb.obj_scale[]

@@ -14,8 +14,8 @@ function update_barrier! end
 function _update_monotone!(
     barrier::AbstractBarrierUpdate{T},
     solver::AbstractMadNLPSolver{T},
-    sc::T;
-    inf_compl_set::Bool = false,
+        sc::T;
+        inf_compl_set::Bool = false,
 ) where T
     inf_compl_set || set_inf_compl_mu!(solver, get_inf_compl(solver, sc))
     # After a tiny step, μ decreases once even if the barrier sub-problem is not solved. This is
@@ -123,7 +123,7 @@ _kkt_error(solver) = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(s
 
 # (progress, θ, the complementarity of get_inf_compl(solver, sc)): θ and the complementarity are
 # `nothing` when they were not computed (no globalization)
-function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
+function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where {T}
     if !barrier.globalization
         return (true, nothing, nothing)
     end
@@ -136,8 +136,10 @@ function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
     if st.prog_k == get_cnt(solver).k && st.prog_mu == Float64(get_mu(solver))
         theta, varphi, inf_compl = T(st.prog_theta), get_obj_val(solver) + T(st.prog_bsum), T(st.prog_compl) / sc
     else
-        (; theta, varphi, inf_compl) = get_trial_values(get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver);
-                                                        zl_r = get_zl_r(solver), zu_r = get_zu_r(solver), sc)
+        (; theta, varphi, inf_compl) = get_trial_values(
+            get_obj_val(solver), get_c(solver), get_x_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_ur(solver), get_mu(solver);
+            zl_r = get_zl_r(solver), zu_r = get_zu_r(solver), sc
+        )
     end
     kkt_error = max(get_inf_pr(solver), get_inf_du(solver), get_inf_compl(solver))
     delta = kappa_1 * min(kappa_2, kkt_error)
@@ -145,7 +147,7 @@ function _check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMad
 end
 
 # whether the iterate makes progress (the decision does not depend on sc)
-_check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where T =
+_check_progress(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}) where {T} =
     first(_check_progress(barrier, solver, one(T)))
 
 function update_barrier!(barrier::AbstractAdaptiveUpdate{T}, solver::AbstractMadNLPSolver{T}, sc::T) where T
@@ -206,10 +208,14 @@ function _evaluate_quality_function(solver::AbstractMadNLPSolver{T}, sigma, step
     # Δ(σ) = Δ_aff + σ Δ_cen
     full(d) .= full(step_aff) .+ sigma .* full(step_cen)
     (; alpha_pr, alpha_du, inf_compl_lb, inf_compl_ub) = MadCore.get_quality_values(
-        (primal(get_x(solver)), primal(get_xl(solver)), primal(get_xu(solver)), primal(d),
-         get_zl_r(solver), get_zu_r(solver), dual_lb(d), dual_ub(d), tau),
-        (get_x_lr(solver), get_xl_r(solver), get_dx_lr(solver), get_zl_r(solver), dual_lb(d),
-         get_x_ur(solver), get_xu_r(solver), get_dx_ur(solver), get_zu_r(solver), dual_ub(d)),
+        (
+            primal(get_x(solver)), primal(get_xl(solver)), primal(get_xu(solver)), primal(d),
+            get_zl_r(solver), get_zu_r(solver), dual_lb(d), dual_ub(d), tau,
+        ),
+        (
+            get_x_lr(solver), get_xl_r(solver), get_dx_lr(solver), get_zl_r(solver), dual_lb(d),
+            get_x_ur(solver), get_xu_r(solver), get_dx_ur(solver), get_zu_r(solver), dual_ub(d),
+        ),
     )
     # Primal infeasibility
     inf_pr = (m > 0) ? (one(T) - alpha_pr)^2 * res_primal^2 / m : zero(T)

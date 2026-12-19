@@ -115,8 +115,10 @@ end
 # the others get their initial values. AcceleratedKernels reduces the index range on the device,
 # so the host waits for the device once per phase.
 
-function MadCore.get_convergence_values(y::AbstractGPUVectorOrSubVector{T}, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max;
-                                        orig = nothing, xvar = nothing, mu = nothing) where {T}
+function MadCore.get_convergence_values(
+        y::AbstractGPUVectorOrSubVector{T}, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max;
+        orig = nothing, xvar = nothing, mu = nothing
+    ) where {T}
     m, nlb, nub, n = length(y), length(zl_r), length(zu_r), length(f)
     o = zero(T)
     # `orig` (length m) and `xvar` (at most n entries) ride along for ‖orig‖∞ and ‖xvar‖∞; empty when not given
@@ -134,26 +136,34 @@ function MadCore.get_convergence_values(y::AbstractGPUVectorOrSubVector{T}, c, x
                 (abs(y[i]), o, o, abs(c[i]), o, o, o, i <= no ? abs(ob[i]) : o, o, withmu ? abs(c[i]) : o, o, o)
             elseif i <= m + nlb
                 j = i - m
-                (o, abs(zl_r[j]), o, o, o, abs((x_lr[j] - xl_r[j]) * zl_r[j]), o, o, o, o,
-                 withmu ? get_barrier_term(x_lr[j], xl_r[j], μ) : o, withmu ? abs((x_lr[j] - xl_r[j]) * zl_r[j] - μ) : o)
+                (
+                    o, abs(zl_r[j]), o, o, o, abs((x_lr[j] - xl_r[j]) * zl_r[j]), o, o, o, o,
+                    withmu ? get_barrier_term(x_lr[j], xl_r[j], μ) : o, withmu ? abs((x_lr[j] - xl_r[j]) * zl_r[j] - μ) : o,
+                )
             elseif i <= m + nlb + nub
                 j = i - m - nlb
-                (o, o, abs(zu_r[j]), o, o, o, abs((xu_r[j] - x_ur[j]) * zu_r[j]), o, o, o,
-                 withmu ? get_barrier_term(xu_r[j], x_ur[j], μ) : o, withmu ? abs((xu_r[j] - x_ur[j]) * zu_r[j] - μ) : o)
+                (
+                    o, o, abs(zu_r[j]), o, o, o, abs((xu_r[j] - x_ur[j]) * zu_r[j]), o, o, o,
+                    withmu ? get_barrier_term(xu_r[j], x_ur[j], μ) : o, withmu ? abs((xu_r[j] - x_ur[j]) * zu_r[j] - μ) : o,
+                )
             else
                 j = i - m - nlb - nub
                 (o, o, o, o, abs(f[j] - zl[j] + zu[j] + jacl[j]), o, o, o, j <= nx ? abs(xv[j]) : o, o, o, o)
             end
         end,
-        (a, b) -> (a[1] + b[1], a[2] + b[2], a[3] + b[3], max(a[4], b[4]), max(a[5], b[5]), max(a[6], b[6]), max(a[7], b[7]),
-                   max(a[8], b[8]), max(a[9], b[9]), a[10] + b[10], a[11] + b[11], max(a[12], b[12])),
+        (a, b) -> (
+            a[1] + b[1], a[2] + b[2], a[3] + b[3], max(a[4], b[4]), max(a[5], b[5]), max(a[6], b[6]), max(a[7], b[7]),
+            max(a[8], b[8]), max(a[9], b[9]), a[10] + b[10], a[11] + b[11], max(a[12], b[12]),
+        ),
         1:(m + nlb + nub + n);
         init = (o, o, o, o, o, o, o, o, o, o, o, o), backend = get_backend(y),
     )
     sd = max(s_max, (l1_y + l1_zl + l1_zu) / max(1, m + nlb + nub)) / s_max
     sc = max(s_max, (l1_zl + l1_zu) / max(1, nlb + nub)) / s_max
-    return (; sd, sc, inf_pr, inf_du = du / sd, inf_compl = max(compl_lb, compl_ub) / sc, inf_pr_orig = inf_orig, norm_x,
-            theta, bsum, compl_mu)
+    return (;
+        sd, sc, inf_pr, inf_du = du / sd, inf_compl = max(compl_lb, compl_ub) / sc, inf_pr_orig = inf_orig, norm_x,
+        theta, bsum, compl_mu,
+    )
 end
 
 function MadCore.get_line_search_values(obj_val, c::AbstractGPUVectorOrSubVector{T}, x_lr, xl_r, zl_r, dzl, xu_r, x_ur, zu_r, dzu, f, x, xl, xu, dx, mu, tau) where {T}
@@ -194,8 +204,10 @@ function MadCore.get_line_search_values(obj_val, c::AbstractGPUVectorOrSubVector
     )
 end
 
-function MadCore.get_trial_values(obj_val, c::AbstractGPUVectorOrSubVector{T}, x_lr, xl_r, xu_r, x_ur, mu;
-                                  zl_r = nothing, zu_r = nothing, sc = one(T), obj_dev = nothing) where {T}
+function MadCore.get_trial_values(
+        obj_val, c::AbstractGPUVectorOrSubVector{T}, x_lr, xl_r, xu_r, x_ur, mu;
+        zl_r = nothing, zu_r = nothing, sc = one(T), obj_dev = nothing
+    ) where {T}
     m, nlb, nub = length(c), length(x_lr), length(x_ur)
     o = zero(T)
     # the multipliers, when given, add the complementarity of `get_inf_compl` with this mu

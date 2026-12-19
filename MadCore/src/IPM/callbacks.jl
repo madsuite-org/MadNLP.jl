@@ -28,10 +28,10 @@ end
 [`eval_f_wrapper`](@ref) written into the one-element array `f` of the storage type of `x`: a GPU
 model whose `NLPModels.obj!` keeps the value on the device does not make the host wait here.
 """
-function eval_f_wrapper!(solver::AbstractMadNLPSolver{T}, x::PrimalVector{T}, f::AbstractArray) where T
+function eval_f_wrapper!(solver::AbstractMadNLPSolver{T}, x::PrimalVector{T}, f::AbstractArray) where {T}
     nlp = get_nlp(solver)
     cnt = get_cnt(solver)
-    @trace(get_logger(solver),"Evaluating objective.")
+    @trace(get_logger(solver), "Evaluating objective.")
     @timed_region cnt :eval_function_time @timed_region cnt :eval_obj_time begin
         eval_f_callback!(get_cb(solver), variable(x), f)
         get_minimize(nlp) || (f .*= -one(T))

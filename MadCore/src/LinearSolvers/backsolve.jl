@@ -65,10 +65,10 @@ function solve_refine!(
             residual_ratio = zero(T)
             break
         end
-        residual_ratio = norm_w / (min(norm_x, 1e6 * norm_b) + norm_b)
+        residual_ratio = norm_w / (min(norm_x, 1.0e6 * norm_b) + norm_b)
 
-        if mod(iterator.cnt.ir, 10)==0
-            @debug(iterator.logger,"iterator.cnt.ir ||res||")
+        if mod(iterator.cnt.ir, 10) == 0
+            @debug(iterator.logger, "iterator.cnt.ir ||res||")
         end
         @debug(iterator.logger, @sprintf("%4i %6.2e", iterator.cnt.ir, residual_ratio))
         iterator.cnt.ir += 1
