@@ -90,8 +90,8 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where T
     theta = get_theta(get_c(solver))
     set_theta_max!(solver, T(1e4)*max(one(T),theta))
     set_theta_min!(solver, T(1e-4)*max(one(T),theta))
-    set_mu!(solver, get_opt(solver).barrier.mu_init)
-    set_tau!(solver, max(get_opt(solver).tau_min,one(T)-get_opt(solver).barrier.mu_init))
+    set_mu!(solver, get_barrier(solver).mu_init)
+    set_tau!(solver, max(get_opt(solver).tau_min, one(T) - get_barrier(solver).mu_init))
     push!(get_filter(solver), (get_theta_max(solver),-T(Inf)))
 
     return REGULAR
@@ -119,7 +119,13 @@ function initialize_dual(solver::AbstractMadNLPSolver{T}, ::Type{DualInitializeL
 end
 
 function reinitialize!(solver::AbstractMadNLPSolver{T}) where T
-    variable(get_x(solver)) .= get_x0(get_nlp(solver))
+    # The callback's x0: under MakeParameter it excludes the fixed variables, as get_x does.
+    cb = get_cb(solver)
+    x0 = variable(get_x(solver))
+    x0 .= get_x0(cb)
+    # A callback that keeps the fixed variables (the dense one under MakeParameter) sets them to their
+    # values, as initialize! does; the bounds it would relax are copies, as the solver's are already set.
+    treat_fixed_variable_initialize!(cb, x0, copy(NLPModels.get_lvar(cb)), copy(NLPModels.get_uvar(cb)))
 
     set_obj_val!(solver, eval_f_wrapper(solver, get_x(solver)))
     eval_grad_f_wrapper!(solver, get_f(solver), get_x(solver))
@@ -130,8 +136,8 @@ function reinitialize!(solver::AbstractMadNLPSolver{T}) where T
     theta = get_theta(get_c(solver))
     set_theta_max!(solver, T(1e4)*max(one(T),theta))
     set_theta_min!(solver, T(1e-4)*max(one(T),theta))
-    set_mu!(solver, get_opt(solver).barrier.mu_init)
-    set_tau!(solver, max(get_opt(solver).tau_min,one(T)-get_opt(solver).barrier.mu_init))
+    set_mu!(solver, get_barrier(solver).mu_init)
+    set_tau!(solver, max(get_opt(solver).tau_min, one(T) - get_barrier(solver).mu_init))
     empty!(get_filter(solver))
     if get_RR(solver) !== nothing
         get_RR(solver).n_feasible_returns = 0
@@ -154,6 +160,8 @@ end
 
 Solve the problem formulated inside `solver`. Return the solution
 in `stats` by modifying inplace the values. The options are specified in `kwargs`.
+A new `barrier` option is applied only if it has the same type as the solver's current
+barrier update; otherwise it is ignored with a warning.
 
 """
 solve!(solver::AbstractMadNLPSolver; kwargs...) = solve!(solver, MadNLPExecutionStats(solver); kwargs...)
@@ -166,6 +174,16 @@ function solve!(
         @warn(get_logger(solver),"The options set during resolve may not have an effect")
         ignored = set_options!(get_opt(solver), kwargs)
         isempty(ignored) || print_ignored_options(get_logger(solver), ignored)
+        # The solver stores the barrier update with its concrete type, so only one of the same type
+        # can replace it.
+        barrier = get_opt(solver).barrier
+        if barrier isa typeof(get_barrier(solver))
+            set_barrier!(solver, barrier)
+        else
+            # keep the options consistent with the barrier update the solver uses
+            get_opt(solver).barrier = get_barrier(solver)
+            @warn(get_logger(solver), "The barrier update cannot change type during resolve; it is not changed")
+        end
     end
 
     # If the problem has no free variable, do nothing
@@ -335,7 +353,7 @@ end
 function _update_barrier_parameter!(solver::AbstractMadNLPSolver{T}, sc) where {T}
     @trace(get_logger(solver), "Updating the barrier parameter.")
     mu_prev = get_mu(solver)
-    update_barrier!(get_opt(solver).barrier, solver, sc)
+    update_barrier!(get_barrier(solver), solver, sc)
     # The tiny-step flag is about the last step only: clear it whichever barrier rule ran.
     get_cnt(solver).tiny_step = false
     # A change of the barrier parameter keeps a watchdog going, with the reference values
@@ -633,7 +651,7 @@ function robust_phase!(solver::AbstractMadNLPSolver{T}) where {T}
 
         # update the barrier parameter
         @trace(get_logger(solver),"Updating restoration phase barrier parameter.")
-        _update_monotone_RR!(get_opt(solver).barrier, solver, sc)
+        _update_monotone_RR!(get_barrier(solver), solver, sc)
 
         # compute the Newton step
         if !get_opt(solver).hessian_constant

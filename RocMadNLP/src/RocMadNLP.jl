@@ -18,13 +18,17 @@ import Krylov   # GMRES refinement (KrylovIterator) of ShiftedPreset
 import KrylovPreconditioners   # sparse products with kept rocSPARSE plans (MadCoreGPU extension)
 
 using MadNLPCore
-for name in names(MadNLPCore)
-    name === :MadNLPCore && continue
+for name in MadNLPCore.reexported_names()
+    @eval import MadNLPCore: $name
     @eval export $name
 end
 using MadCore: LapackROCmSolver, SDSSolver
 export LapackROCmSolver, SDSSolver, ROCBackend
 
-include("precompile.jl")
+# Solve small problems on the GPU during precompilation, so the solver's GPU code is cached
+# in this package image (needs a functional GPU at precompile time).
+PrecompileTools.@compile_workload begin
+    AMDGPU.functional() && MadNLPCore._precompile_gpu(ROCVector, Float64, "RocMadNLP"; sizes = (100, 4096))
+end
 
 end # module

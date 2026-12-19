@@ -64,6 +64,7 @@ julia> using MadNLP, Pardiso
 see the documentation of Pardiso.jl for its installation.
 
 ## Krylov iterative refinement
-Loading [Krylov.jl](https://github.com/JuliaSmoothOptimizers/Krylov.jl) makes the option
-`iterator = KrylovIterator` available, which refines the solution of the KKT system
-with GMRES preconditioned by the factorized KKT system.
+MadNLP and the GPU packages load [Krylov.jl](https://github.com/JuliaSmoothOptimizers/Krylov.jl),
+so the option `iterator = KrylovIterator` is always available. It refines the solution of the
+KKT system with GMRES preconditioned by the factorized KKT system, and is the default under
+`ShiftedPreset`.

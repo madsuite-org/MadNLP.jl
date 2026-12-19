@@ -57,6 +57,8 @@ LapackSolver
 lapack_workspace
 SyevdWorkspace
 syevd!
+SyevrWorkspace
+syevr!
 LapackCPUSolver
 LapackCUDASolver
 LapackROCmSolver
@@ -81,6 +83,7 @@ unscaled, unshifted system.
 ```@docs
 create_kkt_linear_solver
 ScaledShiftedSolver
+NoShift
 AbstractScaler
 NoScaler
 JacobiScaler

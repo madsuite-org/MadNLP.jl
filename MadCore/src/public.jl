@@ -33,6 +33,7 @@ const PUBLIC_NAMES = (
     :LDLSolver, :LinearFactorization, :LinearSolverException, :LU, :MumpsSolver, :QR,
     :RichardsonIterator, :set_block_structure!, :solve_linear_system!, :SolveException,
     :SyevdWorkspace, :syevd!,
+    :SyevrWorkspace, :syevr!,
     # Quasi-Newton
     :AbstractHessian, :AbstractQuasiNewton, :BFGS, :BFGSInitStrategy, :create_quasi_newton,
     :DampedBFGS, :ExactHessian, :QuasiNewtonOptions, :SCALAR1, :SCALAR2, :SCALAR3, :SCALAR4, :CONSTANT,

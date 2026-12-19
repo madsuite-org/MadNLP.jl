@@ -20,13 +20,18 @@ import KrylovPreconditioners   # sparse products with kept cuSPARSE plans (MadCo
 import CUDA
 
 using MadNLPCore
-for name in names(MadNLPCore)
-    name === :MadNLPCore && continue
+for name in MadNLPCore.reexported_names()
+    @eval import MadNLPCore: $name
     @eval export $name
 end
 using MadCore: LapackCUDASolver, CUDSSSolver
 export LapackCUDASolver, CUDSSSolver, CUDABackend
 
-include("precompile.jl")
+# Solve small problems on the GPU during precompilation, so the solver's GPU code is cached
+# in this package image (needs a functional GPU at precompile time).
+PrecompileTools.@compile_workload begin
+    CUDACore.functional() &&
+        MadNLPCore._precompile_gpu(CuVector, Float64, "CuMadNLP"; linear_solvers = (LapackCUDASolver,))
+end
 
 end # module

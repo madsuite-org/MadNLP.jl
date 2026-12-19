@@ -16,16 +16,18 @@ using Test, MtlMadNLP, MadNLPCore, MadCore, Metal, LinearAlgebra, SparseArrays
     if Metal.functional()
         @testset "Option presets for MtlVector models" begin
             nlp = MadCore.SparseWrapperModel(MtlVector, MadNLPCore.HS15Model(; T = Float32))
-            # the default, ShiftedPreset: the augmented system with SparseDirectSolver's LDLᵀ with diagonal pivoting
+            # the default, ShiftedPreset: the augmented system with SparseDirectSolver's LDLᵀ without pivoting,
+            # after matching, pivots below the bound perturbed to it with their own sign, no refinement in the solver
             opt = MadNLPCore.MadNLPOptions{Float32}(nlp)
             @test opt.preset === MadNLPCore.ShiftedPreset
             @test opt.linear_solver === SDSSolver
             @test opt.kkt_system === MadNLPCore.SparseKKTSystem
             @test opt.dual_shift === MadNLPCore.preset_perturbation(Float32)
             lopt = MadCore.default_options(nlp, opt.preset, opt.kkt_system, opt.linear_solver)
-            @test lopt.sds_factorization === :ldl && lopt.sds_pivoting === :diagonal
+            @test lopt.sds_factorization === :ldl && lopt.sds_pivoting === :none
             @test lopt.sds_pivot_epsilon == Float64(MadNLPCore.preset_perturbation(Float32))
-            @test lopt.sds_matching == "algo6" && lopt.sds_deferred_analysis && lopt.sds_ir == 2
+            @test lopt.sds_pivot_sign === :keep
+            @test lopt.sds_matching == "algo6" && lopt.sds_deferred_analysis && lopt.sds_ir == 0
             stats = madnlp(nlp; print_level = MadNLPCore.ERROR)
             @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
             # CondensedPreset
@@ -33,10 +35,10 @@ using Test, MtlMadNLP, MadNLPCore, MadCore, Metal, LinearAlgebra, SparseArrays
             @test co.kkt_system === MadNLPCore.SparseCondensedKKTSystem
             stats = madnlp(nlp; preset = MadNLPCore.CondensedPreset, print_level = MadNLPCore.ERROR)
             @test stats.status == MadNLPCore.SOLVE_SUCCEEDED
-            # The local minimum reached from the origin. Float32 and the relaxed bounds of
-            # the condensed KKT system shift the result slightly.
-            @test stats.objective ≈ 360.38f0 rtol = 1.0f-2
-            @test Array(stats.solution) ≈ Float32[-0.7921, -1.2624] rtol = 1.0f-2
+            # The minimum the equality-condensed scheme reaches from the origin, up to Float32 and the
+            # relaxed bounds of the condensed KKT system.
+            @test stats.objective ≈ 306.5f0 rtol = 1.0f-2
+            @test Array(stats.solution) ≈ Float32[0.5, 2.0] rtol = 1.0f-2
         end
         @testset "MtlSparseMatrixCSC products" begin
             A = sprand(Float32, 40, 25, 0.2)
