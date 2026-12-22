@@ -46,15 +46,21 @@ MadCore.@kwdef mutable struct CudssSolverOptions <: MadCore.AbstractOptions
     cudss_device_indices::Vector{Cint} = Cint[]
     cudss_asynchronous::Bool = true
     # host threads of cuDSS's multi-threaded mode (its OpenMP threading layer), used by the reordering of
-    # the analysis; 0 keeps the single-threaded host code
-    cudss_host_nthreads::Int = 0
+    # the analysis: by default 8, or fewer where the process may use fewer CPUs; 0 or 1 keeps the
+    # single-threaded host code (without the threading layer)
+    cudss_host_nthreads::Int = default_cudss_host_nthreads()
 end
+
+# 8 threads give most of the gain of the analysis (on the 78,484-bus ACOPF case, 2.7x of the 3.3x of 32)
+# and fit in a GPU's share of a typical GPU node (about 16 CPUs per GPU), also with two solves per GPU;
+# capped at the CPUs this process may use (its affinity mask and cgroup limits)
+default_cudss_host_nthreads() = min(8, Int(ccall(:uv_available_parallelism, Cuint, ())))
 
 # cuDSS's OpenMP threading layer, shipped beside libcudss
 cudss_threading_layer() = joinpath(dirname(Base.Libc.Libdl.dlpath(CUDSS.libcudss)), "libcudss_mtlayer_gomp.so")
 
 function set_cudss_options!(solver::CUDSS.CudssSolver, opt::CudssSolverOptions)
-    if opt.cudss_host_nthreads > 0
+    if opt.cudss_host_nthreads > 1
         CUDSS.cudssSetThreadingLayer(solver.data.handle, cudss_threading_layer())
         CUDSS.cudss_set(solver, "host_nthreads", opt.cudss_host_nthreads)
     end
