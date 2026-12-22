@@ -68,15 +68,21 @@ Its options take the enumerations of AppleAccelerate (`import AppleAccelerate as
 
 | Option | Default | Values |
 |--------|---------|--------|
-| `accelerate_factorization` | `AA.SparseFactorizationLDLTTPP` | `SparseFactorizationLDLTSBK`, `SparseFactorizationLDLTUnpivoted`, `SparseFactorizationCholesky` |
-| `accelerate_order` | `AA.SparseOrderDefault` | `SparseOrderAMD`, `SparseOrderMetis`, `SparseOrderCOLAMD` |
-| `accelerate_scaling` | `AA.SparseScalingUser` (no scaling) | `SpraseScalingDefault` (sic), `SparseScalingEquilibriationInf` |
+| `accelerate_factorization` | `AA.SparseFactorizationLDLTTPP`, `AA.SparseFactorizationCholesky` on the condensed system | `SparseFactorizationLDLTSBK`, `SparseFactorizationLDLTUnpivoted`, `SparseFactorizationCholesky` |
+| `accelerate_order` | `AA.SparseOrderDefault` | `SparseOrderAMD`, `SparseOrderMetis` |
+| `accelerate_scaling` | `AA.SparseScalingUser` (no scaling) | `SparseScalingDefault`, `SparseScalingEquilibriationInf` |
 | `accelerate_pivtol` | `1e-4` | initial relative pivot threshold, raised by MadNLP up to `accelerate_pivtolmax` (`0.1`) when a solve is inaccurate |
 | `accelerate_zero_tolerance` | `1e-20` | pivots smaller in absolute value are zero |
 
 The defaults were the fastest in our benchmarks: Accelerate's scaling or a smaller pivot threshold make
 the solves less accurate and add refinement steps. Keep threshold partial pivoting (TPP) unless you have a
 reason not to: the other LDLᵀ variants report no inertia, so MadNLP falls back to its slower inertia-free regularization.
+On the condensed system (`kkt_system = SparseCondensedKKTSystem`, as in [`CondensedPreset`](@ref MadNLPCore.CondensedPreset)),
+which is positive definite, `AccelerateSolver` factorizes by Cholesky, as `CHOLMODSolver` does.
+
+Accelerate factorizes on several cores by default, whatever Julia's threads or `blas_num_threads`.
+The environment variable `VECLIB_MAXIMUM_THREADS` caps them (`1` runs single-threaded, with the same
+result on every run); set it before the first Accelerate computation, e.g. in `ENV` before `using AppleAccelerate`.
 
 ## Dense models on the CPU: `LapackCPUSolver`
 

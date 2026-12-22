@@ -98,9 +98,16 @@ backend_package(::Type{CHOLMODSolver}) = "SuiteSparse"
 """
     AccelerateSolver
 
-Select the sparse LDLᵀ factorization of Apple Accelerate (threshold partial pivoting by
-default), which reports the inertia on macOS 13 and later. Implemented in the extension
-loaded by `AppleAccelerate`, on macOS only.
+Select the sparse factorizations of Apple Accelerate: LDLᵀ with threshold partial pivoting by
+default, which reports the inertia on macOS 13 and later, and Cholesky on the condensed system
+(`SparseCondensedKKTSystem`), which is positive definite. Implemented in the extension loaded
+by `AppleAccelerate`, on macOS only.
+
+Accelerate factorizes on its own threads, several cores by default, which neither Julia's
+threads nor `blas_num_threads` govern. The environment variable `VECLIB_MAXIMUM_THREADS` caps
+them, for example to leave cores to other work, or with `1` to run single-threaded and get the
+same result on every run. Accelerate reads it once: set it before the first Accelerate
+computation, in the shell or in `ENV` before `using AppleAccelerate`.
 """
 struct AccelerateSolver <: AbstractSolverMarker end
 backend_package(::Type{AccelerateSolver}) = "AppleAccelerate"
