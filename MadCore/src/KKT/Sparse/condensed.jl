@@ -228,7 +228,7 @@ jac_op(kkt::Union{SparseKKTSystem, SparseCondensedKKTSystem}, transa::Char = 'N'
 function jtprod!(y::AbstractVector, kkt::SparseCondensedKKTSystem, x::AbstractVector)
     n = size(kkt.hess_com, 1)
     mul!(view(y, 1:n), jac_op(kkt, 'T'), x)
-    view(y, (n + 1):length(y)) .= .-MadCore.uview(x, kkt.ind_ineq)
+    view(y, (n + 1):length(y)) .= .-@inbounds(view(x, kkt.ind_ineq))
     return y
 end
 
@@ -345,19 +345,19 @@ function build_condensed_aug_symbolic end
 
     b = convert(IV, findall(x->x[1] == -1, sym))
     dptr = similar(sym, Tuple{Int32,Int32}, length(b))
-    map!((x, y) -> (Int32(x), Int32(y[2])), dptr, MadCore.uview(guide, b), MadCore.uview(sym, b))
+    map!((x, y) -> (Int32(x), Int32(y[2])), dptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     b = convert(IV, findall(x->x[1] == 0, sym))
     hptr = similar(sym, Tuple{Int32,Int32}, length(b))
-    map!((x, y) -> (Int32(x), Int32(y[2])), hptr, MadCore.uview(guide, b), MadCore.uview(sym, b))
+    map!((x, y) -> (Int32(x), Int32(y[2])), hptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     b = convert(IV, findall(x->x[1] != -1 && x[1] != 0, sym))
     jptr = similar(sym, Tuple{Int32,eltype(sym)}, length(b))
-    map!((x, y) -> (Int32(x), y), jptr, MadCore.uview(guide, b), MadCore.uview(sym, b))
+    map!((x, y) -> (Int32(x), y), jptr, @inbounds(view(guide, b)), @inbounds(view(sym, b)))
 
     ptr = convert(IV, findall(bitarray))
     rowval = similar(sym2, Int32, length(ptr))
-    map!(((row, col),) -> Int32(row), rowval, MadCore.uview(sym2, ptr))
+    map!(((row, col),) -> Int32(row), rowval, @inbounds(view(sym2, ptr)))
 
     by2(x,y) = x[2] != y[2]
     bitarray[2:end] .= by2.(@view(sym2[1:end-1]),  @view(sym2[2:end]))
@@ -452,7 +452,7 @@ function _set_eq_weights!(kkt::SparseCondensedKKTSystem{T}, Σd) where {T}
     δ = e.override > 0 ? e.override : e.base
     e.override = zero(T)
     e.current = δ
-    MadCore.uview(kkt.diag_buffer, kkt.ind_eq) .= one(T) ./ (δ .- MadCore.uview(Σd, kkt.ind_eq))
+    @inbounds(view(kkt.diag_buffer, kkt.ind_eq)) .= one(T) ./ (δ .- @inbounds(view(Σd, kkt.ind_eq)))
     return
 end
 
@@ -523,7 +523,7 @@ function build_kkt!(kkt::SparseCondensedKKTSystem{T}) where {T}
     else
         # D = Σs / (1 - Σd Σs) on the inequality rows and 1 / (δ - Σd) on the equality rows
         fill!(kkt.diag_buffer, zero(T))
-        MadCore.uview(kkt.diag_buffer, kkt.ind_ineq) .= Σs ./ (1 .- MadCore.uview(Σd, kkt.ind_ineq) .* Σs)
+        @inbounds(view(kkt.diag_buffer, kkt.ind_ineq)) .= Σs ./ (1 .- @inbounds(view(Σd, kkt.ind_ineq)) .* Σs)
         _set_eq_weights!(kkt, Σd)
     end
     build_condensed_aug_coord!(kkt)

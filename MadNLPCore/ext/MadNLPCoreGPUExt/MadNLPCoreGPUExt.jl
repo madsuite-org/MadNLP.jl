@@ -1,8 +1,7 @@
 module MadNLPCoreGPUExt
 
 import MadNLPCore
-import MadCore
-import MadCore: SubVector, SDSSolver
+import MadCore: MadCore, SubVector, SDSSolver
 import GPUArraysCore: AbstractGPUVector
 
 const AbstractGPUVectorOrSubVector{T, VT <: AbstractGPUVector{T}} = Union{AbstractGPUVector{T}, SubVector{T, VT}}
