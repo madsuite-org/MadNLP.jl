@@ -59,7 +59,7 @@ struct MakeParameter{T, VT,VI} <: AbstractFixedVariableTreatment
     fixed::VI
     ind_jac_free::VI
     ind_hess_free::VI
-    hash_x::Base.RefValue{T}
+    hash_x::Base.RefValue{T}   # unused since update_x! always scatters; it fixes the type parameter T
     x_full::VT
     g_full::VT
 end
@@ -413,8 +413,8 @@ function parse_indexes(lvar::AbstractVector{T}, uvar, lcon, ucon, equality_treat
             ind_eq = similar(lvar, Int, 0)
             ind_ineq = similar(lvar, Int, m) .= 1:m
         end
-        xl = [lvar; @inbounds(view(lcon, ind_ineq))]
-        xu = [uvar; @inbounds(view(ucon, ind_ineq))]
+        xl = [lvar; MadCore.uview(lcon, ind_ineq)]
+        xu = [uvar; MadCore.uview(ucon, ind_ineq)]
     else
         ind_eq = similar(lvar, Int, 0)
         ind_ineq = similar(lvar, Int, 0)
@@ -689,10 +689,10 @@ function initialize!(
 
     eval_cons_callback!(cb, x0, con_buffer)
 
-    slack(xl) .= @inbounds(view(lcon, ind_ineq))
-    slack(xu) .= @inbounds(view(ucon, ind_ineq))
+    slack(xl) .= MadCore.uview(lcon, ind_ineq)
+    slack(xu) .= MadCore.uview(ucon, ind_ineq)
     treat_equality_initialize!(cb.equality_handler, rhs, lcon, ucon)
-    copyto!(slack(x), @inbounds(view(con_buffer, ind_ineq)))
+    copyto!(slack(x), MadCore.uview(con_buffer, ind_ineq))
 
     set_initial_bounds!(slack(xl), slack(xu), tol)
     initialize_variables!(slack(x), slack(xl), slack(xu), bound_push, bound_fac)
@@ -844,7 +844,7 @@ function set_scaling!(
     eval_grad_f_callback!(cb, x0, grad_buffer)
     set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
 
-    con_scale_slk = @inbounds(view(con_scale, ind_ineq))
+    con_scale_slk = MadCore.uview(con_scale, ind_ineq)
     y0 .*= obj_scale[] ./ con_scale
     pack_cons!(rhs, cb, rhs)
     slack(x) .*= con_scale_slk
@@ -883,7 +883,7 @@ function set_scaling!(
     _drop_fixed_columns!(cb.fixed_handler, grad_buffer)
     set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
 
-    con_scale_slk = @inbounds(view(con_scale, ind_ineq))
+    con_scale_slk = MadCore.uview(con_scale, ind_ineq)
     y0 .*= obj_scale[] ./ con_scale
     pack_cons!(rhs, cb, rhs)
     slack(x) .*= con_scale_slk
@@ -1082,15 +1082,10 @@ end
     Callback for SparseCallback+MakeParameter
 =#
 
+# Scatter x into x_full at every call: the scatter is one device kernel, while the hash that used to
+# skip it (‖x‖₂ compared on the host) cost a host synchronization per callback.
 function update_x!(fixed_handler::MakeParameter, x::AbstractVector)
-    idx = norm(x, 2)
-    if fixed_handler.hash_x[] == idx
-        return
-    end
-    fixed_handler.hash_x[] = idx
-    # Update x_full
-    free = fixed_handler.free
-    fixed_handler.x_full[free] .= x
+    uview(fixed_handler.x_full, fixed_handler.free) .= x
     return
 end
 
@@ -1124,7 +1119,7 @@ function eval_grad_f_callback!(
     x_full = cb.fixed_handler.x_full
     g_full = cb.fixed_handler.g_full
     NLPModels.grad!(cb.nlp, x_full, g_full)
-    grad .= g_full[cb.fixed_handler.free]
+    grad .= uview(g_full, cb.fixed_handler.free)
     grad .*= cb.obj_scale[]
     return grad
 end
@@ -1140,7 +1135,7 @@ function eval_jac_callback!(
     x_full = cb.fixed_handler.x_full
     @assert length(jac_full) == nnzj_orig
     NLPModels.jac_coord!(cb.nlp, x_full, jac_full)
-    jac .= @inbounds(view(jac_full, cb.fixed_handler.ind_jac_free))
+    jac .= MadCore.uview(jac_full, cb.fixed_handler.ind_jac_free)
     jac .*= cb.jac_scale
     return jac
 end
@@ -1157,7 +1152,7 @@ function _eval_jtprod_wrapper!(
     y = cb.con_buffer
     y .= v .* cb.con_scale
     NLPModels.jtprod!(cb.nlp, x_full, y, jvt_full)
-    jvt .= jvt_full[cb.fixed_handler.free]
+    jvt .= uview(jvt_full, cb.fixed_handler.free)
     return jvt
 end
 
@@ -1181,7 +1176,7 @@ function eval_lag_hess_callback!(
         hess_full;
         obj_weight = obj_weight * cb.obj_scale[],
     )
-    hess .= @inbounds(view(hess_full, cb.fixed_handler.ind_hess_free))
+    hess .= MadCore.uview(hess_full, cb.fixed_handler.ind_hess_free)
     return hess
 end
 
@@ -1198,9 +1193,9 @@ function eval_grad_f_callback!(
     grad .*= cb.obj_scale[]
     map!(
          (x, y) -> x - y,
-        @inbounds(view(grad, cb.fixed_handler.fixed)),
-        @inbounds(view(x, cb.fixed_handler.fixed)),
-        @inbounds(view(get_lvar(cb.nlp), cb.fixed_handler.fixed))
+        MadCore.uview(grad, cb.fixed_handler.fixed),
+        MadCore.uview(x, cb.fixed_handler.fixed),
+        MadCore.uview(get_lvar(cb.nlp), cb.fixed_handler.fixed)
     )
     return grad
 end
@@ -1257,7 +1252,7 @@ function update_z!(cb::AbstractCallback{T, VT, FH}, x, y, zl, zu, jacl) where {T
     NLPModels.grad!(cb.nlp, x, g_full)       # ∇f
     NLPModels.jtprod!(cb.nlp, x, y, jtv)     # ∇cᵀ y
     g_full .+= jtv                           # ∇f + ∇cᵀ y
-    g_fixed = @inbounds(view(g_full, ind_fixed))
+    g_fixed = MadCore.uview(g_full, ind_fixed)
     zl[ind_fixed] .= cb.obj_sign .* max.(zero(T), cb.obj_sign .* g_fixed)
     zu[ind_fixed] .= cb.obj_sign .* max.(zero(T), .-cb.obj_sign .* g_fixed)
     return
