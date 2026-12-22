@@ -51,10 +51,10 @@ function _inf_pr_orig_buf!(solver::AbstractMadNLPSolver{T}) where {T}
     buf = dual(get__w4(solver))
     ind_ineq = get_ind_ineq(solver)
     copyto!(buf, get_c(solver))
-    c = MadCore.uview(get_c(solver), ind_ineq)
-    y = MadCore.uview(get_y(solver), ind_ineq)
+    c = @inbounds(view(get_c(solver), ind_ineq))
+    y = @inbounds(view(get_y(solver), ind_ineq))
     s = slack(get_x(solver))
-    MadCore.uview(buf, ind_ineq) .= max.(
+    @inbounds(view(buf, ind_ineq)) .= max.(
         bound_violation.(c .+ s, slack(get_xl(solver)), slack(get_xu(solver))),
         abs.(y) .* abs.(c),
     )

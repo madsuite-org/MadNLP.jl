@@ -119,8 +119,8 @@ function MadCore.mul!(
     end
 
     MadCore.mul!(wz, MadCore.jac_op(kkt), xx, alpha, beta)
-    ws .= beta .* ws .- alpha .* MadCore.uview(xz, kkt.ind_ineq)
-    MadCore.uview(wz, kkt.ind_ineq) .-= alpha .* xs
+    ws .= beta .* ws .- alpha .* @inbounds(view(xz, kkt.ind_ineq))
+    @inbounds(view(wz, kkt.ind_ineq)) .-= alpha .* xs
     return MadCore.kktmul!(
         w,
         x,
