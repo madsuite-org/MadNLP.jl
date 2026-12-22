@@ -61,13 +61,17 @@ function filter_line_search!(solver::AbstractMadNLPSolver{T}) where T
 
         copyto!(full(get_x_trial(solver)), full(get_x(solver)))
         axpy!(get_alpha(solver), primal(get_d(solver)), primal(get_x_trial(solver)))
-        set_obj_val_trial!(solver, eval_f_wrapper(solver, get_x_trial(solver)))
+        # the trial objective stays on the device (a GPU model with NLPModels.obj!) and comes back
+        # with θ and φ in one transfer
+        obj_dev = MadCore.eval_f_wrapper!(solver, get_x_trial(solver), similar(get_c_trial(solver), 1))
         eval_cons_wrapper!(solver, get_c_trial(solver), get_x_trial(solver))
 
         trial = get_trial_values(
-            get_obj_val_trial(solver), get_c_trial(solver),
-            get_x_trial_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_trial_ur(solver), get_mu(solver),
+            zero(T), get_c_trial(solver),
+            get_x_trial_lr(solver), get_xl_r(solver), get_xu_r(solver), get_x_trial_ur(solver), get_mu(solver);
+            obj_dev,
         )
+        set_obj_val_trial!(solver, trial.obj)
         theta_trial, varphi_trial = trial.theta, trial.varphi
         armijo_condition = is_armijo(varphi_trial,varphi,get_opt(solver).eta_phi,get_alpha(solver),varphi_d)
 

@@ -133,7 +133,7 @@ function update_scaling!(M::ScaledShiftedSolver{T}, scaler::AbstractScaler) wher
     fill!(M.d, one(T))
     sweeps = scaler_sweeps(scaler)
     sweeps > 0 || return
-    M.absnz .= abs.(view(nonzeros(M.A), M.fmap))
+    M.absnz .= abs.(@inbounds(view(nonzeros(M.A), M.fmap)))
     for _ in 1:sweeps
         scaling_sweep!(M.dnew, M.d, M.fcolptr, M.frow, M.absnz, M.long_cols)
         M.d, M.dnew = M.dnew, M.d

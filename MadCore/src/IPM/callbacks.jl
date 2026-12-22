@@ -23,6 +23,27 @@ function eval_f_wrapper(solver::AbstractMadNLPSolver{T}, x::PrimalVector{T}) whe
 end
 
 """
+    eval_f_wrapper!(solver::AbstractMadNLPSolver, x::PrimalVector, f)
+
+[`eval_f_wrapper`](@ref) written into the one-element array `f` of the storage type of `x`: a GPU
+model whose `NLPModels.obj!` keeps the value on the device does not make the host wait here.
+"""
+function eval_f_wrapper!(solver::AbstractMadNLPSolver{T}, x::PrimalVector{T}, f::AbstractArray) where {T}
+    nlp = get_nlp(solver)
+    cnt = get_cnt(solver)
+    @trace(get_logger(solver), "Evaluating objective.")
+    @timed_region cnt :eval_function_time @timed_region cnt :eval_obj_time begin
+        eval_f_callback!(get_cb(solver), variable(x), f)
+        get_minimize(nlp) || (f .*= -one(T))
+    end
+    cnt.obj_cnt += 1
+    if cnt.obj_cnt == 1 && !is_valid(Array(f)[1])
+        throw(InvalidNumberException(:obj))
+    end
+    return f
+end
+
+"""
     eval_grad_f_wrapper!(solver::AbstractMadNLPSolver, f::PrimalVector, x::PrimalVector)
 
 Store in `f` the gradient of the objective of [`eval_f_wrapper`](@ref) at `x`.
