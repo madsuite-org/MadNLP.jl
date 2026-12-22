@@ -44,7 +44,9 @@ A slack that lags g(x) inside the bounds therefore counts only as far as its mul
 matter. In particular, a slack held at its bound with a nonzero multiplier, while g(x) is inside,
 still has to close the gap for the solve to stop.
 """
-function get_inf_pr_orig(solver::AbstractMadNLPSolver{T}) where {T}
+get_inf_pr_orig(solver::AbstractMadNLPSolver) = norm(_inf_pr_orig_buf!(solver), Inf)
+# the entries whose ∞-norm is `get_inf_pr_orig` (the convergence test takes the norm together with ‖x‖∞)
+function _inf_pr_orig_buf!(solver::AbstractMadNLPSolver{T}) where {T}
     # _w4 is scratch outside a linear solve; _w1 holds a backup during restore!
     buf = dual(get__w4(solver))
     ind_ineq = get_ind_ineq(solver)
@@ -56,7 +58,7 @@ function get_inf_pr_orig(solver::AbstractMadNLPSolver{T}) where {T}
         bound_violation.(c .+ s, slack(get_xl(solver)), slack(get_xu(solver))),
         abs.(y) .* abs.(c),
     )
-    return norm(buf, Inf)
+    return buf
 end
 # The convergence test uses this measure in place of the slack residual; the filter and the
 # barrier sub-problem keep the slack residual.

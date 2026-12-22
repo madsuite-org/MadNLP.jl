@@ -6,11 +6,7 @@ function get_varphi(
     x_ur::VT,
     mu
 ) where {T, VT <: AbstractGPUVectorOrSubVector{T}}
-    return obj_val + mapreduce(
-        (x1, x2) -> get_barrier_term(x1, x2, mu), +, x_lr, xl_r
-    ) + mapreduce(
-        (x1, x2) -> get_barrier_term(x1, x2, mu), +, xu_r, x_ur
-    )
+    return obj_val + MadCore.barrier_sum(x_lr, xl_r, xu_r, x_ur, mu)
 end
 
 function get_varphi_d(

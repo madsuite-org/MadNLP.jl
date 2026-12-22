@@ -384,3 +384,4 @@ function timing_madnlp(ips; ntrials=10)
         time_callbacks=timing_callbacks(ips; ntrials=ntrials),
     )
 end
+

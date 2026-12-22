@@ -452,7 +452,7 @@ function _set_eq_weights!(kkt::SparseCondensedKKTSystem{T}, Σd) where {T}
     δ = e.override > 0 ? e.override : e.base
     e.override = zero(T)
     e.current = δ
-    view(kkt.diag_buffer, kkt.ind_eq) .= one(T) ./ (δ .- view(Σd, kkt.ind_eq))
+    @inbounds(view(kkt.diag_buffer, kkt.ind_eq)) .= one(T) ./ (δ .- @inbounds(view(Σd, kkt.ind_eq)))
     return
 end
 

@@ -59,7 +59,7 @@ struct MakeParameter{T, VT,VI} <: AbstractFixedVariableTreatment
     fixed::VI
     ind_jac_free::VI
     ind_hess_free::VI
-    hash_x::Base.RefValue{T}
+    hash_x::Base.RefValue{T}   # unused since update_x! always scatters; it fixes the type parameter T
     x_full::VT
     g_full::VT
 end
@@ -1082,15 +1082,10 @@ end
     Callback for SparseCallback+MakeParameter
 =#
 
+# Scatter x into x_full at every call: the scatter is one device kernel, while the hash that used to
+# skip it (‖x‖₂ compared on the host) cost a host synchronization per callback.
 function update_x!(fixed_handler::MakeParameter, x::AbstractVector)
-    idx = norm(x, 2)
-    if fixed_handler.hash_x[] == idx
-        return
-    end
-    fixed_handler.hash_x[] = idx
-    # Update x_full
-    free = fixed_handler.free
-    fixed_handler.x_full[free] .= x
+    @inbounds(view(fixed_handler.x_full, fixed_handler.free)) .= x
     return
 end
 
@@ -1124,7 +1119,7 @@ function eval_grad_f_callback!(
     x_full = cb.fixed_handler.x_full
     g_full = cb.fixed_handler.g_full
     NLPModels.grad!(cb.nlp, x_full, g_full)
-    grad .= g_full[cb.fixed_handler.free]
+    grad .= @inbounds(view(g_full, cb.fixed_handler.free))
     grad .*= cb.obj_scale[]
     return grad
 end
@@ -1157,7 +1152,7 @@ function _eval_jtprod_wrapper!(
     y = cb.con_buffer
     y .= v .* cb.con_scale
     NLPModels.jtprod!(cb.nlp, x_full, y, jvt_full)
-    jvt .= jvt_full[cb.fixed_handler.free]
+    jvt .= @inbounds(view(jvt_full, cb.fixed_handler.free))
     return jvt
 end
 

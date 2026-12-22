@@ -319,11 +319,22 @@ end
 function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     jtprod!(get_jacl(solver), get_kkt(solver), get_y(solver))
     # one reduction on a GPU, so the host waits for the device once here
-    (; sd, sc, inf_pr, inf_du, inf_compl) = get_convergence_values(
+    # with the primal infeasibility of the original constraints and ‖x‖∞ (divergence) of the termination test
+    # an adaptive barrier with globalization also takes its progress test's values from this reduction
+    barrier = get_opt(solver).barrier
+    progress_values = barrier isa AbstractAdaptiveUpdate && barrier.globalization
+    (; sd, sc, inf_pr, inf_du, inf_compl, inf_pr_orig, norm_x, theta, bsum, compl_mu) = get_convergence_values(
         get_y(solver), get_c(solver),
         get_x_lr(solver), get_xl_r(solver), get_zl_r(solver), get_xu_r(solver), get_x_ur(solver), get_zu_r(solver),
-        full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), T(get_opt(solver).s_max),
+        full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), T(get_opt(solver).s_max);
+        orig = _inf_pr_orig_buf!(solver), xvar = variable(get_x(solver)),
+        mu = progress_values ? get_mu(solver) : nothing,
     )
+    if progress_values
+        st = get_barrier_state(solver)
+        st.prog_k, st.prog_mu = get_cnt(solver).k, Float64(get_mu(solver))
+        st.prog_theta, st.prog_bsum, st.prog_compl = Float64(theta), Float64(bsum), Float64(compl_mu)
+    end
     set_inf_pr!(solver, inf_pr)
     set_inf_du!(solver, inf_du)
     set_inf_compl!(solver, inf_compl)
@@ -333,7 +344,7 @@ function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     # evaluate termination criteria
     @trace(get_logger(solver), "Evaluating termination criteria.")
     !(get_intermediate_callback(solver)(solver, UserCallbackRegular())::Bool) && return (USER_REQUESTED_STOP, sc)
-    inf_total = get_inf_total(solver)
+    inf_total = max(inf_pr_orig, get_inf_du(solver), get_inf_compl(solver))
     inf_total <= get_opt(solver).tol && return (SOLVE_SUCCEEDED, sc)
     inf_total <= get_opt(solver).acceptable_tol ?
         (
@@ -344,7 +355,7 @@ function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     # A watchdog trial step may blow up the iterate before the rollback, so the test waits
     # until the watchdog ends.
     !watchdog_active(solver) &&
-        norm(variable(get_x(solver)), Inf) > get_opt(solver).diverging_iterates_tol && return (DIVERGING_ITERATES, sc)
+        norm_x > get_opt(solver).diverging_iterates_tol && return (DIVERGING_ITERATES, sc)
     get_cnt(solver).k >= get_opt(solver).max_iter && return (MAXIMUM_ITERATIONS_EXCEEDED, sc)
     _now() - get_cnt(solver).start_time >= get_opt(solver).max_wall_time && return (MAXIMUM_WALLTIME_EXCEEDED, sc)
     return (nothing, sc)
