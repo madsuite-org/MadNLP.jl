@@ -45,9 +45,19 @@ MadCore.@kwdef mutable struct CudssSolverOptions <: MadCore.AbstractOptions
     cudss_deterministic::Bool = false
     cudss_device_indices::Vector{Cint} = Cint[]
     cudss_asynchronous::Bool = true
+    # host threads of cuDSS's multi-threaded mode (its OpenMP threading layer), used by the reordering of
+    # the analysis; 0 keeps the single-threaded host code
+    cudss_host_nthreads::Int = 0
 end
 
+# cuDSS's OpenMP threading layer, shipped beside libcudss
+cudss_threading_layer() = joinpath(dirname(Base.Libc.Libdl.dlpath(CUDSS.libcudss)), "libcudss_mtlayer_gomp.so")
+
 function set_cudss_options!(solver::CUDSS.CudssSolver, opt::CudssSolverOptions)
+    if opt.cudss_host_nthreads > 0
+        CUDSS.cudssSetThreadingLayer(solver.data.handle, cudss_threading_layer())
+        CUDSS.cudss_set(solver, "host_nthreads", opt.cudss_host_nthreads)
+    end
     if opt.cudss_ir > 0
         CUDSS.cudss_set(solver, "ir_n_steps", opt.cudss_ir)
         CUDSS.cudss_set(solver, "ir_tol", opt.cudss_ir_tol)
