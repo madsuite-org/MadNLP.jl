@@ -206,7 +206,7 @@ end
 
 function MadCore.get_trial_values(
         obj_val, c::AbstractGPUVectorOrSubVector{T}, x_lr, xl_r, xu_r, x_ur, mu;
-        zl_r = nothing, zu_r = nothing, sc = one(T)
+        zl_r = nothing, zu_r = nothing, sc = one(T), obj_dev = nothing
     ) where {T}
     m, nlb, nub = length(c), length(x_lr), length(x_ur)
     o = zero(T)
@@ -214,24 +214,30 @@ function MadCore.get_trial_values(
     zl = zl_r === nothing ? similar(c, 0) : zl_r
     zu = zu_r === nothing ? similar(c, 0) : zu_r
     withz = zl_r !== nothing
-    # (θ, barrier terms of the lower and upper bounds, complementarity)
-    theta, varphi_lb, varphi_ub, compl = AcceleratedKernels.mapreduce(
+    # the objective, from the device array `obj_dev` when given: every index carries it, and the
+    # reduction keeps it (min of equal values), so it comes back in the same transfer
+    od = obj_dev === nothing ? fill!(similar(c, 1), T(obj_val)) : obj_dev
+    inf = T(Inf)
+    # (θ, barrier terms of the lower and upper bounds, complementarity, objective)
+    theta, varphi_lb, varphi_ub, compl, obj = AcceleratedKernels.mapreduce(
         function (i)
+            ov = @inbounds od[1]
             return @inbounds if i <= m
-                (abs(c[i]), o, o, o)
+                (abs(c[i]), o, o, o, ov)
             elseif i <= m + nlb
                 j = i - m
-                (o, get_barrier_term(x_lr[j], xl_r[j], mu), o, withz ? abs((x_lr[j] - xl_r[j]) * zl[j] - mu) : o)
+                (o, get_barrier_term(x_lr[j], xl_r[j], mu), o, withz ? abs((x_lr[j] - xl_r[j]) * zl[j] - mu) : o, ov)
             else
                 j = i - m - nlb
-                (o, o, get_barrier_term(xu_r[j], x_ur[j], mu), withz ? abs((xu_r[j] - x_ur[j]) * zu[j] - mu) : o)
+                (o, o, get_barrier_term(xu_r[j], x_ur[j], mu), withz ? abs((xu_r[j] - x_ur[j]) * zu[j] - mu) : o, ov)
             end
         end,
-        (a, b) -> (a[1] + b[1], a[2] + b[2], a[3] + b[3], max(a[4], b[4])),
+        (a, b) -> (a[1] + b[1], a[2] + b[2], a[3] + b[3], max(a[4], b[4]), min(a[5], b[5])),
         1:(m + nlb + nub);
-        init = (o, o, o, o), backend = get_backend(c),
+        init = (o, o, o, o, inf), backend = get_backend(c),
     )
-    return (; theta, varphi = obj_val + varphi_lb + varphi_ub, inf_compl = compl / sc)
+    m + nlb + nub == 0 && (obj = obj_dev === nothing ? T(obj_val) : T(Array(obj_dev)[1]))
+    return (; theta, varphi = obj + varphi_lb + varphi_ub, inf_compl = compl / sc, obj)
 end
 
 function MadCore.get_quality_steps(x::AbstractGPUVectorOrSubVector{T}, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau) where {T}
