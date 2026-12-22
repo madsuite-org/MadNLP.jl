@@ -39,6 +39,7 @@ import SparseArrays: sparse
         include("madnlp_dense.jl")
         include("madnlp_quasi_newton.jl")
         include("regression_test.jl")
+        include("unscaled_termination_test.jl")
     end
 
     @testset "Schur complement" begin

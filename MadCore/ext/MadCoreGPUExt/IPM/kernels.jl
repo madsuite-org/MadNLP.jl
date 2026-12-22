@@ -194,6 +194,35 @@ function MadCore.get_trial_values(obj_val, c::AbstractGPUVectorOrSubVector{T}, x
     return (; theta, varphi = obj_val + varphi_lb + varphi_ub)
 end
 
+# both measures of the unscaled problem (`MadCore.get_unscaled_values`) in one reduction over the
+# entries of f, the equality rows and the slacks, laid end to end
+function MadCore.get_unscaled_values(
+        f::AbstractGPUVectorOrSubVector{T}, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar
+    ) where {T}
+    n, ne, ns = length(f), length(ind_eq), length(ind_ineq)
+    o = zero(T)
+    inf_du, constr_viol = AcceleratedKernels.mapreduce(
+        function (i)
+            return @inbounds if i <= n
+                d = abs(f[i] - zl[i] + zu[i] + jacl[i])
+                (i <= nvar ? d : d * con_scale[ind_ineq[i - nvar]], o)
+            elseif i <= n + ne
+                r = ind_eq[i - n]
+                (o, abs(c[r]) / con_scale[r])
+            else
+                k = i - n - ne
+                r, j = ind_ineq[k], nvar + k
+                g = c[r] + x[j]
+                (o, max(xl[j] - g, g - xu[j], o) / con_scale[r])
+            end
+        end,
+        (a, b) -> (max(a[1], b[1]), max(a[2], b[2])),
+        1:(n + ne + ns);
+        init = (o, o), backend = get_backend(f),
+    )
+    return (; inf_du, constr_viol)
+end
+
 function MadCore.get_quality_steps(x::AbstractGPUVectorOrSubVector{T}, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau) where {T}
     n, nlb, nub = length(x), length(zl_r), length(zu_r)
     l, inf = one(T), T(Inf)

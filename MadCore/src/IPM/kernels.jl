@@ -426,6 +426,35 @@ end
 get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu) = (; theta = get_theta(c), varphi = get_varphi(obj_val, x_lr, xl_r, xu_r, x_ur, mu))
 
 """
+    get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar)
+
+`(; inf_du, constr_viol)` of the unscaled problem, for the termination test, before the division
+of `inf_du` by the objective scaling. `inf_du` is the ∞-norm of `f - zl + zu + jacl` with the
+entry of each slack (after the first `nvar`) multiplied by the scaling of its row. `constr_viol`
+is the ∞-norm over the rows of `|c| / con_scale` on the equality rows `ind_eq` and, on the
+inequality rows `ind_ineq`, of the violation of the slack bounds by `c + s` divided by
+`con_scale`. A GPU method computes both in one reduction.
+"""
+function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar)
+    T = eltype(f)
+    inf_du = zero(T)
+    @inbounds for j in eachindex(f)
+        d = abs(f[j] - zl[j] + zu[j] + jacl[j])
+        inf_du = max(inf_du, j <= nvar ? d : d * con_scale[ind_ineq[j - nvar]])
+    end
+    constr_viol = zero(T)
+    @inbounds for r in ind_eq
+        constr_viol = max(constr_viol, abs(c[r]) / con_scale[r])
+    end
+    @inbounds for (k, r) in enumerate(ind_ineq)
+        j = nvar + k
+        g = c[r] + x[j]
+        constr_viol = max(constr_viol, max(xl[j] - g, g - xu[j], zero(T)) / con_scale[r])
+    end
+    return (; inf_du, constr_viol)
+end
+
+"""
     get_quality_steps(x, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau)
 
 `(; alpha_pr, alpha_du)`, the step lengths of the step `(dx, dzl, dzu)` in the quality function of
