@@ -155,6 +155,76 @@ end
     end
 end
 
+# min x₁² + x₂²  s.t.  1e4 x₁x₂ = 1e4,  x₁ + x₂² + x₃ ≤ 10,  x₃ = 1: the constraints are nonlinear and
+# the gradient-based scaling scales the first one.
+struct ScaledNonlinearModel <: NLPModels.AbstractNLPModel{Float64, Vector{Float64}}
+    meta::NLPModels.NLPModelMeta{Float64, Vector{Float64}}
+    counters::NLPModels.Counters
+end
+function ScaledNonlinearModel(; fixed)
+    l3, u3 = fixed ? (1.0, 1.0) : (0.0, 2.0)
+    return ScaledNonlinearModel(
+        NLPModels.NLPModelMeta(
+            3; ncon = 2, nnzj = 5, nnzh = 4, x0 = [3.0, 0.5, 1.0], lvar = [-Inf, -Inf, l3], uvar = [Inf, Inf, u3],
+            lcon = [1.0e4, -Inf], ucon = [1.0e4, 10.0], minimize = true,
+        ),
+        NLPModels.Counters(),
+    )
+end
+_jac(x) = [1.0e4 * x[2] 1.0e4 * x[1] 0.0; 1.0 2 * x[2] 1.0]
+NLPModels.obj(::ScaledNonlinearModel, x::AbstractVector) = x[1]^2 + x[2]^2 + (x[3] - 1)^2
+NLPModels.grad!(::ScaledNonlinearModel, x::AbstractVector, g::AbstractVector) = (g .= [2 * x[1], 2 * x[2], 2 * (x[3] - 1)]; g)
+NLPModels.cons!(::ScaledNonlinearModel, x::AbstractVector, c::AbstractVector) = (c .= [1.0e4 * x[1] * x[2], x[1] + x[2]^2 + x[3]]; c)
+NLPModels.jac_structure!(::ScaledNonlinearModel, I::AbstractVector, J::AbstractVector) = (I .= [1, 1, 2, 2, 2]; J .= [1, 2, 1, 2, 3]; (I, J))
+NLPModels.jac_coord!(::ScaledNonlinearModel, x::AbstractVector, v::AbstractVector) = (v .= [1.0e4 * x[2], 1.0e4 * x[1], 1.0, 2 * x[2], 1.0]; v)
+NLPModels.jac_dense!(::ScaledNonlinearModel, x::AbstractVector, J::AbstractMatrix) = (J .= _jac(x); J)
+NLPModels.jtprod!(::ScaledNonlinearModel, x::AbstractVector, v::AbstractVector, w::AbstractVector) = (w .= _jac(x)' * v; w)
+NLPModels.hess_structure!(::ScaledNonlinearModel, I::AbstractVector, J::AbstractVector) = (I .= [1, 2, 2, 3]; J .= [1, 1, 2, 3]; (I, J))
+function NLPModels.hess_coord!(::ScaledNonlinearModel, x::AbstractVector, y::AbstractVector, v::AbstractVector; obj_weight = 1.0)
+    return v .= [2 * obj_weight, 1.0e4 * y[1], 2 * obj_weight + 2 * y[2], 2 * obj_weight]
+end
+function NLPModels.hess_dense!(::ScaledNonlinearModel, x::AbstractVector, y::AbstractVector, H::AbstractMatrix; obj_weight = 1.0)
+    w, a = 2 * obj_weight, 1.0e4 * y[1]
+    return H .= [w a 0.0; a w + 2 * y[2] 0.0; 0.0 0.0 w]
+end
+
+@testset "Dense callback: constraint scaling in the Hessian (fixed = $fixed)" for fixed in (false, true)
+    nlp = ScaledNonlinearModel(; fixed)
+    options = (; print_level = MadNLP.ERROR, linear_solver = MadNLP.LapackCPUSolver)
+    sparse = MadNLPSolver(nlp; options..., kkt_system = MadNLP.SparseKKTSystem, callback = MadNLP.SparseCallback)
+    dense = MadNLPSolver(nlp; options..., kkt_system = MadNLP.DenseKKTSystem, callback = MadNLP.DenseCallback)
+    MadNLP.initialize!(sparse)
+    MadNLP.initialize!(dense)
+    @test MadNLP.get_cb(dense).con_scale[1] < 1
+
+    # the two callbacks give the same Hessian on the free variables
+    x, y = [1.5, -0.7, 1.0], [1.3, -0.4]
+    free = fixed ? (1:2) : (1:3)
+    Hs, Hd = zeros(length(free), length(free)), zeros(3, 3)
+    MadNLP.eval_lag_hess_callback!(MadNLP.get_cb(sparse), x[free], y, Hs)
+    MadNLP.eval_lag_hess_callback!(MadNLP.get_cb(dense), x, y, Hd)
+    @test Hd[free, free] ≈ Hs
+
+    for kkt in (MadNLP.DenseKKTSystem, MadNLP.DenseCondensedKKTSystem)
+        ref = madnlp(nlp; options..., kkt_system = MadNLP.SparseKKTSystem, callback = MadNLP.SparseCallback)
+        sol = madnlp(nlp; options..., kkt_system = kkt, callback = MadNLP.DenseCallback)
+        @test sol.status == ref.status == MadNLP.SOLVE_SUCCEEDED
+        @test sol.iter <= ref.iter + 2
+        @test sol.solution ≈ ref.solution atol = 1.0e-6
+    end
+end
+
+@testset "Fixed variables: points of equal norm" begin
+    # the callback must not take a point for the last one because their norms are equal
+    nlp = ScaledNonlinearModel(; fixed = true)
+    cb = MadNLP.create_callback(MadNLP.SparseCallback, nlp)
+    c = zeros(2)
+    for x in ([3.0, 4.0], [4.0, 3.0], [-4.0, 3.0])
+        @test MadNLP.eval_f_callback(cb, x) == NLPModels.obj(nlp, [x; 1.0])
+        @test MadNLP.eval_cons_callback!(cb, x, c) == [1.0e4 * x[1] * x[2], x[1] + x[2]^2 + 1.0]
+    end
+end
+
 # Now we do not support custom KKT constructor
 # @testset "MadNLP: custom KKT constructor" begin
 #     solver = MadNLPSolver(nlp; kkt_system = MadNLP.DenseKKTSystem, linear_solver=LapackCPUSolver)
