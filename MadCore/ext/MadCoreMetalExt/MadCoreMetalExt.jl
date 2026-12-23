@@ -15,6 +15,7 @@ using Metal
 include("sparse.jl")
 include("metal_sparse.jl")
 include("metal_dense.jl")
+include("copies.jl")
 
 # Default linear solvers of models on Apple GPUs (SDSSolver needs SparseDirectSolver loaded).
 # Metal has no dense factorizations: LapackCPUSolver factorizes the KKT matrix on the host,

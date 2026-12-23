@@ -1,7 +1,7 @@
 module MadCoreGPUExt
 
 import LinearAlgebra
-import SparseArrays: SparseMatrixCSC, nonzeros, nnz, getcolptr, rowvals
+import SparseArrays: SparseMatrixCSC, AbstractSparseMatrix, nonzeros, nnz, getcolptr, rowvals
 import LinearAlgebra: Symmetric, mul!, norm, dot
 
 # GPU abstractions
@@ -35,6 +35,7 @@ include("KKT/kernels_qn.jl")
 include("utils.jl")
 include("KKT/gpu_dense.jl")
 include("KKT/gpu_sparse.jl")
+include("KKT/sparse_products.jl")
 include("KKT/gpu_qn.jl")
 include("IPM/utils.jl")
 include("IPM/kernels.jl")

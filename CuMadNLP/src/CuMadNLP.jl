@@ -5,7 +5,9 @@ Entry point of MadNLP on NVIDIA GPUs. Loads MadNLPCore with the GPU KKT systems 
 MadCore's GPU extensions and the cuSOLVER and cuDSS linear solvers. Models on `CuVector` are
 solved by default with the augmented KKT system and cuDSS, after Ruiz scaling and a dual
 shift of the factorized matrix, with GMRES refinement, the quality-function barrier rule and
-slack reset: the default preset, [`ShiftedPreset`](@ref).
+slack reset: the default preset, [`ShiftedPreset`](@ref). Models in element types cuDSS does not
+support, such as MultiFloats' `Float32x2`, are solved with SparseDirectSolver.jl ([`SDSSolver`](@ref))
+once it is loaded (it requires Julia 1.13).
 """
 module CuMadNLP
 
@@ -24,8 +26,8 @@ for name in MadNLPCore.reexported_names()
     @eval import MadNLPCore: $name
     @eval export $name
 end
-using MadCore: LapackCUDASolver, CUDSSSolver
-export LapackCUDASolver, CUDSSSolver, CUDABackend
+using MadCore: LapackCUDASolver, CUDSSSolver, SDSSolver
+export LapackCUDASolver, CUDSSSolver, SDSSolver, CUDABackend
 
 # Solve small problems on the GPU during precompilation, so the solver's GPU code is cached
 # in this package image (needs a functional GPU at precompile time).

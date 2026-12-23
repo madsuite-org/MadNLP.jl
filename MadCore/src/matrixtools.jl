@@ -114,8 +114,10 @@ end
 
 function get_mapping(dest::SparseMatrixCSC{Tv1,Ti1}, src::SparseMatrixCOO{Tv2,Ti2}) where {Tv1,Tv2,Ti1,Ti2}
     map = similar(src.V, Int, nnz(src))
-    dest.nzval .= 1:nnz(dest)
-    _get_coo_to_csc(src.I, src.J, dest, map)
+    # the position of each nonzero, on the pattern of dest, read back as an integer whatever the
+    # element type of dest (Float32x2 has no conversion to Int)
+    position = SparseMatrixCSC(size(dest)..., dest.colptr, dest.rowval, collect(1:nnz(dest)))
+    _get_coo_to_csc(src.I, src.J, position, map)
     return map
 end
 
