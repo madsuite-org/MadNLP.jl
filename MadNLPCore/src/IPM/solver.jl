@@ -313,6 +313,48 @@ function regular!(solver::AbstractMadNLPSolver{T}) where T
     end
 end
 
+"""
+    check_convergence!(solver, inf_total, compl)
+
+Termination test of the regular phase, as in Ipopt. The solve succeeds when the scaled KKT error
+`inf_total` is below `tol` and the dual infeasibility, constraint violation and complementarity of
+the unscaled problem are below `dual_inf_tol`, `constr_viol_tol` and `compl_inf_tol`. An iterate
+is acceptable under the `acceptable_*` counterparts of the same four tolerances. `compl` is the
+complementarity at `mu = 0` that the convergence check has already computed (before the division
+by `sc`). Returns the termination status, or `nothing` to continue.
+"""
+function check_convergence!(solver::AbstractMadNLPSolver, inf_total, compl)
+    opt = get_opt(solver)
+    cnt = get_cnt(solver)
+    # The unscaled measures cost one more reduction, so only an iterate that already meets a
+    # scaled tolerance computes them.
+    if inf_total > max(opt.tol, opt.acceptable_tol)
+        cnt.acceptable_cnt = 0
+        return nothing
+    end
+    cb = get_cb(solver)
+    obj_scale = cb.obj_scale[]
+    (; inf_du, constr_viol) = get_unscaled_values(
+        full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), get_c(solver),
+        full(get_x(solver)), full(get_xl(solver)), full(get_xu(solver)),
+        cb.ind_eq, get_ind_ineq(solver), cb.con_scale, length(variable(get_x(solver))),
+    )
+    inf_du /= obj_scale
+    inf_compl = compl / obj_scale
+    if inf_total <= opt.tol && inf_du <= opt.dual_inf_tol &&
+            constr_viol <= opt.constr_viol_tol && inf_compl <= opt.compl_inf_tol
+        return SOLVE_SUCCEEDED
+    end
+    if inf_total <= opt.acceptable_tol && inf_du <= opt.acceptable_dual_inf_tol &&
+            constr_viol <= opt.acceptable_constr_viol_tol && inf_compl <= opt.acceptable_compl_inf_tol
+        cnt.acceptable_cnt < opt.acceptable_iter || return SOLVED_TO_ACCEPTABLE_LEVEL
+        cnt.acceptable_cnt += 1
+    else
+        cnt.acceptable_cnt = 0
+    end
+    return nothing
+end
+
 # The phases of an iteration of regular!, each timed in its own field of the counters.
 
 # residuals, printing and termination tests; a status to stop with (or nothing) and sc
@@ -333,13 +375,8 @@ function _check_convergence!(solver::AbstractMadNLPSolver{T}) where {T}
     # evaluate termination criteria
     @trace(get_logger(solver), "Evaluating termination criteria.")
     !(get_intermediate_callback(solver)(solver, UserCallbackRegular())::Bool) && return (USER_REQUESTED_STOP, sc)
-    inf_total = get_inf_total(solver)
-    inf_total <= get_opt(solver).tol && return (SOLVE_SUCCEEDED, sc)
-    inf_total <= get_opt(solver).acceptable_tol ?
-        (
-            get_cnt(solver).acceptable_cnt < get_opt(solver).acceptable_iter ?
-            get_cnt(solver).acceptable_cnt += 1 : return (SOLVED_TO_ACCEPTABLE_LEVEL, sc)
-        ) : (get_cnt(solver).acceptable_cnt = 0)
+    status = check_convergence!(solver, get_inf_total(solver), inf_compl * sc)
+    status === nothing || return (status, sc)
     # As in Ipopt, the iterates diverge when the primal variables grow past the tolerance.
     # A watchdog trial step may blow up the iterate before the rollback, so the test waits
     # until the watchdog ends.

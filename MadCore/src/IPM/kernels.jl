@@ -426,6 +426,47 @@ end
 get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu) = (; theta = get_theta(c), varphi = get_varphi(obj_val, x_lr, xl_r, xu_r, x_ur, mu))
 
 """
+    get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar)
+
+`(; inf_du, constr_viol)` of the unscaled problem, for the termination test, before the division
+of `inf_du` by the objective scaling. `inf_du` is the ∞-norm of `f - zl + zu + jacl` with the
+entry of each slack (after the first `nvar`) multiplied by the scaling of its row. `constr_viol`
+is the ∞-norm over the rows of `|c| / con_scale` on the equality rows `ind_eq` and, on the
+inequality rows `ind_ineq`, of the violation of the slack bounds by `c + s` divided by
+`con_scale`. Both come from one reduction, on the device of `f` for a GPU array.
+"""
+function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar)
+    T = eltype(f)
+    n, ne, ns = length(f), length(ind_eq), length(ind_ineq)
+    o = zero(T)
+    # one reduction over the entries of f, the equality rows and the slacks, laid end to end
+    inf_du, constr_viol = _index_mapreduce(
+        function (i)
+            return @inbounds if i <= n
+                d = abs(f[i] - zl[i] + zu[i] + jacl[i])
+                (i <= nvar ? d : d * con_scale[ind_ineq[i - nvar]], o)
+            elseif i <= n + ne
+                r = ind_eq[i - n]
+                (o, abs(c[r]) / con_scale[r])
+            else
+                k = i - n - ne
+                r, j = ind_ineq[k], nvar + k
+                g = c[r] + x[j]
+                (o, max(xl[j] - g, g - xu[j], o) / con_scale[r])
+            end
+        end,
+        (a, b) -> (max(a[1], b[1]), max(a[2], b[2])),
+        1:(n + ne + ns), f;
+        init = (o, o),
+    )
+    return (; inf_du, constr_viol)
+end
+
+# `mapreduce(f, op, itr; init)` over an index range `itr` whose mapped function reads arrays like
+# `x`; MadCoreGPUExt runs it on the device of a GPU array `x`.
+_index_mapreduce(f, op, itr, x; init) = mapreduce(f, op, itr; init)
+
+"""
     get_quality_steps(x, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau)
 
 `(; alpha_pr, alpha_du)`, the step lengths of the step `(dx, dzl, dzu)` in the quality function of

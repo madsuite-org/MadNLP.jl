@@ -194,6 +194,10 @@ function MadCore.get_trial_values(obj_val, c::AbstractGPUVectorOrSubVector{T}, x
     return (; theta, varphi = obj_val + varphi_lb + varphi_ub)
 end
 
+# the index-range reductions of MadCore (`MadCore._index_mapreduce`) on the device of `x`
+MadCore._index_mapreduce(f, op, itr, x::AbstractGPUVectorOrSubVector; init) =
+    AcceleratedKernels.mapreduce(f, op, itr; init, backend = get_backend(x))
+
 function MadCore.get_quality_steps(x::AbstractGPUVectorOrSubVector{T}, xl, xu, dx, zl_r, zu_r, dzl, dzu, tau) where {T}
     n, nlb, nub = length(x), length(zl_r), length(zu_r)
     l, inf = one(T), T(Inf)
