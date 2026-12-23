@@ -54,12 +54,11 @@ Remove the fixed variables from the optimization variables and
 define them as problem's parameters.
 
 """
-struct MakeParameter{T, VT,VI} <: AbstractFixedVariableTreatment
+struct MakeParameter{T, VT <: AbstractVector{T}, VI} <: AbstractFixedVariableTreatment
     free::VI
     fixed::VI
     ind_jac_free::VI
     ind_hess_free::VI
-    hash_x::Base.RefValue{T}
     x_full::VT
     g_full::VT
 end
@@ -401,7 +400,6 @@ function create_sparse_fixed_handler(
         fixed,
         ind_jac_free,
         ind_hess_free,
-        Ref(NaN),
         x_full,
         similar(lvar, n),
     )
@@ -425,7 +423,6 @@ function create_dense_fixed_handler(fixed_variable_treatment::Type{MakeParameter
             fixed,
             similar(fixed, 0),
             similar(fixed, 0),
-            Ref(NaN),
             similar(lvar, 0),
             similar(lvar, n),
         )
@@ -1128,7 +1125,8 @@ function eval_lag_hess_callback!(
     hess::AbstractMatrix;
     obj_weight = one(T),
 ) where {T, VT, VI, NLP, FH}
-    NLPModels.hess_dense!(cb.nlp, x, y, hess; obj_weight = obj_weight * cb.obj_scale[])
+    cb.con_buffer .= y .* cb.con_scale
+    NLPModels.hess_dense!(cb.nlp, x, cb.con_buffer, hess; obj_weight = obj_weight * cb.obj_scale[])
     return hess
 end
 
@@ -1137,14 +1135,8 @@ end
 =#
 
 function update_x!(fixed_handler::MakeParameter, x::AbstractVector)
-    idx = norm(x, 2)
-    if fixed_handler.hash_x[] == idx
-        return
-    end
-    fixed_handler.hash_x[] = idx
-    # Update x_full
-    free = fixed_handler.free
-    fixed_handler.x_full[free] .= x
+    # Always copy: comparing `x` with the last point costs as much as the copy.
+    fixed_handler.x_full[fixed_handler.free] .= x
     return
 end
 
@@ -1276,7 +1268,8 @@ function eval_lag_hess_callback!(
     hess::AbstractMatrix;
     obj_weight = one(T),
 ) where {T, VT, VI, NLP, FH<:MakeParameter}
-    NLPModels.hess_dense!(cb.nlp, x, y, hess; obj_weight = obj_weight * cb.obj_scale[])
+    cb.con_buffer .= y .* cb.con_scale
+    NLPModels.hess_dense!(cb.nlp, x, cb.con_buffer, hess; obj_weight = obj_weight * cb.obj_scale[])
     fixed = cb.fixed_handler.fixed
     hess[:, fixed] .= zero(T)
     hess[fixed, :] .= zero(T)
