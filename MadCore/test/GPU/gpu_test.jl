@@ -422,11 +422,15 @@ function test_phase_values(Arr)
             ind_eq = setdiff(1:m, ind_ineq)
             con_scale, xs = rand(m) .+ 0.01, copy(x)
             xs[(n - ns + 1):n] .= randn(ns) .* 2
-            unscaled(A) = (a = args(A);
-                MC.get_unscaled_values(a.F, a.ZL, a.ZU, a.JACL, a.C, A(xs), a.XL, a.XU, A(ind_eq), A(ind_ineq), A(con_scale), n - ns))
-            h, d = unscaled(Vector), unscaled(Arr)
-            @test h.inf_du > 0 && h.constr_viol > 0
-            @test all(isapprox.(collect(d), collect(h); rtol = 1.0e-10, atol = 1.0e-12))
+            unscaled(A, var_scale) = (a = args(A);
+                MC.get_unscaled_values(a.F, a.ZL, a.ZU, a.JACL, a.C, A(xs), a.XL, a.XU, A(ind_eq), A(ind_ineq), A(con_scale), n - ns, var_scale(A)))
+            # without and with a scaling of the variables
+            Dx = rand(n - ns) .+ 0.01
+            for var_scale in (A -> true, A -> A(Dx))
+                h, d = unscaled(Vector, var_scale), unscaled(Arr, var_scale)
+                @test h.inf_du > 0 && h.constr_viol > 0
+                @test all(isapprox.(collect(d), collect(h); rtol = 1.0e-10, atol = 1.0e-12))
+            end
         end
     end
     return

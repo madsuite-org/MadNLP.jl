@@ -13,6 +13,7 @@ mutable struct MadNLPSolver{
     KKTVec <: AbstractKKTVector{T, VT},
         ICB,
         BU <: AbstractBarrierUpdate{T},
+        SC <: Union{Nothing, AbstractNLPScaling},
         CNT <: MadNLPCounters,
     } <: AbstractMadNLPSolver{T}
 
@@ -22,6 +23,7 @@ mutable struct MadNLPSolver{
 
     opt::MadNLPOptions{T}
     barrier::BU   # opt.barrier with its concrete type, so that the barrier update is dispatched statically
+    scaling::SC   # the rule of the option nlp_scaling_method, or nothing for the default, set by the other nlp_scaling options
     cnt::CNT
     logger::MadNLPLogger
 
@@ -109,7 +111,7 @@ end
 const NLP_SOLVER_FIELDS = (
     :_w3, :_w4, :x_trial, :c_trial, :obj_val_trial, :c_slk, :x_trial_lr, :x_trial_ur,
     :iterator, :inf_compl_mu, :tau, :alpha, :alpha_z, :del_w_last, :inertia_corrector,
-    :barrier, :barrier_state,
+    :barrier, :barrier_state, :scaling,
     :intermediate_callback, :output,
 )
 
@@ -147,13 +149,14 @@ function build_solver(nlp::AbstractNLPModel, options::NamedTuple)
         o.hessian_approximation, o.fixed_variable_treatment, o.equality_treatment;
         kkt_options = (; o.kkt_options..., factorization_options(o)...),
         barrier = o.barrier,
+        scaling = nlp_scaling_rule(o),
     )
 end
 
 """
     build_solver(nlp, options, callback, kkt_system, linear_solver, iterator, inertia_correction_method,
                  hessian_approximation, fixed_variable_treatment, equality_treatment;
-                 kkt_options = (;), barrier = options.interior_point.barrier)
+                 kkt_options = (;), barrier = options.interior_point.barrier, scaling = nothing)
 
 Build a [`MadNLPSolver`](@ref) from loaded `options`, with the component types passed as
 arguments. When these types are known at compile time, the type of the solver and of `solve!`
@@ -163,13 +166,16 @@ offer this, because the options store the types as run-time values.
 `kkt_options` are passed to the KKT system's constructor, replacing
 `options.interior_point.kkt_options` and the factorization options (`kkt_scaler`,
 `primal_shift`, `dual_shift`, `kkt_ordering`). `barrier` replaces the barrier update in the
-options; passing it explicitly gives the solver its concrete type.
+options; passing it explicitly gives the solver its concrete type. `scaling` is the rule that
+scales the problem (an [`AbstractNLPScaling`](@ref)), or `nothing` for the gradient-based scaling
+set by the `nlp_scaling_*` options; the option `nlp_scaling_method` is not read here.
 """
 function build_solver(
         nlp::AbstractNLPModel{T, VT}, options::NamedTuple,
         ::Type{CB}, ::Type{KKT}, ::Type{LS}, ::Type{IT}, ::Type{ICM}, ::Type{HA}, ::Type{FVT}, ::Type{EQT};
         kkt_options::NamedTuple = (;),
         barrier::AbstractBarrierUpdate = options.interior_point.barrier,
+        scaling::Union{Nothing, AbstractNLPScaling} = nothing,
     ) where {T, VT, CB, KKT, LS, IT, ICM, HA, FVT, EQT}
 
     ipm_opt = options.interior_point
@@ -183,13 +189,13 @@ function build_solver(
     # The callback type depends on the model's data (whether it has fixed variables), so it is not
     # known at compile time. Building the rest in a separate function (a function barrier) lets
     # the compiler infer it for each possible callback type.
-    return _build_solver(nlp, cb, cnt, options, KKT, LS, IT, ICM, HA; kkt_options, barrier)
+    return _build_solver(nlp, cb, cnt, options, KKT, LS, IT, ICM, HA; kkt_options, barrier, scaling)
 end
 
 function _build_solver(
         nlp::AbstractNLPModel{T, VT}, cb::AbstractCallback, cnt::MadNLPCounters, options::NamedTuple,
         ::Type{KKT}, ::Type{LS}, ::Type{IT}, ::Type{ICM}, ::Type{HA};
-        kkt_options::NamedTuple, barrier::AbstractBarrierUpdate,
+        kkt_options::NamedTuple, barrier::AbstractBarrierUpdate, scaling::Union{Nothing, AbstractNLPScaling},
     ) where {T, VT, KKT, LS, IT, ICM, HA}
     ipm_opt = options.interior_point
     logger = options.logger
@@ -267,7 +273,7 @@ function _build_solver(
 
     return MadNLPSolver(
         nlp, cb, kkt,
-        ipm_opt, barrier, cnt, options.logger,
+        ipm_opt, barrier, scaling, cnt, options.logger,
         n, m, nlb, nub,
         x, y, zl, zu, xl, xu,
         zero(T), f, c,

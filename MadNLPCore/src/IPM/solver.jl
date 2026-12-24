@@ -10,32 +10,8 @@ model is reused for any other model with the same element and vector types. Pass
 `specialize_model = true` to compile the solver for the concrete model type instead
 (needed for `juliac --trim`, which requires static dispatch).
 
-`nlp_scaling_method` selects the scaling of the problem:
-- `:gradient` (the default): the gradient-based scaling of the solver (options `nlp_scaling`,
-  `nlp_scaling_max_gradient`, …);
-- `:ruiz`, `:geomean` or `:geomean_ruiz` (experimental): the solver works on the [`ScaledNLPModel`](@ref)
-  of `model`, built with this equilibration `method` and the keyword arguments in
-  `nlp_scaling_options`. The result is mapped back with [`unscale_solution`](@ref), and the
-  gradient-based scaling is turned off unless the option `nlp_scaling` is given. The solver
-  state seen by an `intermediate_callback` is that of the scaled model.
-
 """
-function madnlp(
-    @nospecialize(model::AbstractNLPModel);
-    specialize_model::Bool = false,
-    nlp_scaling_method::Symbol = :gradient,
-    nlp_scaling_options = (;),
-    kwargs...,
-)
-    if nlp_scaling_method !== :gradient
-        nlp_scaling_method in (:ruiz, :geomean, :geomean_ruiz) || throw(ArgumentError(
-            "unknown nlp_scaling_method $nlp_scaling_method: use :gradient, :ruiz, :geomean or :geomean_ruiz",
-        ))
-        scaled = ScaledNLPModel(model; method = nlp_scaling_method, nlp_scaling_options...)
-        options = haskey(kwargs, :nlp_scaling) ? kwargs : (; nlp_scaling = false, kwargs...)
-        stats = madnlp(scaled; specialize_model, options...)
-        return unscale_solution(scaled, stats)
-    end
+function madnlp(@nospecialize(model::AbstractNLPModel); specialize_model::Bool = false, kwargs...)
     # By default the model is wrapped in a ModelBarrier, so the solver's type does not
     # depend on the model type and its compiled code is shared across models. The
     # specialized path goes through invokelatest so that the default path never compiles
@@ -61,40 +37,27 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where T
     nlp = get_nlp(solver)
     opt = get_opt(solver)
 
-    # Initializing variables
+    # Initializing variables and scaling factors
     @trace(get_logger(solver),"Initializing variables.")
-    initialize!(
-        get_cb(solver),
-        get_x(solver),
-        get_xl(solver),
-        get_xu(solver),
-        get_y(solver),
-        get_rhs(solver),
-        get_ind_ineq(solver);
-        tol=opt.bound_relax_factor,
-        bound_push=opt.bound_push,
-        bound_fac=opt.bound_fac,
-    )
+    scaling = get_scaling(solver)
+    if !opt.nlp_scaling
+        _initialize_callback!(solver, NoScaling())
+    elseif scaling === nothing
+        _initialize_callback!(
+            solver,
+            GradientScaling(;
+                max_gradient = opt.nlp_scaling_max_gradient,
+                obj_target_gradient = opt.nlp_scaling_obj_target_gradient,
+                constr_target_gradient = opt.nlp_scaling_constr_target_gradient,
+                min_value = opt.nlp_scaling_min_value,
+            ),
+        )
+    else
+        _initialize_callback!(solver, scaling)
+    end
     fill!(get_jacl(solver), zero(T))
     fill!(get_zl_r(solver), T(opt.bound_mult_init_val))
     fill!(get_zu_r(solver), T(opt.bound_mult_init_val))
-
-    # Initializing scaling factors
-    if opt.nlp_scaling
-        set_scaling!(
-            get_cb(solver),
-            get_x(solver),
-            get_xl(solver),
-            get_xu(solver),
-            get_y(solver),
-            get_rhs(solver),
-            get_ind_ineq(solver),
-            opt.nlp_scaling_max_gradient;
-            min_value = opt.nlp_scaling_min_value,
-            obj_target_gradient = opt.nlp_scaling_obj_target_gradient,
-            constr_target_gradient = opt.nlp_scaling_constr_target_gradient,
-        )
-    end
 
     # Initializing KKT system
     initialize!(get_kkt(solver))
@@ -124,6 +87,23 @@ function initialize!(solver::AbstractMadNLPSolver{T}) where T
     return REGULAR
 end
 
+function _initialize_callback!(solver::AbstractMadNLPSolver, scaling::AbstractNLPScaling)
+    opt = get_opt(solver)
+    return initialize!(
+        get_cb(solver),
+        get_x(solver),
+        get_xl(solver),
+        get_xu(solver),
+        get_y(solver),
+        get_rhs(solver),
+        get_ind_ineq(solver);
+        scaling,
+        tol=opt.bound_relax_factor,
+        bound_push=opt.bound_push,
+        bound_fac=opt.bound_fac,
+    )
+end
+
 abstract type DualInitializeOptions end
 struct DualInitializeSetZero <: DualInitializeOptions end
 struct DualInitializeLeastSquares <: DualInitializeOptions end
@@ -149,7 +129,8 @@ function reinitialize!(solver::AbstractMadNLPSolver{T}) where T
     # The callback's x0: under MakeParameter it excludes the fixed variables, as get_x does.
     cb = get_cb(solver)
     x0 = variable(get_x(solver))
-    x0 .= get_x0(cb)
+    # The re-solve keeps the scaling of the first solve.
+    x0 .= get_x0(cb) ./ _var_scale(cb)
     # A callback that keeps the fixed variables (the dense one under MakeParameter) sets them to their
     # values, as initialize! does; the bounds it would relax are copies, as the solver's are already set.
     treat_fixed_variable_initialize!(cb, x0, copy(NLPModels.get_lvar(cb)), copy(NLPModels.get_uvar(cb)))
@@ -364,7 +345,7 @@ function check_convergence!(solver::AbstractMadNLPSolver, inf_total, compl)
     (; inf_du, constr_viol) = get_unscaled_values(
         full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), get_c(solver),
         full(get_x(solver)), full(get_xl(solver)), full(get_xu(solver)),
-        cb.ind_eq, get_ind_ineq(solver), cb.con_scale, length(variable(get_x(solver))),
+        cb.ind_eq, get_ind_ineq(solver), cb.con_scale, length(variable(get_x(solver))), _var_scale(cb),
     )
     inf_du /= obj_scale
     inf_compl = compl / obj_scale

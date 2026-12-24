@@ -74,7 +74,21 @@ unpack_cons!
 update_z!
 ```
 
-Equilibration and scaled models (experimental, used by `madnlp` with `nlp_scaling_method = :ruiz` or `:geomean`):
+Scaling rules:
+
+```@docs
+AbstractNLPScaling
+NoScaling
+GradientScaling
+EquilibrationScaling
+UserScaling
+ScalingData
+compute_scaling!
+needs_derivatives
+scales_before_push
+```
+
+Equilibration of a matrix, and scaling as a wrapper of the model:
 
 ```@docs
 equilibration_factors

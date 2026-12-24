@@ -39,6 +39,7 @@ function madsuite end
 include("enums.jl")
 include("utils.jl")
 include("matrixtools.jl")
+include(joinpath("Scaling", "rules.jl"))
 include(joinpath("Callbacks", "nlpmodels.jl"))
 include(joinpath("Callbacks", "wrappers.jl"))
 include("quasi_newton.jl")

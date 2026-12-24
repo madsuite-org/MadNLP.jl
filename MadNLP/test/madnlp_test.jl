@@ -982,7 +982,7 @@ end
     end
 
     # the computed factors undo the bad scaling: J Dx has unit rows, and the solve matches HS15
-    Dx, Dc, σ = MadNLP.nlp_scaling_factors(bad)
+    Dx, Dc, σ = MadNLP.nlp_scaling_factors(bad; row_scaling = :two_sided)
     @test all(d -> d == exp2(round(log2(d))), [Dx; Dc; σ])
     model = MadNLP.ScaledNLPModel(bad, Dx, Dc, σ)
     x̂ = NLPModels.get_x0(model)
@@ -992,17 +992,18 @@ end
     # alone stops 4e-5 away from it on `bad`: its tolerance is met in the scaled space only.)
     ref = madnlp(hs15; print_level = MadNLP.ERROR)
     for method in (:ruiz, :geomean)
-        sol = madnlp(bad; print_level = MadNLP.ERROR, nlp_scaling_method = method)
+        # the complementarity of `bad` is that of HS15 multiplied by 1e5
+        sol = madnlp(bad; print_level = MadNLP.ERROR, nlp_scaling_method = method, compl_inf_tol = 1.0e-4 * 1.0e5)
         @test sol.status == MadNLP.SOLVE_SUCCEEDED
-        # unscale_solution returns the solution, multipliers and residuals of `bad`
+        # the solution and the multipliers are those of `bad`
         @test sol.solution .* [1.0e3, 1.0e-3] ≈ ref.solution atol = 1.0e-6
         # the second constraint is inactive: its multiplier is complementarity noise
         @test sol.multipliers[1] ≈ 1.0e5 * ref.multipliers[1] / 1.0e4 rtol = 1.0e-5
         @test sol.objective ≈ 1.0e5 * ref.objective rtol = 1.0e-7
         @test sol.constraints ≈ [1.0e4, 1.0e-2] .* NLPModels.cons(hs15, ref.solution) rtol = 1.0e-5
-        # residuals of `bad`, whose first constraint is scaled by 1e4 and gradient is ~1e10
-        @test sol.primal_feas <= 1.0e-8 * 1.0e4 * 10
-        @test sol.dual_feas <= 1.0e-8 * maximum(abs, NLPModels.grad(bad, sol.solution))
+        # the infeasibilities are those of the scaled problem
+        @test sol.primal_feas <= 1.0e-8
+        @test sol.dual_feas <= 1.0e-8
     end
 
     # variables without constraints, empty rows and the options

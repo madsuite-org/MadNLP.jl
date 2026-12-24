@@ -164,6 +164,18 @@ Log the current iterate. Each solver built on MadCore adds its own method.
 """
 function print_iter end
 
+# The dual infeasibility without the scaling of the objective, nor that of the variables if any
+function _unscaled_inf_du(solver::AbstractMadNLPSolver)
+    cb = get_cb(solver)
+    _is_var_scaled(cb) || return get_inf_du(solver) / cb.obj_scale[]
+    (; inf_du) = get_unscaled_values(
+        full(get_f(solver)), full(get_zl(solver)), full(get_zu(solver)), get_jacl(solver), get_c(solver),
+        full(get_x(solver)), full(get_xl(solver)), full(get_xu(solver)),
+        cb.ind_eq, get_ind_ineq(solver), cb.con_scale, length(variable(get_x(solver))), _var_scale(cb),
+    )
+    return inf_du / cb.obj_scale[]
+end
+
 function print_summary(solver::AbstractMadNLPSolver)
     # TODO inquire this from nlpmodel wrapper
     obj_scale = get_cb(solver).obj_scale[]
@@ -173,7 +185,7 @@ function print_summary(solver::AbstractMadNLPSolver)
     @notice(get_logger(solver),"Number of Iterations....: $(get_cnt(solver).k)\n")
     @notice(get_logger(solver),"                                   (scaled)                 (unscaled)")
     @notice(get_logger(solver),@sprintf("Objective...............:  % 1.16e   % 1.16e",get_obj_val(solver),get_obj_val(solver)/obj_scale))
-    @notice(get_logger(solver),@sprintf("Dual infeasibility......:   %1.16e    %1.16e",get_inf_du(solver),get_inf_du(solver)/obj_scale))
+    @notice(get_logger(solver),@sprintf("Dual infeasibility......:   %1.16e    %1.16e",get_inf_du(solver),_unscaled_inf_du(solver)))
     @notice(get_logger(solver),@sprintf("Constraint violation....:   %1.16e    %1.16e",norm(get_c(solver),Inf),get_inf_pr(solver)))
     @notice(get_logger(solver),@sprintf("Complementarity.........:   %1.16e    %1.16e",
                                 get_inf_compl(solver)*obj_scale,get_inf_compl(solver)))

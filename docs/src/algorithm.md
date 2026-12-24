@@ -117,6 +117,23 @@ point is not scaled.
 
 The scaling can be deactivated by setting `nlp_scaling=false`.
 
+The option `nlp_scaling_method` selects another scaling of the problem:
+- `:ruiz`, `:geomean` or `:geomean_ruiz` (experimental) equilibrate the Jacobian at the starting point,
+  see [`EquilibrationScaling`](@ref);
+- [`UserScaling`](@ref) takes the factors from the user;
+- any other [`AbstractNLPScaling`](@ref) is a rule defined by the user.
+
+These rules can also scale the variables, with the change of variables ``x = D_x \tilde{x}``. The
+initial point is then projected onto its bounds, the problem is scaled there, and the point is
+moved inside its bounds (see below) in the units of the scaled problem. The bounds are relaxed by
+`bound_relax_factor` relatively to `max(1, |b|)`, in the original or in the scaled units, whichever
+relaxes them less. With the default scaling, the initial point is moved
+before the scaling.
+
+The solution is returned in the original units. The iterates of the solver, as seen in an
+`intermediate_callback`, and the infeasibilities `primal_feas` and `dual_feas` of the result are
+those of the scaled problem. The termination test checks both the scaled and the original problem.
+
 ### Computing the initial primal-dual iterate
 
 The user can pass to MadNLP an initial primal point ``x_0``. MadNLP modifies

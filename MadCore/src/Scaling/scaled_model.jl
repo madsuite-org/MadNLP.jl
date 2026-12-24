@@ -95,52 +95,14 @@ function ScaledNLPModel(nlp::AbstractNLPModel{T, VT}, Dx::AbstractVector, Dc::Ab
 end
 
 """
-    nlp_scaling_factors(nlp::AbstractNLPModel; method = :ruiz, var_scaling = true, row_scaling = :two_sided, kwargs...)
+    nlp_scaling_factors(nlp::AbstractNLPModel; kwargs...)
 
 Return the factors `(Dx, Dc, σ)` of a [`ScaledNLPModel`](@ref) of `nlp` as host vectors and a
-scalar. They are computed from ∇f and J at `x̂`, the starting point of `nlp` projected onto
-its bounds, in four steps.
-
-1. `Dx` comes from the equilibration of `J(x̂)` ([`equilibration_factors`](@ref) with
-   `method`, `max_iter`, `tol`). A variable that appears in no constraint gets
-   `1 / |∂f/∂xⱼ(x̂)|` when this is finite and nonzero; failing that,
-   `1 / max(|lⱼ|, |uⱼ|)` when both bounds are finite and one is nonzero; failing that, 1.
-   `Dx` is then clamped to `[var_min, var_max]`. With `var_scaling = false`, `Dx = 1`.
-2. `Dc` scales each row of `J(x̂) Dx` to the ∞-norm `con_target`:
-   - with `row_scaling = :two_sided`, the factor is `con_target / ‖row‖∞`, which may scale
-     a row up or down;
-   - with `row_scaling = :down`, the factor is `min(1, con_target / ‖row‖∞)`, which only
-     scales a row down.
-
-   The factors are at least `min_value`. A row whose norm is zero or not finite is not
-   scaled (see [`nlp_scale_factor`](@ref)).
-3. `σ` scales `Dx ∇f(x̂)` by the rule of the gradient-based scaling, with `obj_max_gradient`,
-   `obj_target_gradient` and `min_value` ([`nlp_scale_factor`](@ref)).
-4. A factor within `[1 / deadband, deadband]` is set to 1 (`deadband = 1` keeps them all):
-   a problem that is already well scaled is left as it is.
-5. With `pow2 = true`, all the factors are rounded to powers of two, so that scaling and
-   unscaling are exact.
+scalar. They are those of the rule [`EquilibrationScaling`](@ref) with the options `kwargs`,
+for ∇f and J evaluated at the starting point of `nlp` projected onto its bounds.
 """
-_deadband(f, band) = inv(band) <= f <= band ? one(f) : f
-
-function nlp_scaling_factors(
-    nlp::AbstractNLPModel{T, VT};
-    method::Symbol = :ruiz,
-    max_iter::Integer = 20,
-    tol = 1e-3,
-    pow2::Bool = true,
-    var_scaling::Bool = true,
-    var_min = 1e-4,
-    var_max = 1e4,
-    row_scaling::Symbol = :two_sided,
-    con_target = 1.0,
-    obj_max_gradient = 100.0,
-    obj_target_gradient = 0.0,
-    min_value = 1e-8,
-    deadband = 1.0,
-) where {T, VT}
-    deadband >= 1 || throw(ArgumentError("deadband must be at least 1"))
-    row_scaling in (:two_sided, :down) || throw(ArgumentError("unknown row_scaling $row_scaling: use :two_sided or :down"))
+function nlp_scaling_factors(nlp::AbstractNLPModel; kwargs...)
+    rule = EquilibrationScaling(; kwargs...)
     n, m = get_nvar(nlp), get_ncon(nlp)
     x0 = get_x0(nlp)
 
@@ -149,53 +111,11 @@ function nlp_scaling_factors(
     lvar, uvar = Array(get_lvar(nlp)), Array(get_uvar(nlp))
     xhat = copyto!(similar(x0), clamp.(Array(x0), lvar, uvar))
     jrows, jcols = _jac_structure(nlp)
-    jvals_d = similar(x0, length(jrows))
-    isempty(jrows) || jac_coord!(nlp, xhat, jvals_d)
-    g_d = similar(x0, n)
-    grad!(nlp, xhat, g_d)
-    g, jvals = Array(g_d), Array(jvals_d)
-
-    # 1. Variable scaling
-    Dx = ones(T, n)
-    if var_scaling
-        _, Dx = equilibration_factors(jrows, jcols, jvals, m, n; method, max_iter, tol, pow2 = false)
-        in_jac = falses(n)
-        for k in eachindex(jcols)
-            v = jvals[k]
-            (isfinite(v) && !iszero(v)) && (in_jac[jcols[k]] = true)
-        end
-        for j in 1:n
-            in_jac[j] && continue
-            gj, bj = abs(g[j]), max(abs(lvar[j]), abs(uvar[j]))
-            Dx[j] = if isfinite(gj) && gj > 0
-                inv(gj)
-            elseif isfinite(bj) && bj > 0
-                inv(bj)
-            else
-                one(T)
-            end
-        end
-        Dx .= clamp.(Dx, T(var_min), T(var_max))
-        Dx .= _deadband.(Dx, T(deadband))
-        pow2 && (Dx .= _pow2.(Dx))
-    end
-
-    # 2. Row scaling of J Dx
-    rnorm = zeros(T, m)
-    for k in eachindex(jvals)
-        i = jrows[k]
-        rnorm[i] = max(rnorm[i], abs(jvals[k] * Dx[jcols[k]]))
-    end
-    target = row_scaling === :two_sided ? con_target : zero(T)
-    Dc = _deadband.(nlp_scale_factor.(rnorm, con_target, target, min_value), T(deadband))
-    pow2 && (Dc .= _pow2.(Dc))
-
-    # 3. Objective scaling of Dx ∇f
-    gnorm = maximum(abs, g .* Dx; init = zero(T))
-    sigma = _deadband(nlp_scale_factor(gnorm, obj_max_gradient, obj_target_gradient, min_value), T(deadband))
-    pow2 && (sigma = _pow2(sigma))
-
-    return Dx, Dc, T(sigma)
+    jvals = similar(x0, length(jrows))
+    isempty(jrows) || jac_coord!(nlp, xhat, jvals)
+    g = similar(x0, n)
+    grad!(nlp, xhat, g)
+    return _equilibration_scaling(rule, jrows, jcols, Array(jvals), m, n, Array(g), lvar, uvar)
 end
 
 # the point of the original model

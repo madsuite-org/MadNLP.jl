@@ -13,6 +13,8 @@ const PUBLIC_NAMES = (
     :num_variables, :regularize_diagonal!, :ScaledSparseKKTSystem,
     :SparseCondensedKKTSystem, :SparseKKTSystem, :SparseUnreducedKKTSystem,
     # NLP scaling
+    :AbstractNLPScaling, :compute_scaling!, :EquilibrationScaling, :GradientScaling,
+    :needs_derivatives, :NoScaling, :scales_before_push, :ScalingData, :UserScaling,
     :equilibration_factors, :nlp_scaling_factors, :ScaledNLPModel, :unscale_solution,
     # KKT vectors
     :AbstractKKTVector, :dual, :dual_lb, :dual_ub, :full, :primal, :primal_dual,
