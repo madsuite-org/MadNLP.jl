@@ -63,6 +63,7 @@ Scaling, and conversion of a solution back to the original model:
 
 ```@docs
 set_scaling!
+nlp_scale_factor
 set_obj_scale!
 set_con_scale_sparse!
 set_jac_scale_sparse!
@@ -71,6 +72,29 @@ unpack_y!
 unpack_z!
 unpack_cons!
 update_z!
+```
+
+Scaling rules:
+
+```@docs
+AbstractNLPScaling
+NoScaling
+GradientScaling
+EquilibrationScaling
+UserScaling
+ScalingData
+compute_scaling!
+needs_derivatives
+scales_before_push
+```
+
+Equilibration of a matrix, and scaling as a wrapper of the model:
+
+```@docs
+equilibration_factors
+nlp_scaling_factors
+ScaledNLPModel
+unscale_solution
 ```
 
 Other functions:

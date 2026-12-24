@@ -12,6 +12,10 @@ const PUBLIC_NAMES = (
     :get_sparse_condensed_ext, :is_inertia_correct, :jtprod!, :kktmul!,
     :num_variables, :regularize_diagonal!, :ScaledSparseKKTSystem,
     :SparseCondensedKKTSystem, :SparseKKTSystem, :SparseUnreducedKKTSystem,
+    # NLP scaling
+    :AbstractNLPScaling, :compute_scaling!, :EquilibrationScaling, :GradientScaling,
+    :needs_derivatives, :NoScaling, :scales_before_push, :ScalingData, :UserScaling,
+    :equilibration_factors, :nlp_scaling_factors, :ScaledNLPModel, :unscale_solution,
     # KKT vectors
     :AbstractKKTVector, :dual, :dual_lb, :dual_ub, :full, :primal, :primal_dual,
     :PrimalVector, :slack, :UnreducedKKTVector, :variable,
@@ -24,7 +28,7 @@ const PUBLIC_NAMES = (
     :eval_lag_hess_wrapper!, :hess_sparsity_callback!, :initialize!,
     :jac_sparsity_callback!, :MakeParameter, :n_constraints, :n_variables,
     :NoFixedVariables, :NoUserCallback, :parse_indexes, :RelaxBound, :RelaxEquality,
-    :set_con_scale_sparse!, :set_jac_scale_sparse!, :set_obj_scale!, :set_scaling!,
+    :nlp_scale_factor, :set_con_scale_sparse!, :set_jac_scale_sparse!, :set_obj_scale!, :set_scaling!,
     :SparseCallback, :treat_equality_initialize!, :treat_fixed_variable_initialize!,
     :unpack_cons!, :unpack_x!, :unpack_y!, :unpack_z!, :update_z!,
     # Linear solvers

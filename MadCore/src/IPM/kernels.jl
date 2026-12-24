@@ -426,16 +426,20 @@ end
 get_trial_values(obj_val, c, x_lr, xl_r, xu_r, x_ur, mu) = (; theta = get_theta(c), varphi = get_varphi(obj_val, x_lr, xl_r, xu_r, x_ur, mu))
 
 """
-    get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar)
+    get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar, var_scale = true)
 
 `(; inf_du, constr_viol)` of the unscaled problem, for the termination test, before the division
 of `inf_du` by the objective scaling. `inf_du` is the ∞-norm of `f - zl + zu + jacl` with the
-entry of each slack (after the first `nvar`) multiplied by the scaling of its row. `constr_viol`
+entry of each variable (the first `nvar`) divided by its scaling `var_scale` (`true` for none), and
+that of each slack multiplied by the scaling of its row. `constr_viol`
 is the ∞-norm over the rows of `|c| / con_scale` on the equality rows `ind_eq` and, on the
 inequality rows `ind_ineq`, of the violation of the slack bounds by `c + s` divided by
 `con_scale`. Both come from one reduction, on the device of `f` for a GPU array.
 """
-function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar)
+_var_scale_at(var_scale::Bool, i) = var_scale
+Base.@propagate_inbounds _var_scale_at(var_scale::AbstractVector, i) = var_scale[i]
+
+function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar, var_scale = true)
     T = eltype(f)
     n, ne, ns = length(f), length(ind_eq), length(ind_ineq)
     o = zero(T)
@@ -444,7 +448,7 @@ function get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, co
         function (i)
             return @inbounds if i <= n
                 d = abs(f[i] - zl[i] + zu[i] + jacl[i])
-                (i <= nvar ? d : d * con_scale[ind_ineq[i - nvar]], o)
+                (i <= nvar ? d / _var_scale_at(var_scale, i) : d * con_scale[ind_ineq[i - nvar]], o)
             elseif i <= n + ne
                 r = ind_eq[i - n]
                 (o, abs(c[r]) / con_scale[r])

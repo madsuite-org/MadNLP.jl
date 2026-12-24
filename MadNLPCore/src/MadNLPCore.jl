@@ -21,7 +21,7 @@ import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIt
     # moved to MadCore with the merged reductions of each phase (#736)
     get_theta, get_varphi, get_varphi_d, get_rel_search_norm, get_barrier_term,
     get_convergence_values, get_line_search_values, get_trial_values, get_quality_steps, get_quality_compl,
-    get_unscaled_values
+    get_unscaled_values, _var_scale
 import NLPModels: AbstractNLPModel, get_x0, obj
 import Printf: @sprintf
 

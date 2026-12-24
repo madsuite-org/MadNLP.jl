@@ -242,8 +242,13 @@ constr\\_mult\\_init\\_max     | 1e3                  | maximum allowable value 
 bound\\_mult\\_init\\_val     | 1.0                  | initial value of the bound multipliers zl, zu
 bound\\_push                   | 1e-2                 | minimum absolute distance from the initial point to bound
 bound\\_fac                    | 1e-2                 | minimum relative distance from the initial point to bound
-nlp\\_scaling                  | true                 | scale nonlinear program
+nlp\\_scaling                  | true                 | scale nonlinear program; `false` turns off any `nlp_scaling_method`
+nlp\\_scaling\\_method         | `:gradient`          | scaling of the problem: `:gradient` (Ipopt's), `:ruiz`, `:geomean` or `:geomean_ruiz` (equilibration of the Jacobian, which also scales the variables; experimental), or a rule: [`GradientScaling`](@ref), [`EquilibrationScaling`](@ref), [`UserScaling`](@ref) or any [`AbstractNLPScaling`](@ref)
+nlp\\_scaling\\_options        | `(;)`                | options of the [`EquilibrationScaling`](@ref) selected by a symbol, e.g. `(; row_scaling = :two_sided)`
 nlp\\_scaling\\_max\\_gradient | 100.0                | maximum gradient after NLP scaling
+nlp\\_scaling\\_min\\_value   | 1e-8                 | lower bound on the NLP scaling factors
+nlp\\_scaling\\_obj\\_target\\_gradient | 0.0     | if positive, the objective is scaled (up or down) so that its gradient at the starting point has this infinity norm, in place of `nlp_scaling_max_gradient`
+nlp\\_scaling\\_constr\\_target\\_gradient | 0.0  | if positive, each constraint is scaled (up or down) so that its gradient at the starting point has this infinity norm, in place of `nlp_scaling_max_gradient`
 ||
 __Hessian perturbation__||
 ||
@@ -388,7 +393,14 @@ tau\\_min                      | 0.99                 | lower bound on fraction-
     bound_push::T = 1e-2
     bound_fac::T = 1e-2
     nlp_scaling::Bool = true
+    nlp_scaling_method::Union{Symbol, AbstractNLPScaling} = :gradient
+    nlp_scaling_options::NamedTuple = (;)
     nlp_scaling_max_gradient::T = 100.
+    # Ipopt's nlp_scaling_min_value, nlp_scaling_obj_target_gradient and
+    # nlp_scaling_constr_target_gradient (a target of 0 is no target)
+    nlp_scaling_min_value::T = 1e-8
+    nlp_scaling_obj_target_gradient::T = 0.
+    nlp_scaling_constr_target_gradient::T = 0.
 
     # Hessian Perturbation
     min_hessian_perturbation::T = 1e-20
@@ -536,6 +548,20 @@ function load_options(nlp::AbstractNLPModel{T,VT}, options::Dict{Symbol, Any}) w
     )
 end
 
+
+# The rule of the option `nlp_scaling_method`, or `nothing` for the gradient-based scaling, whose
+# parameters are options read when the solver is initialized.
+function nlp_scaling_rule(opt)
+    method, options = opt.nlp_scaling_method, opt.nlp_scaling_options
+    if method isa Symbol && method in (:ruiz, :geomean, :geomean_ruiz)
+        return EquilibrationScaling(; method, options...)
+    end
+    isempty(options) ||
+        throw(ArgumentError("nlp_scaling_options applies to nlp_scaling_method = :ruiz, :geomean or :geomean_ruiz only"))
+    method isa AbstractNLPScaling && return method
+    method === :gradient && return nothing
+    throw(ArgumentError("unknown nlp_scaling_method $method: use :gradient, :ruiz, :geomean, :geomean_ruiz or a scaling rule"))
+end
 
 # The options `kkt_scaler`, `primal_shift`, `dual_shift` and `kkt_ordering` that differ from their defaults, as
 # keyword arguments of `create_kkt_system`; a KKT system that does not take them is unaffected
