@@ -10,7 +10,7 @@ import GPUArraysCore: AbstractGPUVector, AbstractGPUMatrix, AbstractGPUArray, @a
 import GPUArrays: AbstractGPUSparseMatrixCSC
 # Kernels
 import AcceleratedKernels   # the merged reductions of IPM/kernels.jl
-import KernelAbstractions: @kernel, @index, synchronize, @Const, get_backend, @localmem, @synchronize
+import KernelAbstractions: @kernel, @index, synchronize, @Const, get_backend, @localmem, @synchronize, @uniform
 
 import MadCore: NLPModels
 import MadCore
