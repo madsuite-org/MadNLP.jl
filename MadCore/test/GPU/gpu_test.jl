@@ -381,10 +381,11 @@ end
 end
 
 # The merged reductions of each phase on the device, against the MadCore host methods, with
-# empty segments (no constraints; no bounds) among the cases.
+# empty segments (no constraints; no bounds) among the cases, and one with several entries per
+# work item of the line-search kernel.
 function test_phase_values(Arr)
     MC = MadCore
-    for (m, n, nlb, nub) in ((50, 80, 30, 20), (0, 80, 30, 20), (50, 80, 0, 0))
+    for (m, n, nlb, nub) in ((50, 80, 30, 20), (0, 80, 30, 20), (50, 80, 0, 0), (40_000, 70_000, 30_000, 20_000))
         x = randn(n); xl = x .- rand(n) .- 0.1; xu = x .+ rand(n) .+ 0.1
         dx, f, zl, zu, jacl = randn(n), randn(n), rand(n), rand(n), randn(n)
         y, c = randn(m), randn(m)
