@@ -182,9 +182,14 @@ end
 
 @kernel function _transfer_to_csc_kernel!(y, @Const(ptr), @Const(ptrptr), @Const(x))
     index = @index(Global)
-    @inbounds for index2 in ptrptr[index]:(ptrptr[index + 1] - 1)
-        i, j = ptr[index2]
-        y[i] += x[j]
+    @inbounds begin
+        first, last = ptrptr[index], ptrptr[index + 1] - 1
+        # the sum is accumulated locally: one read and one write of the slot for all its sources
+        acc = zero(eltype(y))
+        for index2 in first:last
+            acc += x[ptr[index2][2]]
+        end
+        y[ptr[first][1]] += acc
     end
 end
 

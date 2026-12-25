@@ -41,6 +41,10 @@ function _evict_grouping(m)
     return
 end
 
+# The sorted (destination slot, COO source) pairs with 32-bit indices, the ones the value
+# transfers read: half the memory traffic of `Int` pairs.
+_compact_sources(ptr) = map(p -> (Int32(p[1]), Int32(p[2])), ptr)
+
 function _csc_grouping(cscmap::AbstractVector)
     key = objectid(cscmap)
     lock(_TRANSFER_GROUPING_LOCK)
@@ -55,7 +59,7 @@ function _csc_grouping(cscmap::AbstractVector)
     ptr = map((s, k) -> (Int(s), k), cscmap, zvals)   # (destination CSC slot, COO source)
     length(ptr) > 0 && MadCore._sort_tuples!(ptr)     # group by destination slot
     ptrptr = MadCore.getptr(ptr; by = (a, b) -> a[1] != b[1])
-    grouping = (ptr, ptrptr)
+    grouping = (_compact_sources(ptr), ptrptr)
     lock(_TRANSFER_GROUPING_LOCK)
     try
         _TRANSFER_GROUPING[key] = grouping
@@ -277,9 +281,9 @@ function MadCore.get_sparse_condensed_ext(
 
     return (
         jptrptr = jptrptr,
-        hess_com_ptr = hess_com_ptr,
+        hess_com_ptr = _compact_sources(hess_com_ptr),
         hess_com_ptrptr = hess_com_ptrptr,
-        jt_csc_ptr = jt_csc_ptr,
+        jt_csc_ptr = _compact_sources(jt_csc_ptr),
         jt_csc_ptrptr = jt_csc_ptrptr,
         diag_map_to = diag_map_to,
         diag_map_fr = diag_map_fr,
