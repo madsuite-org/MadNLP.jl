@@ -49,7 +49,12 @@ testset = [
             @testset "$package" begin
                 # MadNLPTests.test_linear_solver(hsl_solver,Float32)
                 @testset "Float64" begin
-                    MadNLPTests.test_linear_solver(hsl_solver,Float64)
+                    M = MadNLPTests.test_linear_solver(hsl_solver, Float64)
+                    # reset! undoes improve!
+                    pivtol(M) = package in ("ma27", "ma57") ? M.cntl[1] : M.control.u
+                    pivtol0 = pivtol(M)
+                    @test MadNLP.improve!(M) && pivtol(M) > pivtol0
+                    @test MadNLP.reset!(M) === M && pivtol(M) == pivtol0
                 end
                 if MadNLP.is_supported(hsl_solver, Float128)
                     @testset "Float128" begin

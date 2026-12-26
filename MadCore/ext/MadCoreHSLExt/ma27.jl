@@ -222,6 +222,7 @@ function improve!(M::Ma27State)
     @debug(M.logger, "improved quality: pivtol = $(M.cntl[1])")
     return true
 end
+reset!(M::Ma27State; reanalyze::Bool = false) = (M.cntl[1] = M.opt.ma27_pivtol; M)
 
 introduce(::Ma27State) = "ma27 v$(HSL.MA27_version())"
 input_type(::Type{Ma27State}) = :csc
