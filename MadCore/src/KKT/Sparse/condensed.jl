@@ -117,8 +117,6 @@ function create_kkt_system(
     n = cb.nvar
     m = cb.ncon
     n_slack = length(ind_ineq)
-    ind_ineq_h = Array(ind_ineq)
-    ind_eq_h = setdiff(1:m, ind_ineq_h)
 
     # Evaluate sparsity pattern
     jac_sparsity_I = create_array(cb, Int32, cb.nnzj)
@@ -176,7 +174,7 @@ function create_kkt_system(
         buffer, buffer2, buffer3,
         aug_com, diag_buffer, dptr, hptr, jptr,
         _linear_solver,
-        ind_ineq, _to_index_vector(ind_ineq, ind_eq_h),
+        ind_ineq, cb.ind_eq,
         EqualityShift{T}(;
             base = equality_shift, retry = equality_shift_retry, factor = equality_shift_retry_factor,
             count = equality_shift_retry_count, max = equality_shift_max, backoff_max = equality_shift_retry_backoff,
@@ -187,8 +185,6 @@ function create_kkt_system(
         KKTOperators(operator(hess_com, 'N'), operator(hess_com, 'T'), operator(jt_csc, 'T'), operator(jt_csc, 'N')),
     )
 end
-
-_to_index_vector(like, v) = (o = similar(like, Int, length(v)); copyto!(o, v); o)
 
 # Sorting of vectors of tuples in the symbolic setup. A GPU backend whose arrays cannot sort
 # tuples overloads these.

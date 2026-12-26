@@ -112,12 +112,10 @@ function has_dense_rows(nlp, dense_row_abs, dense_row_rel, dense_fill_rel)
     I = similar(MadCore.get_x0(nlp), Int, MadCore.get_nnzj(nlp))
     J = similar(I)
     MadCore.jac_structure!(nlp, I, J)
-    cnt = zeros(Int, m)
-    for r in Array(I)
-        cnt[r] += 1
-    end
-    any(c -> c > dense_row_abs && c > dense_row_rel * n, cnt) && return true
-    fill = sum(c -> c * c, cnt)
+    cnt = MadCore.count_rows(I, m)
+    longest = Int(maximum(cnt))
+    longest > dense_row_abs && longest > dense_row_rel * n && return true
+    fill = mapreduce(c -> Int(c)^2, +, cnt)
     return fill > dense_fill_rel * (MadCore.get_nnzh(nlp) + MadCore.get_nnzj(nlp) + n)
 end
 
