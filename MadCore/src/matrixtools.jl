@@ -68,6 +68,19 @@ function tril_to_full!(dense::Matrix{T}) where T
     end
 end
 
+"""
+    count_rows(I, m)
+
+The number of entries in each of the `m` rows of a COO matrix with the row indices `I`.
+"""
+function count_rows(I, m)
+    counts = zeros(Int, m)
+    for i in I
+        counts[i] += 1
+    end
+    return counts
+end
+
 function coo_to_csc(coo::SparseMatrixCOO)
     cscind = sparse(
         coo.I,
