@@ -19,6 +19,8 @@ mutable struct UmfpackState{T} <: AbstractLinearSolver{T}
 
     p::Vector{Float64}
     d::Vector{Float64}
+    q::Union{Nothing, Vector{Int32}} # `umfpack_user_perm`, given to every symbolic analysis, or `nothing`
+    reanalyze::Bool # the next factorize! redoes the analysis (reset!)
 
     opt::UmfpackOptions
     logger::MadNLPLogger
@@ -40,14 +42,19 @@ function UmfpackState(
     opt.umfpack_user_perm === nothing || (controls[UMFPACK_FIXQ + 1] = 1) # 0-based indices
     inner = UMFPACK.UmfpackLU(full; control=controls)
     # the symbolic analysis with the given column pre-ordering, kept by the factorizations
-    opt.umfpack_user_perm === nothing || UMFPACK.umfpack_symbolic!(inner, Int32.(opt.umfpack_user_perm))
-    return UmfpackState(inner, csc, full, tril_to_full_view, p, d, opt, logger)
+    q = opt.umfpack_user_perm === nothing ? nothing : Int32.(opt.umfpack_user_perm)
+    q === nothing || UMFPACK.umfpack_symbolic!(inner, q)
+    return UmfpackState(inner, csc, full, tril_to_full_view, p, d, q, false, opt, logger)
 end
 
 function factorize!(M::UmfpackState)
     M.full.nzval .= M.tril_to_full_view
     # We check the factorization succeeded later in the backsolve
-    UMFPACK.lu!(M.inner, M.full; check=false)
+    # A null symbolic object makes `lu!` redo the analysis, with `q`; `lu!`'s own
+    # `reuse_symbolic = false` throws an UndefVarError before Julia 1.13.
+    M.reanalyze && (M.inner.symbolic = typeof(M.inner.symbolic)(C_NULL))
+    UMFPACK.lu!(M.inner, M.full; check = false, q = M.q)
+    M.reanalyze = false
     return M
 end
 
@@ -77,6 +84,13 @@ function improve!(M::UmfpackState)
     M.inner.control[4] = min(M.opt.umfpack_pivtolmax, M.inner.control[4]^.75)
     @debug(M.logger, "improved quality: pivtol = $(M.inner.control[4])")
     return true
+end
+# Undo `improve!` (the pivot tolerance). `reanalyze` makes the next factorization redo the symbolic
+# analysis, with the column pre-ordering `umfpack_user_perm` when given.
+function reset!(M::UmfpackState; reanalyze::Bool = false)
+    M.inner.control[4] = M.opt.umfpack_pivtol
+    M.reanalyze |= reanalyze
+    return M
 end
 introduce(::UmfpackState) = "umfpack"
 is_supported(::Type{UmfpackState},::Type{Float32}) = true

@@ -28,6 +28,22 @@ testset = [
         []
     ],
     [
+        "SlackEliminatedKKTSystem{SparseKKTSystem}",
+        ()->MadNLP.Optimizer(
+            kkt_system=MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem},
+            print_level=MadNLP.ERROR),
+        []
+    ],
+    [
+        "SlackEliminatedKKTSystem{SparseKKTSystem} + HoldFixed + HoldEquality",
+        ()->MadNLP.Optimizer(
+            kkt_system=MadNLP.SlackEliminatedKKTSystem{MadNLP.SparseKKTSystem},
+            fixed_variable_treatment=MadNLP.HoldFixed,
+            equality_treatment=MadNLP.HoldEquality,
+            print_level=MadNLP.ERROR),
+        []
+    ],
+    [
         "ScaledSparseKKTSystem + LapackCPU",
         ()->MadNLP.Optimizer(
             linear_solver=MadNLP.LapackCPUSolver,

@@ -24,10 +24,10 @@ struct DenseCondensedKKTSystem{
     reg::VT
     pr_diag::VT
     du_diag::VT
-    l_diag::VT
-    u_diag::VT
-    l_lower::VT
-    u_lower::VT
+    l_diag::ActiveVector{T, VT}
+    u_diag::ActiveVector{T, VT}
+    l_lower::ActiveVector{T, VT}
+    u_lower::ActiveVector{T, VT}
 
     pd_buffer::VT
     diag_buffer::VT
@@ -40,8 +40,8 @@ struct DenseCondensedKKTSystem{
     ind_eq_shifted::VI
     n_ineq::Int
     ind_ineq::VI
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
     ind_ineq_shifted::VI
     # Linear Solver
     linear_solver::LS
@@ -73,10 +73,10 @@ function create_kkt_system(
     reg  = VT(undef, n+ns)
     pr_diag  = VT(undef, n+ns)
     du_diag  = VT(undef, m)
-    l_diag = fill!(VT(undef, nlb), one(T))
-    u_diag = fill!(VT(undef, nub), one(T))
-    l_lower = fill!(VT(undef, nlb), zero(T))
-    u_lower = fill!(VT(undef, nub), zero(T))
+    l_diag = fill!(similar_active(VT, cb.ind_lb), one(T))
+    u_diag = fill!(similar_active(VT, cb.ind_ub), one(T))
+    l_lower = fill!(similar_active(VT, cb.ind_lb), zero(T))
+    u_lower = fill!(similar_active(VT, cb.ind_ub), zero(T))
 
     pd_buffer = VT(undef, n + n_eq)
     diag_buffer = VT(undef, ns)

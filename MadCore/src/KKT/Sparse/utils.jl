@@ -39,16 +39,26 @@ get_jacobian(kkt::AbstractSparseKKTSystem) = kkt.jac_callback
 
 nnz_jacobian(kkt::AbstractSparseKKTSystem) = nnz(kkt.jac_raw)
 
-function compress_jacobian!(kkt::AbstractSparseKKTSystem{T}) where T
-    ns = length(kkt.ind_ineq)
-    kkt.jac[end-ns+1:end] .= -one(T)
+function compress_jacobian!(kkt::AbstractSparseKKTSystem, keep_slacks = nothing)
+    couple_slacks!(kkt.jac, length(kkt.ind_ineq), keep_slacks)
     transfer!(kkt.jac_com, kkt.jac_raw, kkt.jac_csc_map)
 end
 
-function compress_jacobian!(kkt::AbstractSparseKKTSystem{T, VT, MT}) where {T, VT, MT<:Matrix{T}}
-    ns = length(kkt.ind_ineq)
-    kkt.jac[end-ns+1:end] .= -one(T)
+function compress_jacobian!(kkt::AbstractSparseKKTSystem{T, VT, MT}, keep_slacks = nothing) where {T, VT, MT <: Matrix{T}}
+    couple_slacks!(kkt.jac, length(kkt.ind_ineq), keep_slacks)
     copyto!(kkt.jac_com, kkt.jac_raw)
+end
+
+"""
+    couple_slacks!(jac, ns, keep_slacks = nothing)
+
+Set the coupling of the `ns` slacks with their constraints, the last `ns` nonzeros of `jac`, to
+-1, or under [`HoldEquality`](@ref) to `-keep_slacks`: 0 for the held slacks.
+"""
+function couple_slacks!(jac::AbstractVector{T}, ns, keep_slacks = nothing) where {T}
+    coupling = view(jac, (length(jac) - ns + 1):length(jac))
+    keep_slacks === nothing ? fill!(coupling, -one(T)) : (coupling .= .-keep_slacks)
+    return jac
 end
 
 function compress_hessian!(kkt::AbstractSparseKKTSystem)

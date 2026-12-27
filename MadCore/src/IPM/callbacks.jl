@@ -4,16 +4,14 @@
 Return the objective at `x` as a minimization objective, with its scaling, and record the
 evaluation in the counters of `solver`.
 """
-function eval_f_wrapper(solver::AbstractMadNLPSolver{T}, x::PrimalVector{T}) where T
-    nlp = get_nlp(solver)
+function eval_f_wrapper(solver::AbstractMadNLPSolver{T}, x::PrimalVector{T}) where {T}
     cnt = get_cnt(solver)
     @trace(get_logger(solver),"Evaluating objective.")
     @timed_region cnt :eval_function_time @timed_region cnt :eval_obj_time begin
         # NOTE: we flip the objective here so the rest of MadNLP internals
         # are the same, between min and max. when showing the objective value
         # to the user (in MadNLPExecutionStats) we flip it back (#517).
-        sense = (get_minimize(nlp) ? one(T) : -one(T))
-        obj_val = sense * eval_f_callback(get_cb(solver), variable(x))
+        obj_val = get_cb(solver).obj_sign[] * eval_f_callback(get_cb(solver), variable(x))
     end
     cnt.obj_cnt += 1
     if cnt.obj_cnt == 1 && !is_valid(obj_val)
@@ -27,8 +25,7 @@ end
 
 Store in `f` the gradient of the objective of [`eval_f_wrapper`](@ref) at `x`.
 """
-function eval_grad_f_wrapper!(solver::AbstractMadNLPSolver, f::PrimalVector{T}, x::PrimalVector{T}) where T
-    nlp = get_nlp(solver)
+function eval_grad_f_wrapper!(solver::AbstractMadNLPSolver, f::PrimalVector{T}, x::PrimalVector{T}) where {T}
     cnt = get_cnt(solver)
     @trace(get_logger(solver),"Evaluating objective gradient.")
     @timed_region cnt :eval_function_time @timed_region cnt :eval_grad_time eval_grad_f_callback!(
@@ -36,7 +33,7 @@ function eval_grad_f_wrapper!(solver::AbstractMadNLPSolver, f::PrimalVector{T}, 
         variable(x),
         variable(f),
     )
-    if !get_minimize(nlp)
+    if get_cb(solver).obj_sign[] < 0
         variable(f) .*= -one(T)
     end
     cnt.obj_grad_cnt+=1
@@ -86,7 +83,7 @@ function eval_jac_wrapper!(solver::AbstractMadNLPSolver, kkt::AbstractKKTSystem,
         variable(x),
         jac,
         )
-    compress_jacobian!(kkt)
+    _compress_jacobian!(kkt, _keep_slacks(get_cb(solver)))
     cnt.con_jac_cnt += 1
     if cnt.con_jac_cnt == 1 && !is_valid(jac)
         throw(InvalidNumberException(:jac))
@@ -95,18 +92,21 @@ function eval_jac_wrapper!(solver::AbstractMadNLPSolver, kkt::AbstractKKTSystem,
     return jac
 end
 
+# Under HoldEquality, the held slacks are not coupled with their constraints
+_compress_jacobian!(kkt, ::Nothing) = compress_jacobian!(kkt)
+_compress_jacobian!(kkt, keep_slacks) = compress_jacobian!(kkt, keep_slacks)
+
 """
     eval_lag_hess_wrapper!(solver::AbstractMadNLPSolver, kkt::AbstractKKTSystem, x::PrimalVector, l; is_resto = false)
 
 Evaluate the Hessian of the Lagrangian at `(x, l)` and store it in `kkt`. With
 `is_resto = true`, the objective is dropped, as in the restoration phase.
 """
-function eval_lag_hess_wrapper!(solver::AbstractMadNLPSolver, kkt::AbstractKKTSystem, x::PrimalVector{T},l::AbstractVector{T};is_resto=false) where T
-    nlp = get_nlp(solver)
+function eval_lag_hess_wrapper!(solver::AbstractMadNLPSolver, kkt::AbstractKKTSystem, x::PrimalVector{T}, l::AbstractVector{T}; is_resto = false) where {T}
     cnt = get_cnt(solver)
     @trace(get_logger(solver),"Evaluating Lagrangian Hessian.")
     hess = get_hessian(kkt)
-    scale = (get_minimize(nlp) ? one(T) : -one(T)) * (is_resto ? zero(T) : one(T))
+    scale = get_cb(solver).obj_sign[] * (is_resto ? zero(T) : one(T))
     @timed_region cnt :eval_function_time @timed_region cnt :eval_hess_time eval_lag_hess_callback!(
         get_cb(solver),
         variable(x),
@@ -134,10 +134,10 @@ function eval_lag_hess_wrapper!(
     @trace(get_logger(solver), "Update BFGS matrices.")
 
     qn = kkt.quasi_newton
-    Bk = kkt.hess
+    Bk = get_hessian(kkt)
     sk, yk = qn.sk, qn.yk
     n = length(qn.sk)
-    m = size(kkt.jac, 1)
+    m = length(l)
 
     if cnt.obj_grad_cnt >= 2
         # Build sk = x+ - x

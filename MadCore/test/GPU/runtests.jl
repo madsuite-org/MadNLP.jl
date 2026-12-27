@@ -44,6 +44,7 @@ REQUIRE_METAL && !Metal.functional() && error("MADNLP_REQUIRE_METAL=1, but Metal
         include("densekkt_cuda.jl")
         include("lapack_cuda.jl")
         include("condensed_mul_cuda.jl")
+        include("warmstart_cuda.jl")
         # Need to add support for CompactLBFGS in SparseCondensedKKTSystem (Issue #563)
         # include("sparsekkt_cuda.jl")
         include("schur_cuda_test.jl")

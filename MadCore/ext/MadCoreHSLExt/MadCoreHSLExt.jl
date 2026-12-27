@@ -20,6 +20,7 @@ import MadCore:
     factorize!,
     solve_linear_system!,
     improve!,
+    reset!,
     is_inertia,
     inertia,
     findIJ,

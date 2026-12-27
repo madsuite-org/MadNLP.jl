@@ -62,7 +62,9 @@ eval_lag_hess_wrapper!
 Scaling, and conversion of a solution back to the original model:
 
 ```@docs
-set_scaling!
+compute_scaling!
+apply_scaling!
+unit_scaling!
 set_obj_scale!
 set_con_scale_sparse!
 set_jac_scale_sparse!

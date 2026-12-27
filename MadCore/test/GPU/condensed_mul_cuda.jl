@@ -60,20 +60,23 @@ NLPModels.hess_coord!(nlp::CyclicQPGPU, x::AbstractVector, y::AbstractVector, V:
     w = MadNLP.UnreducedKKTVector(kkt)
     copyto!(MadNLP.full(x), CUDA.rand(Float64, length(MadNLP.full(x))))
     w0 = CUDA.rand(Float64, length(MadNLP.full(w)))
+    # the entries of the system: past the active bounds, the bound parts are not in it
+    active(v) = vcat(Array(MadNLP.primal_dual(v)), Array(MadNLP.dual_lb(v)), Array(MadNLP.dual_ub(v)))
+    copyto!(MadNLP.full(w), w0)
+    a0 = active(w)
 
     # beta = 0: w = K x, whatever w held before
-    copyto!(MadNLP.full(w), w0)
     mul!(w, kkt, x, 1.0, 0.0)
-    kx = copy(MadNLP.full(w))
+    kx = active(w)
     copyto!(MadNLP.full(w), 2 .* w0 .+ 1)
     mul!(w, kkt, x, 1.0, 0.0)
-    @test Array(MadNLP.full(w)) ≈ Array(kx) atol = 1.0e-10
+    @test active(w) ≈ kx atol = 1.0e-10
     # beta = 1: w = w0 + K x
     copyto!(MadNLP.full(w), w0)
     mul!(w, kkt, x, 1.0, 1.0)
-    @test Array(MadNLP.full(w)) ≈ Array(w0 .+ kx) atol = 1.0e-10
+    @test active(w) ≈ a0 .+ kx atol = 1.0e-10
     # general alpha, beta
     copyto!(MadNLP.full(w), w0)
     mul!(w, kkt, x, -2.0, 0.5)
-    @test Array(MadNLP.full(w)) ≈ Array(0.5 .* w0 .- 2.0 .* kx) atol = 1.0e-10
+    @test active(w) ≈ 0.5 .* a0 .- 2.0 .* kx atol = 1.0e-10
 end

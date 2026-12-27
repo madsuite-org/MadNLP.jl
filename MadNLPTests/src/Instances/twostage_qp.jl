@@ -46,6 +46,13 @@ function NLPModels.jac_coord!(qp::TwoStageQP, x::AbstractVector, J::AbstractVect
     return J
 end
 
+# On the host, also for a model on a GPU: for the multipliers of fixed variables, at termination
+function NLPModels.jtprod_nln!(qp::TwoStageQP, x::AbstractVector, v::AbstractVector, Jtv::AbstractVector)
+    J = sparse(Array(qp.jrows), Array(qp.jcols), Array(qp.jvals), qp.meta.ncon, qp.meta.nvar)
+    copyto!(Jtv, J' * Array(v))
+    return Jtv
+end
+
 function NLPModels.hess_structure!(qp::TwoStageQP, I::AbstractVector, J::AbstractVector)
     copyto!(I, qp.hrows)
     copyto!(J, qp.hcols)

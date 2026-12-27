@@ -24,15 +24,21 @@ function factorize_wrapper!(solver::AbstractMadNLPSolver)
     return
 end
 
-function solve_kkt!(kkt::SparseUnreducedKKTSystem, w::AbstractKKTVector)
-    wzl = dual_lb(w)
-    wzu = dual_ub(w)
-    f(x,y) = iszero(y) ? x : x/y
-    wzl .= f.(wzl, kkt.l_lower_aug)
-    wzu .= f.(wzu, kkt.u_lower_aug)
-    solve_linear_system!(kkt.linear_solver, full(w))
-    wzl .*= .-kkt.l_lower_aug
-    wzu .*= kkt.u_lower_aug
+function solve_kkt!(kkt::SparseUnreducedKKTSystem{T}, w::AbstractKKTVector) where {T}
+    # the bound duals by variable and slack, scaled as the matrix's rows of the bounds; zero in the
+    # rows of the infinite and held bounds
+    l_aug, u_aug = @inbounds(view(kkt.l_lower_aug, kkt.ind_lb)), @inbounds(view(kkt.u_lower_aug, kkt.ind_ub))
+    wl, wu = @inbounds(view(kkt.work_lb, kkt.ind_lb)), @inbounds(view(kkt.work_ub, kkt.ind_ub))
+    f(x, y) = iszero(y) ? x : x / y
+    copyto!(kkt.work_x, primal_dual(w))
+    fill!(kkt.work_lb, zero(T))
+    fill!(kkt.work_ub, zero(T))
+    wl .= f.(dual_lb(w), l_aug)
+    wu .= f.(dual_ub(w), u_aug)
+    solve_linear_system!(kkt.linear_solver, kkt.work)
+    copyto!(primal_dual(w), kkt.work_x)
+    dual_lb(w) .= .-wl .* l_aug
+    dual_ub(w) .= wu .* u_aug
     return w
 end
 

@@ -216,4 +216,37 @@ using MadNLPTests
             hess_I_nu, hess_J_nu, jac_I_nu, jac_J_nu, Int32[1, 2], Int32[],
         )
     end
+
+    @testset "HoldFixed: a fixed variable, also after reset!" begin
+        ns, nv, nd, nc = 3, 2, 1, 2
+        θ = [1.0 3.0 2.0; 2.0 4.0 -1.0]
+        function mk()
+            lvar_v, uvar_v = fill(-50.0, nv, ns), fill(50.0, nv, ns)
+            lvar_v[2, 2] = uvar_v[2, 2] = 0.7                 # x₄ fixed
+            return build_twostage_qp(;
+                ns, nv, nd, nc, hess_v = fill(2.0, nv, ns), hess_d = fill(2.0, nd), g_v = -2 .* θ, g_d = [0.5],
+                A_v = fill(1.0, nc, nv, ns), A_d = fill(1.0, nc, nd, ns),
+                lcon = [0.0 0.0 0.0; -1.0 -2.0 -3.0], ucon = [0.0 0.0 0.0; 1.0 2.0 Inf],
+                lvar_v, uvar_v, lvar_d = fill(-50.0, nd), uvar_d = fill(50.0, nd),
+            )
+        end
+        schur = (;
+            kkt_system = SchurComplementKKTSystem, linear_solver = LapackCPUSolver, kkt_options = schur_opts(; ns, nv, nd, nc),
+            print_level = MadNLP.ERROR, fixed_variable_treatment = MadNLP.HoldFixed,
+        )
+        same(a, b) = a.status == b.status == MadNLP.SOLVE_SUCCEEDED && a.iter == b.iter &&
+            isapprox(a.solution, b.solution; atol = 1.0e-12) && isapprox(a.multipliers, b.multipliers; atol = 1.0e-12) &&
+            isapprox(a.multipliers_L, b.multipliers_L; atol = 1.0e-12) && isapprox(a.multipliers_U, b.multipliers_U; atol = 1.0e-12)
+        qp = mk()
+        # MakeParameter would drop x₄, and the scenarios would no longer have the same size
+        @test_throws AssertionError madnlp(qp; schur..., fixed_variable_treatment = MadNLP.MakeParameter)
+        solver = MadNLPSolver(qp; schur...)
+        @test same(MadNLP.solve!(solver), madnlp(qp; print_level = MadNLP.ERROR, kkt_system = MadNLP.SparseKKTSystem))
+        # another variable fixed instead
+        qp.meta.lvar[4], qp.meta.uvar[4] = -50.0, 50.0
+        qp.meta.lvar[1] = qp.meta.uvar[1] = 0.2
+        again = MadNLP.solve!(MadNLP.reset!(solver))
+        @test again.solution == MadNLP.solve!(MadNLPSolver(qp; schur...)).solution
+        @test same(again, madnlp(qp; print_level = MadNLP.ERROR, kkt_system = MadNLP.SparseKKTSystem))
+    end
 end

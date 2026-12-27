@@ -27,7 +27,16 @@ import MadCore:
     get_barrier_term, get_varphi, get_inf_du, get_inf_compl, get_min_complementarity, get_average_complementarity,
     get_varphi_d, get_alpha_max, get_alpha_z, get_rel_search_norm, SubVector, count_lu_bounds
 
-const AbstractGPUVectorOrSubVector{T, VT <: AbstractGPUVector{T}} = Union{AbstractGPUVector{T}, SubVector{T, VT}}
+# A GPU vector, a view of one through an index vector, or an active view of the bounds: each more
+# specific than the CPU methods' `SubVector`, which would otherwise index element by element
+const AbstractGPUVectorOrSubVector{T, VT <: AbstractGPUVector{T}} = Union{AbstractGPUVector{T}, SubVector{T, VT}, MadCore.ActiveVector{T, VT}}
+
+# In a kernel, the active entries of a buffer are its first `count[]`. `view` passes its indices
+# through `ToGPU` to upload them, which must keep the range active.
+import Adapt, GPUArrays
+Adapt.adapt_structure(to, r::MadCore.ActiveOneTo) = Base.OneTo(r.count[])
+Adapt.adapt_structure(::GPUArrays.ToGPU, r::MadCore.ActiveOneTo) = r
+include("active.jl")
 
 include("KKT/kernels_dense.jl")
 include("KKT/kernels_sparse.jl")

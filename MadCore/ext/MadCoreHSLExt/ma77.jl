@@ -181,6 +181,7 @@ function improve!(M::Ma77State)
     @debug(M.logger, "improved quality: pivtol = $(M.control.u)")
     return true
 end
+reset!(M::Ma77State; reanalyze::Bool = false) = (M.control.u = M.opt.ma77_u; M)
 
 introduce(::Ma77State) = "ma77 v$(HSL.HSL_MA77_version())"
 input_type(::Type{Ma77State}) = :csc

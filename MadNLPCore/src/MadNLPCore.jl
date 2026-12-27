@@ -11,7 +11,7 @@ end
 import NLPModels
 import Base: @kwdef, copyto!, finalize, string
 import LinearAlgebra: axpy!, dot, mul!, norm
-import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIterator,
+import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIterator, is_dense_kkt,
     AbstractUserCallback, BFGS, DampedBFGS, DenseCallback, DenseCondensedKKTSystem,
     DenseKKTSystem, ModelBarrier, NoUserCallback, RichardsonIterator, UserCallbackRestore,
     UserCallbackRobust, blas_num_threads, create_timer, default_dense_solver,
@@ -21,7 +21,8 @@ import MadCore: @phase_region, @timed_region, AbstractDenseKKTSystem, AbstractIt
     # moved to MadCore with the merged reductions of each phase (#736)
     get_theta, get_varphi, get_varphi_d, get_rel_search_norm, get_barrier_term,
     get_convergence_values, get_line_search_values, get_trial_values, get_quality_steps, get_quality_compl,
-    get_unscaled_values
+    get_unscaled_values,
+    _copy_meta!, _check_structure, _update_bounds!, _check_bounds, _user_model, _zero_free_multipliers!
 import NLPModels: AbstractNLPModel, get_x0, obj
 import Printf: @sprintf
 

@@ -222,8 +222,8 @@ s\\_max                        | 100.0                | scaling threshold for KK
 __NLP options__||
 ||
 kappa\\_d                      | 1e-5                 | weight for linear damping term
-fixed\\_variable\\_treatment   | [`MakeParameter`](@ref) | treatment for the fixed variables (`MakeParameter` or `RelaxBound`)
-equality\\_treatment           | [`EnforceEquality`](@ref) | treatment for the equality constraints (`EnforceEquality` or `RelaxEquality`)
+fixed\\_variable\\_treatment   | [`MakeParameter`](@ref) | treatment for the fixed variables (`MakeParameter`, `RelaxBound` or `HoldFixed`)
+equality\\_treatment           | [`EnforceEquality`](@ref) | treatment for the equality constraints (`EnforceEquality`, `RelaxEquality` or `HoldEquality`)
 bound\\_relax\\_factor         | 1e-8                 | factor for initial relaxation of bounds
 jacobian\\_constant            | false                | set to true if the constraints are linear.
 hessian\\_constant             | false                | set to true if the problem is linear or quadratic
@@ -446,7 +446,7 @@ function MadNLPOptions{T}(
     dense_callback = is_dense_callback(nlp),
     callback = dense_callback ? DenseCallback : SparseCallback,
     kkt_system = dense_callback ? DenseCondensedKKTSystem : preset_kkt_system(preset),
-    linear_solver = (dense_callback || kkt_system <: AbstractDenseKKTSystem) ? default_dense_solver(nlp) :
+    linear_solver = (dense_callback || is_dense_kkt(kkt_system)) ? default_dense_solver(nlp) :
         preset <: Union{ShiftedPreset, CondensedPreset} && kkt_system <: Union{SparseKKTSystem, SparseCondensedKKTSystem} ? shifted_sparse_solver(nlp) : default_sparse_solver(nlp),
     tol = get_tolerance(T,kkt_system)
 ) where {T}
@@ -467,7 +467,7 @@ function options_with_preset(::Type{T}, preset, tol, callback, kkt_system, linea
 end
 
 function check_option_sanity(options)
-    is_kkt_dense = options.kkt_system <: AbstractDenseKKTSystem || options.kkt_system <: SchurComplementKKTSystem
+    is_kkt_dense = is_dense_kkt(options.kkt_system) || options.kkt_system <: SchurComplementKKTSystem
     is_hess_approx_dense = options.hessian_approximation <: Union{BFGS, DampedBFGS}
     if !(options.feasibility_fallback_method in (:gradient, :gauss_newton))
         error("[options] feasibility_fallback_method must be :gradient or :gauss_newton.")

@@ -133,6 +133,157 @@ end
 const SubVector{Tv,VT, VI} = SubArray{Tv, 1, VT, Tuple{VI}, false}
 
 """
+    ActiveOneTo(count::Base.RefValue{Int})
+
+The range `1:count[]`, whose length follows `count`. A view `view(buffer, ActiveOneTo(count))` holds
+the first `count[]` entries of `buffer`, its active entries, whatever `count[]` was when the view was
+made: the bound index sets and the arrays sized by them change length within the capacity of their
+buffers, without allocating and without rebuilding the views that index with them. On a GPU, a
+kernel sees `Base.OneTo(count[])`.
+"""
+struct ActiveOneTo <: AbstractUnitRange{Int}
+    count::Base.RefValue{Int}
+end
+Base.first(::ActiveOneTo) = 1
+Base.last(r::ActiveOneTo) = r.count[]
+
+# A view of the active entries of a buffer
+const ActiveVector{T, VT} = SubArray{T, 1, VT, Tuple{ActiveOneTo}, true}
+
+"""
+    active_vector(buffer, count = Ref(length(buffer)))
+
+Return the view of the first `count[]` entries of `buffer`, whose length follows `count`.
+"""
+function active_vector(buffer::AbstractVector, count::Base.RefValue{Int} = Ref(length(buffer)))
+    # `SubArray` rather than `view`: on a GPU, `view` turns a contiguous range into an array of fixed length
+    return SubArray(buffer, (ActiveOneTo(count),))
+end
+
+# The copy that a view or a broadcast takes of indices that may share memory with its destination: of
+# the whole buffer, with the same count. The generic method for views is not inferred for
+# `ActiveOneTo`, which `juliac --trim` needs.
+Base.unaliascopy(v::ActiveVector{T, VT}) where {T, VT <: Array} = SubArray(copy(parent(v)), parentindices(v))
+
+"""
+    active_count(v::ActiveVector)
+
+Return the `Ref` that holds the number of active entries of `v`, shared by the views made with it.
+"""
+active_count(v::ActiveVector) = parentindices(v)[1].count
+
+"""
+    active_capacity(v::ActiveVector)
+
+Return the most entries `v` can hold: the length of its buffer.
+"""
+active_capacity(v::ActiveVector) = length(parent(v))
+
+"""
+    active_indices(ind, capacity = length(ind))
+
+Return an [`ActiveVector`](@ref) whose buffer has room for `capacity` indices, holding `ind`.
+"""
+function active_indices(ind::AbstractVector{Int}, capacity::Int = length(ind))
+    buffer = fill!(similar(ind, capacity), 0)
+    copyto!(buffer, 1, ind, 1, length(ind))
+    return active_vector(buffer, Ref(length(ind)))
+end
+
+"""
+    similar_active(::Type{VT}, ind::ActiveVector)
+
+Return an [`ActiveVector`](@ref) with a buffer of type `VT` and the capacity of `ind`, whose
+length follows that of `ind`: an array sized by the bound index set `ind`.
+"""
+similar_active(::Type{VT}, ind::ActiveVector) where {VT} = active_vector(VT(undef, active_capacity(ind)), active_count(ind))
+
+"""
+    refill_active!(ind::ActiveVector, masks...; split = nothing)
+
+Refill the index set `ind` with the positions at which the masks are `true`, mask after mask:
+the positions in a mask are shifted by the lengths of the masks before it, as in the
+concatenation of the masks. A mask is a vector of `Bool`s or a lazy broadcast. The positions must
+fit in the capacity of `ind`. If `split` is a `Ref`, it is set to the number of positions found in
+the first mask. On the CPU, `refill_active!` does not allocate.
+"""
+function refill_active!(ind::ActiveVector, mask, masks...; split = nothing)
+    buffer = parent(ind)
+    k = offset = 0
+    for (j, mask) in enumerate((mask, masks...))
+        found = findall(Broadcast.materialize(mask))
+        nfound = length(found)
+        k + nfound <= length(buffer) || throw(ArgumentError("refill_active!: more positions than the capacity $(length(buffer))"))
+        view(buffer, (k + 1):(k + nfound)) .= found .+ offset
+        k += nfound
+        offset += length(mask)
+        j == 1 && split !== nothing && (split[] = k)
+    end
+    active_count(ind)[] = k
+    return ind
+end
+function refill_active!(ind::ActiveVector{Int, Vector{Int}}, mask, masks...; split = nothing)
+    k = _refill!(parent(ind), 0, 0, mask)
+    split === nothing || (split[] = k)
+    active_count(ind)[] = _refill!(parent(ind), k, length(mask), masks...)
+    return ind
+end
+_refill!(buffer, k, offset) = k
+function _refill!(buffer, k, offset, mask, masks...)
+    for i in eachindex(mask)
+        if @inbounds mask[i]
+            k < length(buffer) || throw(ArgumentError("refill_active!: more positions than the capacity $(length(buffer))"))
+            @inbounds buffer[k += 1] = i + offset
+        end
+    end
+    return _refill!(buffer, k, offset + length(mask), masks...)
+end
+
+"""
+    ActiveRefills(template, len)
+
+Refills of index sets, by `refill_active!(refills, ind, masks...; split)`, whose counts are known
+once [`finish_refills!`](@ref) is called: on a GPU, read together in one transfer rather than one
+per index set; on the CPU, each refill is done at once. `len` bounds the total length of the masks
+of a refill, and `template` gives the array type.
+"""
+struct ActiveRefills{VI}
+    blocks::VI    # per block of positions, the number found, then the number in the blocks before
+    found::VI     # per refill, the number of positions found, and of those in the first mask
+    host::Vector{Int}
+    # per refill, the count and the capacity of its index set, and where its split goes
+    counts::Vector{Base.RefValue{Int}}
+    capacities::Vector{Int}
+    splits::Vector{Base.RefValue{Int}}
+    nowhere::Base.RefValue{Int}  # the split of a refill without one
+    pending::Base.RefValue{Int}
+end
+# The most refills between two `finish_refills!`, and the positions per block on a GPU
+const _MAX_REFILLS = 8
+const _REFILL_BLOCK = 256
+function ActiveRefills(template::AbstractVector, len::Int)
+    blocks = fill!(similar(template, Int, cld(len, _REFILL_BLOCK) + 1), 0)
+    found = fill!(similar(template, Int, 2 * _MAX_REFILLS), 0)
+    nowhere = Ref(0)
+    return ActiveRefills(
+        blocks, found, zeros(Int, 2 * _MAX_REFILLS),
+        fill(nowhere, _MAX_REFILLS), zeros(Int, _MAX_REFILLS), fill(nowhere, _MAX_REFILLS), nowhere, Ref(0),
+    )
+end
+
+refill_active!(::ActiveRefills, ind::ActiveVector, masks...; split = nothing) = refill_active!(ind, masks...; split)
+
+"""
+    finish_refills!(refills::ActiveRefills)
+
+Set the counts of the index sets refilled with `refills` since the last call.
+"""
+finish_refills!(::ActiveRefills) = nothing
+
+# An index set with room for `capacity` indices, none of them active
+empty_active(template, capacity) = active_vector(fill!(similar(template, Int, capacity), 0), Ref(0))
+
+"""
     AbstractTimer
 
 Accumulates the time spent in a code region into a `Float64` field of
@@ -148,6 +299,13 @@ abstract type AbstractTimer end
 
 # seconds on the monotonic clock
 _now() = 1.0e-9 * time_ns()
+
+# Copy every field of `src` into `dst`, of the same mutable type: `dst` takes `src`'s state in place.
+# Generated, so that every field access is static.
+@generated function _copyto_fields!(dst::T, src::T) where {T}
+    copies = [:(setfield!(dst, $(QuoteNode(f)), getfield(src, $(QuoteNode(f))))) for f in fieldnames(T)]
+    return :($(copies...); dst)
+end
 
 """
     WallTimer <: AbstractTimer
@@ -322,6 +480,11 @@ end
     unsuccessful_iterate::Int = 0
     restoration_fail_count::Int = 0
 end
+
+# In place, since the iterator (`RichardsonIterator`, `KrylovState`) and the `LinearSolverBarrier`
+# (`attach_counters!`) hold this object; the timer, chosen by array type at construction, is kept.
+reset!(cnt::MadNLPCounters; start_time = _now()) =
+    _copyto_fields!(cnt, MadNLPCounters(; start_time, timer = cnt.timer, phases = empty!(cnt.phases)))
 
 """
     timing_callbacks(solver::AbstractMadNLPSolver; ntrials=10)
