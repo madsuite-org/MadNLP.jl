@@ -222,8 +222,8 @@ s\\_max                        | 100.0                | scaling threshold for KK
 __NLP options__||
 ||
 kappa\\_d                      | 1e-5                 | weight for linear damping term
-fixed\\_variable\\_treatment   | [`MakeParameter`](@ref) | treatment for the fixed variables (`MakeParameter` or `RelaxBound`)
-equality\\_treatment           | [`EnforceEquality`](@ref) | treatment for the equality constraints (`EnforceEquality` or `RelaxEquality`)
+fixed\\_variable\\_treatment   | [`MakeParameter`](@ref) | treatment for the fixed variables (`MakeParameter`, `RelaxBound` or `HoldFixed`)
+equality\\_treatment           | [`EnforceEquality`](@ref) | treatment for the equality constraints (`EnforceEquality`, `RelaxEquality` or `HoldEquality`)
 bound\\_relax\\_factor         | 1e-8                 | factor for initial relaxation of bounds
 jacobian\\_constant            | false                | set to true if the constraints are linear.
 hessian\\_constant             | false                | set to true if the problem is linear or quadratic

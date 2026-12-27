@@ -15,6 +15,9 @@ const PUBLIC_NAMES = (
     # KKT vectors
     :AbstractKKTVector, :dual, :dual_lb, :dual_ub, :full, :primal, :primal_dual,
     :PrimalVector, :slack, :UnreducedKKTVector, :variable,
+    # Active bound index sets and the arrays sized by them
+    :ActiveOneTo, :ActiveVector, :active_capacity, :active_count, :active_indices, :active_vector,
+    :similar_active, :get_nlb, :get_nub,
     # Callbacks
     :AbstractCallback, :AbstractEqualityTreatment, :AbstractFixedVariableTreatment,
     :AbstractUserCallback, :create_array, :create_callback, :create_sparse_fixed_handler,
@@ -24,14 +27,16 @@ const PUBLIC_NAMES = (
     :eval_lag_hess_wrapper!, :hess_sparsity_callback!, :initialize!,
     :jac_sparsity_callback!, :MakeParameter, :n_constraints, :n_variables,
     :NoFixedVariables, :NoUserCallback, :parse_indexes, :RelaxBound, :RelaxEquality,
-    :set_con_scale_sparse!, :set_jac_scale_sparse!, :set_obj_scale!, :set_scaling!,
+    :HoldFixed, :HoldEquality, :hold_diagonal!, :hold_steps!, :holds_variables, :holds_slacks,
+    :couple_slacks!, :refill_active!, :empty_active, :ActiveRefills, :finish_refills!,
+    :set_con_scale_sparse!, :set_jac_scale_sparse!, :set_obj_scale!, :compute_scaling!, :apply_scaling!, :unit_scaling!,
     :SparseCallback, :treat_equality_initialize!, :treat_fixed_variable_initialize!,
     :unpack_cons!, :unpack_x!, :unpack_y!, :unpack_z!, :update_z!,
     # Linear solvers
     :AbstractIterator, :AbstractLinearSolver, :BUNCHKAUFMAN, :default_options, :EVD,
     :factorize!, :factorize_wrapper!, :inertia, :introduce, :is_supported, :LapackOptions,
     :LDLSolver, :LinearFactorization, :LinearSolverException, :LU, :MumpsSolver, :QR,
-    :RichardsonIterator, :set_block_structure!, :solve_linear_system!, :SolveException,
+    :reset!, :RichardsonIterator, :set_block_structure!, :solve_linear_system!, :SolveException,
     :GesddWorkspace, :gesdd!,
     :SyevdWorkspace, :syevd!,
     :SyevrWorkspace, :syevr!,

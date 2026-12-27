@@ -12,10 +12,10 @@ struct SparseKKTSystem{T, VT, MT, QN, LS, VI, VI32, OPS} <: AbstractReducedKKTSy
     reg::VT
     pr_diag::VT
     du_diag::VT
-    l_diag::VT
-    u_diag::VT
-    l_lower::VT
-    u_lower::VT
+    l_diag::ActiveVector{T, VT}
+    u_diag::ActiveVector{T, VT}
+    l_lower::ActiveVector{T, VT}
+    u_lower::ActiveVector{T, VT}
     # Augmented system
     aug_raw::SparseMatrixCOO{T, Int32, VT, VI32}
     aug_com::MT
@@ -32,8 +32,8 @@ struct SparseKKTSystem{T, VT, MT, QN, LS, VI, VI32, OPS} <: AbstractReducedKKTSy
     linear_solver::LS
     # Info
     ind_ineq::VI
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
     # operators for the products with hess_com and jac_com
     ops::OPS
 end
@@ -103,10 +103,10 @@ function _sparse_augmented_data(
     du_diag = _madnlp_unsafe_wrap(V, m, n_jac + n_slack + n_hess + n_tot + 1)
 
     reg = VT(undef, n_tot)
-    l_diag = VT(undef, nlb)
-    u_diag = VT(undef, nub)
-    l_lower = VT(undef, nlb)
-    u_lower = VT(undef, nub)
+    l_diag = similar_active(VT, cb.ind_lb)
+    u_diag = similar_active(VT, cb.ind_ub)
+    l_lower = similar_active(VT, cb.ind_lb)
+    u_lower = similar_active(VT, cb.ind_ub)
 
     hess = _madnlp_unsafe_wrap(V, n_hess, n_tot + 1)
     jac = _madnlp_unsafe_wrap(V, n_jac + n_slack, n_hess + n_tot + 1)

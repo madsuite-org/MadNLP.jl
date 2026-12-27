@@ -37,10 +37,10 @@ struct ScaledSparseKKTSystem{T, VT, MT, QN, LS, VI, VI32} <: AbstractReducedKKTS
     reg::VT
     pr_diag::VT
     du_diag::VT
-    l_diag::VT
-    u_diag::VT
-    l_lower::VT
-    u_lower::VT
+    l_diag::ActiveVector{T, VT}
+    u_diag::ActiveVector{T, VT}
+    l_lower::ActiveVector{T, VT}
+    u_lower::ActiveVector{T, VT}
     scaling_factor::VT
     buffer1::VT
     buffer2::VT
@@ -61,8 +61,8 @@ struct ScaledSparseKKTSystem{T, VT, MT, QN, LS, VI, VI32} <: AbstractReducedKKTS
     linear_solver::LS
     # Info
     ind_ineq::VI
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
 end
 
 # Build KKT system directly from SparseCallback
@@ -98,9 +98,8 @@ function jtprod!(y::AbstractVector, kkt::ScaledSparseKKTSystem, x::AbstractVecto
     mul!(y, kkt.jac_com', x)
 end
 
-function compress_jacobian!(kkt::ScaledSparseKKTSystem{T}) where T
-    ns = length(kkt.ind_ineq)
-    kkt.jac[end-ns+1:end] .= -one(T)
+function compress_jacobian!(kkt::ScaledSparseKKTSystem, keep_slacks = nothing)
+    couple_slacks!(kkt.jac, length(kkt.ind_ineq), keep_slacks)
     transfer!(kkt.jac_com, kkt.jac_raw, kkt.jac_csc_map)
 end
 

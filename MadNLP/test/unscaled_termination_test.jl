@@ -24,18 +24,19 @@ function NLPModels.hess_coord!(m::ScaledCircleModel, x::AbstractVector, y::Abstr
     return H
 end
 
-@testset "Termination checks the unscaled problem" begin
+@testset "Termination checks the unscaled problem, $equality_treatment" for equality_treatment in (MadNLP.EnforceEquality, MadNLP.HoldEquality)
     # The constraint row is scaled by 100 / 6e6, so a loose scaled tolerance stops the solve
     # with an unscaled violation far above constr_viol_tol unless the unscaled test holds it.
     nlp = ScaledCircleModel()
     viol(stats) = abs(NLPModels.cons(nlp, stats.solution)[1])
 
     stats_scaled_only = madnlp(nlp; tol = 1e-1, constr_viol_tol = Inf, dual_inf_tol = Inf,
-        compl_inf_tol = Inf, print_level = MadNLP.ERROR)
+        compl_inf_tol = Inf, equality_treatment, print_level = MadNLP.ERROR
+    )
     @test stats_scaled_only.status == MadNLP.SOLVE_SUCCEEDED
     @test viol(stats_scaled_only) > 1e-4
 
-    stats = madnlp(nlp; tol = 1e-1, print_level = MadNLP.ERROR)
+    stats = madnlp(nlp; tol = 1.0e-1, equality_treatment, print_level = MadNLP.ERROR)
     @test stats.status == MadNLP.SOLVE_SUCCEEDED
     @test viol(stats) <= 1e-4
     @test stats.iter > stats_scaled_only.iter
@@ -58,5 +59,13 @@ end
     g = c[ind_ineq] .+ x[(nvar + 1):n]
     bv = max.(xl[(nvar + 1):n] .- g, g .- xu[(nvar + 1):n], 0)
     @test any(>(0), bv)
+    @test v.constr_viol ≈ max(maximum(abs.(c[ind_eq]) ./ con_scale[ind_eq]), maximum(bv ./ con_scale[ind_ineq]))
+    # slacks held at the right-hand side of their row: |c|, without bounds
+    keep = [isodd(k) ? 1.0 : 0.0 for k in 1:ns]
+    held = findall(iszero, keep)
+    xl[nvar .+ held] .= -Inf
+    xu[nvar .+ held] .= Inf
+    bv[held] .= abs.(c[ind_ineq[held]])
+    v = MadNLP.MadCore.get_unscaled_values(f, zl, zu, jacl, c, x, xl, xu, ind_eq, ind_ineq, con_scale, nvar, keep)
     @test v.constr_viol ≈ max(maximum(abs.(c[ind_eq]) ./ con_scale[ind_eq]), maximum(bv ./ con_scale[ind_ineq]))
 end

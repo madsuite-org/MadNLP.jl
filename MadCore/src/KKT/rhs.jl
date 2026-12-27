@@ -94,21 +94,24 @@ struct UnreducedKKTVector{T, VT<:AbstractVector{T}, VI} <: AbstractKKTVector{T, 
     xp_lr::SubVector{T, VT, VI}
     xp_ur::SubVector{T, VT, VI}
     xl::VT # unsafe view
-    xzl::VT # unsafe view
-    xzu::VT # unsafe view
+    xzl::ActiveVector{T, VT} # active entries of an unsafe view
+    xzu::ActiveVector{T, VT} # active entries of an unsafe view
 end
 
+# The duals of the bounds take as much room as the bound index sets can hold; the entries past their
+# active ones stay zero.
 function UnreducedKKTVector(
-    ::Type{VT}, n::Int, m::Int, nlb::Int, nub::Int, ind_lb, ind_ub
+        ::Type{VT}, n::Int, m::Int, ind_lb::ActiveVector, ind_ub::ActiveVector
 ) where {T, VT <: AbstractVector{T}}
+    nlb, nub = active_capacity(ind_lb), active_capacity(ind_ub)
     values = VT(undef,n+m+nlb+nub)
     fill!(values, zero(T))
     # Wrap directly array x to avoid dealing with views
     x = _madnlp_unsafe_wrap(values, n + m) # Primal-Dual
     xp = _madnlp_unsafe_wrap(values, n) # Primal
     xl = _madnlp_unsafe_wrap(values, m, n + 1) # Dual
-    xzl = _madnlp_unsafe_wrap(values, nlb, n + m + 1) # Lower bound
-    xzu = _madnlp_unsafe_wrap(values, nub, n + m + nlb + 1) # Upper bound
+    xzl = active_vector(_madnlp_unsafe_wrap(values, nlb, n + m + 1), active_count(ind_lb)) # Lower bound
+    xzu = active_vector(_madnlp_unsafe_wrap(values, nub, n + m + nlb + 1), active_count(ind_ub)) # Upper bound
 
     xp_lr = @inbounds(view(xp, ind_lb))
     xp_ur = @inbounds(view(xp, ind_ub))
@@ -117,27 +120,11 @@ function UnreducedKKTVector(
 end
 
 function UnreducedKKTVector(kkt::AbstractKKTSystem{T, VT}) where {T, VT}
-    return UnreducedKKTVector(
-        VT,
-        length(kkt.pr_diag),
-        length(kkt.du_diag),
-        length(kkt.l_diag),
-        length(kkt.u_diag),
-        kkt.ind_lb,
-        kkt.ind_ub,
-    )
+    return UnreducedKKTVector(VT, length(kkt.pr_diag), length(kkt.du_diag), kkt.ind_lb, kkt.ind_ub)
 end
 
 function Base.copy(rhs::UnreducedKKTVector{T, VT}) where {T, VT}
-    new_rhs = UnreducedKKTVector(
-        VT,
-        length(rhs.xp),
-        length(rhs.xl),
-        length(rhs.xzl),
-        length(rhs.xzu),
-        rhs.xp_lr.indices[1],
-        rhs.xp_ur.indices[1],
-    )
+    new_rhs = UnreducedKKTVector(VT, length(rhs.xp), length(rhs.xl), rhs.xp_lr.indices[1], rhs.xp_ur.indices[1])
     copyto!(full(new_rhs), full(rhs))
     return new_rhs
 end

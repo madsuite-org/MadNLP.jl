@@ -54,10 +54,11 @@ function AccelerateState(tril::SparseMatrixCSC{T, Ti}; opt = AccelerateOptions()
     # written later, and istril would skip the stored zeros)
     all(j -> all(>=(j), view(rowvals(tril), nzrange(tril, j))), axes(tril, 2)) ||
         throw(ArgumentError("AccelerateSolver needs a lower-triangular matrix"))
-    # copy_values = false: libSparse reads the values of tril, so factorize! copies nothing
-    matrix = AA.AASparseMatrix(Symmetric(tril, :L); copy_values = false)
-    return AccelerateState{T, Ti}(tril, AA.AAFactorization(matrix), UInt8[], opt.accelerate_pivtol, opt, logger)
+    return AccelerateState{T, Ti}(tril, _unfactored(tril), UInt8[], opt.accelerate_pivtol, opt, logger)
 end
+
+# copy_values = false: libSparse reads the values of tril, so factorize! copies nothing
+_unfactored(tril) = AA.AAFactorization(AA.AASparseMatrix(Symmetric(tril, :L); copy_values = false))
 
 # the ordering of the first factorization: the user's pivot order, or accelerate_order
 _ordering(opt::AccelerateOptions) = opt.accelerate_user_perm === nothing ?
@@ -112,6 +113,14 @@ function improve!(M::AccelerateState)
     M.pivtol = min(M.opt.accelerate_pivtolmax, M.pivtol == 0 ? 1.0e-4 : M.pivtol^0.75)
     @debug(M.logger, "improved quality: pivtol = $(M.pivtol)")
     return true
+end
+
+# Undo improve!: the next refactorization applies the first pivot threshold again. With
+# reanalyze, the next factorization is a first one, symbolic and numeric.
+function reset!(M::AccelerateState; reanalyze::Bool = false)
+    M.pivtol = M.opt.accelerate_pivtol
+    reanalyze && (M.fact = _unfactored(M.tril))
+    return M
 end
 
 introduce(M::AccelerateState) = "Apple Accelerate ($(M.opt.accelerate_factorization))"

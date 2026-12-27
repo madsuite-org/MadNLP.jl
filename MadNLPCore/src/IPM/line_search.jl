@@ -21,11 +21,12 @@ function reset_slacks!(solver::AbstractMadNLPSolver{T}) where {T}
     ws .= zero(T)
     norm(w, Inf) > tol && return
 
-    # inequality rows, at g(x) = c + s
-    ws .= bound_violation.(cs .+ xs, xl, xu)
+    # rows with a slack, at g(x) = c + s
+    slack_row_violation!(ws, cs, xs, xl, xu, get_cb(solver))
     norm(ws, Inf) > tol && return
 
     ws .= ifelse.(((cs .> 0) .& isinf.(xu)) .| ((cs .< 0) .& isinf.(xl)), cs, zero(T))
+    hold_steps!(ws, get_cb(solver))   # the held slacks, without bounds, stay
     xs .+= ws
     cs .-= ws
     return

@@ -6,6 +6,7 @@ const FILTER_FIELDS = (:theta_min, :theta_max, :ftype, :filter, :RR, :watchdog)
 # The diagonal of the KKT system from the iterate and the regularization options of the solver
 function set_aug_diagonal!(kkt::AbstractKKTSystem{T}, solver::AbstractMadNLPSolver{T}) where T
     fill!(kkt.reg, get_opt(solver).default_primal_regularization)
+    hold_diagonal!(kkt.reg, get_cb(solver))
     fill!(kkt.du_diag, -get_opt(solver).default_dual_regularization)
     kkt.l_diag .= get_xl_r(solver) .- get_x_lr(solver)   # (Xˡ - X)
     kkt.u_diag .= get_x_ur(solver) .- get_xu_r(solver)   # (X - Xᵘ)
@@ -18,6 +19,7 @@ end
 
 function set_aug_diagonal!(kkt::ScaledSparseKKTSystem{T}, solver::AbstractMadNLPSolver{T}) where T
     fill!(kkt.reg, get_opt(solver).default_primal_regularization)
+    hold_diagonal!(kkt.reg, get_cb(solver))
     fill!(kkt.du_diag, -get_opt(solver).default_dual_regularization)
     # Ensure l_diag and u_diag have only non negative entries
     kkt.l_diag .= get_x_lr(solver) .- get_xl_r(solver)   # (X - Xˡ)
@@ -33,12 +35,28 @@ get_inf_barrier(solver::AbstractMadNLPSolver) = max(get_inf_pr(solver),get_inf_d
 bound_violation(g, l, u) = max(l - g, g - u, zero(g))
 
 """
+    slack_row_violation!(w, c, s, xl, xu, cb)
+
+Violation `w` of the constraints of the rows with a slack, at g(x) = c + s (c the slack residual,
+s, xl and xu the slacks and their bounds): of the slack bounds, l ≤ g(x) ≤ u. A slack held by
+[`HoldEquality`](@ref) has no bounds, but is held at the right-hand side b of its constraint
+g(x) = b, so its violation is |g(x) − s| = |c|.
+"""
+function slack_row_violation!(w, c, s, xl, xu, cb)
+    w .= bound_violation.(c .+ s, xl, xu)
+    return _held_row_violation!(w, c, MadCore._keep_slacks(cb))
+end
+_held_row_violation!(w, c, ::Nothing) = w
+_held_row_violation!(w, c, keep) = (w .= ifelse.(iszero.(keep), abs.(c), w); w)
+
+"""
     get_inf_pr_orig(solver)
 
-Primal infeasibility for the termination test. On equality rows it is |c|. On an inequality row
+Primal infeasibility for the termination test. On equality rows it is |c|. On a row with a slack
 it is the larger of two quantities.
-- The violation of the slack bounds by g(x) = c + s. Those bounds are the constraint bounds
-  after scaling and the `bound_relax_factor` relaxation.
+- The violation of the constraint by g(x) = c + s ([`slack_row_violation!`](@ref)): of the slack
+  bounds, which are the constraint bounds after scaling and the `bound_relax_factor` relaxation,
+  and for a slack held by `HoldEquality`, |c|.
 - The slack residual |c| weighted by the row's multiplier, |y| |c|.
 A slack that lags g(x) inside the bounds therefore counts only as far as its multiplier makes it
 matter. In particular, a slack held at its bound with a nonzero multiplier, while g(x) is inside,
@@ -51,11 +69,9 @@ function get_inf_pr_orig(solver::AbstractMadNLPSolver{T}) where {T}
     copyto!(buf, get_c(solver))
     c = @inbounds(view(get_c(solver), ind_ineq))
     y = @inbounds(view(get_y(solver), ind_ineq))
-    s = slack(get_x(solver))
-    @inbounds(view(buf, ind_ineq)) .= max.(
-        bound_violation.(c .+ s, slack(get_xl(solver)), slack(get_xu(solver))),
-        abs.(y) .* abs.(c),
-    )
+    w = @inbounds(view(buf, ind_ineq))
+    slack_row_violation!(w, c, slack(get_x(solver)), slack(get_xl(solver)), slack(get_xu(solver)), get_cb(solver))
+    w .= max.(w, abs.(y) .* abs.(c))
     return norm(buf, Inf)
 end
 # The convergence test uses this measure in place of the slack residual; the filter and the
@@ -125,6 +141,7 @@ function set_aug_RR!(kkt::AbstractKKTSystem, solver::AbstractMadNLPSolver, RR::R
     zl = full(get_zl(solver))
     zu = full(get_zu(solver))
     kkt.reg .= get_opt(solver).default_primal_regularization .+ RR.zeta .* RR.D_R .^ 2
+    hold_diagonal!(kkt.reg, get_cb(solver))
     kkt.du_diag .= .- get_opt(solver).default_dual_regularization .- RR.pp ./ RR.zp .- RR.nn ./ RR.zn
     copyto!(kkt.l_lower, get_zl_r(solver))
     copyto!(kkt.u_lower, get_zu_r(solver))
@@ -142,6 +159,7 @@ function set_aug_RR!(kkt::ScaledSparseKKTSystem, solver::AbstractMadNLPSolver, R
     zl = full(get_zl(solver))
     zu = full(get_zu(solver))
     kkt.reg .= get_opt(solver).default_primal_regularization .+ RR.zeta .* RR.D_R .^ 2
+    hold_diagonal!(kkt.reg, get_cb(solver))
     kkt.du_diag .= .- get_opt(solver).default_dual_regularization .- RR.pp ./ RR.zp .- RR.nn ./ RR.zn
     copyto!(kkt.l_lower, get_zl_r(solver))
     copyto!(kkt.u_lower, get_zu_r(solver))

@@ -8,11 +8,15 @@
 # solver with a different layout overloads the getters it needs, and a solver with more
 # fields generates their accessors itself.
 const SOLVER_FIELDS = (
-    :nlp, :cb, :kkt, :opt, :cnt, :logger, :n, :m, :nlb, :nub, :x, :y, :zl, :zu, :xl,
+    :nlp, :cb, :kkt, :opt, :cnt, :logger, :n, :m, :x, :y, :zl, :zu, :xl,
     :xu, :obj_val, :f, :c, :jacl, :d, :p, :_w1, :_w2, :rhs, :ind_ineq, :ind_fixed,
     :ind_llb, :ind_uub, :x_lr, :x_ur, :xl_r, :xu_r, :zl_r, :zu_r, :dx_lr, :dx_ur,
     :inf_pr, :inf_du, :inf_compl, :mu, :del_w, :del_c, :status,
 )
+
+# The numbers of active lower and upper bounds
+get_nlb(solver::AbstractMadNLPSolver) = length(get_x_lr(solver))
+get_nub(solver::AbstractMadNLPSolver) = length(get_x_ur(solver))
 
 """
     define_solver_accessors(mod::Module, S::Type, fields)

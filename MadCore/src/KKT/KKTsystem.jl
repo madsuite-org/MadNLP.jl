@@ -239,6 +239,20 @@ function initialize!(kkt::AbstractKKTSystem{T}) where T
     return
 end
 
+"""
+    reset!(kkt::AbstractKKTSystem; reanalyze = false) -> kkt
+
+Reset what `kkt` carries over between solves, as in a new KKT system: its linear solver, with
+`reset!(linear_solver; reanalyze)`, and its quasi-Newton approximation, with `reset!(qn)`. A KKT
+system with other such state extends this method (e.g. `SparseCondensedKKTSystem`, for its equality
+shift). It does not check the structure; `reset!(solver)` does.
+"""
+function reset!(kkt::AbstractKKTSystem; reanalyze::Bool = false)
+    reset!(kkt.linear_solver; reanalyze)
+    reset!(kkt.quasi_newton)
+    return kkt
+end
+
 function factorize_kkt!(kkt::AbstractKKTSystem)
     return factorize!(kkt.linear_solver)
 end
@@ -359,3 +373,17 @@ struct KKTOperators{H, HT, J, JT}
     jac::J
     jac_t::JT
 end
+
+"""
+    holds_variables(kkt_system::Type)
+    holds_slacks(kkt_system::Type)
+
+Whether the KKT systems of type `kkt_system` can hold variables at their values, as under
+[`HoldFixed`](@ref), or slacks, as under [`HoldEquality`](@ref): with zero rows and columns but
+the diagonal, set by [`hold_diagonal!`](@ref), and for a slack, a zero coupling with its
+constraint, set by [`couple_slacks!`](@ref).
+"""
+holds_variables(::Type) = false
+holds_slacks(::Type) = false
+holds_variables(::Type{<:Union{SparseKKTSystem, ScaledSparseKKTSystem, SparseUnreducedKKTSystem, SparseCondensedKKTSystem, DenseKKTSystem, DenseCondensedKKTSystem, SchurComplementKKTSystem}}) = true
+holds_slacks(::Type{<:Union{SparseKKTSystem, ScaledSparseKKTSystem, SparseUnreducedKKTSystem}}) = true

@@ -99,10 +99,10 @@ struct SchurComplementKKTSystem{
     reg::VT                         # n_total + n_ineq
     pr_diag::VT                     # n_total + n_ineq
     du_diag::VT                     # m_total
-    l_diag::VT                      # nlb
-    u_diag::VT                      # nub
-    l_lower::VT                     # nlb
-    u_lower::VT                     # nub
+    l_diag::ActiveVector{T, VT}     # nlb
+    u_diag::ActiveVector{T, VT}     # nub
+    l_lower::ActiveVector{T, VT}    # nlb
+    u_lower::ActiveVector{T, VT}    # nub
 
     # Two-stage dimensions
     ns::Int
@@ -144,8 +144,8 @@ struct SchurComplementKKTSystem{
     ind_eq::VI
     n_ineq::Int
     ind_ineq::VI
-    ind_lb::VI
-    ind_ub::VI
+    ind_lb::ActiveVector{Int, VI}
+    ind_ub::ActiveVector{Int, VI}
 
     # Solvers
     scenario_solvers::Vector{LS2}
@@ -841,10 +841,10 @@ function create_kkt_system(
     reg     = VT(undef, n + ns_ineq)
     pr_diag = VT(undef, n + ns_ineq)
     du_diag = VT(undef, m)
-    l_diag  = fill!(VT(undef, nlb), one(T))
-    u_diag  = fill!(VT(undef, nub), one(T))
-    l_lower = fill!(VT(undef, nlb), zero(T))
-    u_lower = fill!(VT(undef, nub), zero(T))
+    l_diag = fill!(similar_active(VT, cb.ind_lb), one(T))
+    u_diag = fill!(similar_active(VT, cb.ind_ub), one(T))
+    l_lower = fill!(similar_active(VT, cb.ind_lb), zero(T))
+    u_lower = fill!(similar_active(VT, cb.ind_ub), zero(T))
 
     # --- Buffers ---
     diag_buffer = VT(undef, ns_ineq)
@@ -896,6 +896,20 @@ function get_slack_regularization(kkt::SchurComplementKKTSystem)
     n = num_variables(kkt)
     ns_ineq = kkt.n_ineq
     return view(kkt.pr_diag, n+1:n+ns_ineq)
+end
+
+function initialize!(kkt::SchurComplementKKTSystem{T}) where {T}
+    @invoke initialize!(kkt::AbstractKKTSystem)
+    fill!(nonzeros(kkt.hess_csc), zero(T)) # so that mul! in the initial primal-dual solve has no effect
+    return
+end
+
+function reset!(kkt::SchurComplementKKTSystem; reanalyze::Bool = false)
+    @invoke reset!(kkt::AbstractKKTSystem; reanalyze)
+    for scenario_solver in kkt.scenario_solvers
+        reset!(scenario_solver; reanalyze)
+    end
+    return kkt
 end
 
 function is_inertia_correct(kkt::SchurComplementKKTSystem, num_pos, num_zero, num_neg)
