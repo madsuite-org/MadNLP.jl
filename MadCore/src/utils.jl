@@ -149,6 +149,13 @@ abstract type AbstractTimer end
 # seconds on the monotonic clock
 _now() = 1.0e-9 * time_ns()
 
+# Copy every field of `src` into `dst`, of the same mutable type: `dst` takes `src`'s state in place.
+# Generated, so that every field access is static.
+@generated function _copyto_fields!(dst::T, src::T) where {T}
+    copies = [:(setfield!(dst, $(QuoteNode(f)), getfield(src, $(QuoteNode(f))))) for f in fieldnames(T)]
+    return :($(copies...); dst)
+end
+
 """
     WallTimer <: AbstractTimer
 
@@ -322,6 +329,11 @@ end
     unsuccessful_iterate::Int = 0
     restoration_fail_count::Int = 0
 end
+
+# In place, since the iterator (`RichardsonIterator`, `KrylovState`) and the `LinearSolverBarrier`
+# (`attach_counters!`) hold this object; the timer, chosen by array type at construction, is kept.
+reset!(cnt::MadNLPCounters; start_time = _now()) =
+    _copyto_fields!(cnt, MadNLPCounters(; start_time, timer = cnt.timer, phases = empty!(cnt.phases)))
 
 """
     timing_callbacks(solver::AbstractMadNLPSolver; ntrials=10)

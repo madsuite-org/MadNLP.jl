@@ -133,6 +133,7 @@ function improve!(M::Ma86State)
     @debug(M.logger, "improved quality: pivtol = $(M.control.u)")
     return true
 end
+reset!(M::Ma86State; reanalyze::Bool = false) = (M.control.u = M.opt.ma86_u; M)
 introduce(::Ma86State) = "ma86 v$(HSL.HSL_MA86_version())"
 input_type(::Type{Ma86State}) = :csc
 default_options(::Type{Ma86State}) = Ma86Options()

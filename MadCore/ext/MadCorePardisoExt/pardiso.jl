@@ -38,6 +38,7 @@ mutable struct PardisoState{T, PS <: Pardiso.AbstractPardisoSolver, Opt} <: Abst
     ps::PS
     csc::SparseMatrixCSC{T, Int32}
     w::Vector{T}
+    reanalyze::Bool # the next factorize! redoes the analysis (reset!)
     opt::Opt
     logger::MadNLPLogger
 end
@@ -98,7 +99,7 @@ function PardisoMKLState(
     Pardiso.set_msglvl!(ps, opt.pardisomkl_msglvl == 0 ? Pardiso.MESSAGE_LEVEL_OFF : Pardiso.MESSAGE_LEVEL_ON)
     csc = SparseMatrixCSC{T, Int32}(csc)
     _set_user_perm!(ps, opt.pardiso_user_perm)
-    M = PardisoState(ps, csc, Vector{T}(undef, csc.n), opt, logger)
+    M = PardisoState(ps, csc, Vector{T}(undef, csc.n), false, opt, logger)
     return _analyze!(M)
 end
 
@@ -135,16 +136,18 @@ function PanuaPardisoState(
     Pardiso.set_msglvl!(ps, opt.pardiso_msglvl == 0 ? Pardiso.MESSAGE_LEVEL_OFF : Pardiso.MESSAGE_LEVEL_ON)
     csc = SparseMatrixCSC{T, Int32}(csc)
     _set_user_perm!(ps, opt.pardiso_user_perm)
-    M = PardisoState(ps, csc, Vector{T}(undef, csc.n), opt, logger)
+    M = PardisoState(ps, csc, Vector{T}(undef, csc.n), false, opt, logger)
     return _analyze!(M)
 end
 
 function factorize!(M::PardisoState{T}) where {T}
     _with_threads(M) do
-        _pardiso!(M, Pardiso.NUM_FACT, T[], M.w, FactorizationException())
-        # With perturbed pivots, compute the symbolic factorization again.
-        if Pardiso.get_iparm(M.ps, 14) != 0
+        M.reanalyze || _pardiso!(M, Pardiso.NUM_FACT, T[], M.w, FactorizationException())
+        # With perturbed pivots, or after `reset!(M; reanalyze = true)`, compute the symbolic
+        # factorization again.
+        if M.reanalyze || Pardiso.get_iparm(M.ps, 14) != 0
             _pardiso!(M, Pardiso.ANALYSIS_NUM_FACT, T[], M.w, FactorizationException())
+            M.reanalyze = false
         end
     end
     return M
@@ -172,6 +175,10 @@ function improve!(M::PardisoState)
     @debug(M.logger, "improve quality failed.")
     return false
 end
+
+# Pardiso's analysis reads the values (weighted matching), so `reanalyze` redoes it at the next
+# factorization.
+reset!(M::PardisoState; reanalyze::Bool = false) = (M.reanalyze |= reanalyze; M)
 
 introduce(::PardisoMKLState) = "pardiso-mkl"
 introduce(::PanuaPardisoState) = "pardiso"

@@ -150,6 +150,48 @@ using MadNLPTests
         @test result.status == MadNLP.SOLVE_SUCCEEDED
     end
 
+    @testset "reset! with cuDSS scenario solvers" begin
+        # The scenario analysis (nd = 2 right-hand sides), at construction or deferred, is redone after
+        # `reset!(solver; reanalyze = true)`. The batched scenario solvers have no deterministic mode,
+        # so the solves agree to a tolerance.
+        ns, nv, nd, nc = 3, 1, 2, 1
+        θ = [4.0, 6.0, 8.0]
+        nlp = build_twostage_qp(
+            CUDA.zeros(Float64, ns * nv + nd);
+            ns, nv, nd, nc,
+            hess_v = fill(2.0, nv, ns), hess_d = fill(2.0, nd),
+            g_v = reshape(-2 .* θ, nv, ns), g_d = fill(-2.0, nd),
+            A_v = fill(1.0, nc, nv, ns), A_d = fill(1.0, nc, nd, ns),
+            lcon = zeros(nc, ns), ucon = zeros(nc, ns),
+            lvar_v = fill(-100.0, nv, ns), uvar_v = fill(100.0, nv, ns),
+            lvar_d = fill(-100.0, nd), uvar_d = fill(100.0, nd),
+        )
+        for deferred in (false, true)
+            scenario_opt = MadNLP.default_options(CUDSSSolver)
+            scenario_opt.cudss_deferred_analysis = deferred
+            opts = schur_opts(; ns, nv, nd, nc)
+            opts[:schur_scenario_opt_linear_solver] = scenario_opt
+            solver = MadNLPSolver(
+                nlp;
+                callback = MadNLP.SparseCallback,
+                kkt_system = SchurComplementKKTSystem,
+                linear_solver = LapackCUDASolver,
+                kkt_options = opts,
+                print_level = MadNLP.ERROR,
+            )
+            scenario_solver = MadNLP.get_kkt(solver).scenario_solver
+            @test scenario_solver.analyzed == !deferred
+            result = MadNLP.solve!(solver)
+            @test result.status == MadNLP.SOLVE_SUCCEEDED && scenario_solver.analyzed
+            MadNLP.reset!(solver; reanalyze = true)
+            @test !scenario_solver.analyzed
+            again = MadNLP.solve!(solver)
+            @test abs(again.iter - result.iter) <= max(2, result.iter ÷ 5)
+            @test isapprox(Array(again.solution), Array(result.solution); rtol = 1.0e-6) &&
+                isapprox(Array(again.multipliers), Array(result.multipliers); rtol = 1.0e-6)
+        end
+    end
+
     @testset "Known solution with inactive constraints" begin
         ns, nv, nd, nc = 2, 1, 1, 1
         θ = [3.0, 7.0]

@@ -63,6 +63,14 @@ function restore_watchdog_iterate!(solver::AbstractMadNLPSolver, wd::WatchdogSta
     return
 end
 
+function reset!(RR::RobustRestorer)
+    RR.n_feasible_returns = 0
+    RR.n_rescues = 0
+    RR.infeasible_seen = false
+    return RR
+end
+reset!(wd::WatchdogState) = (wd.in_watchdog = false; wd.shortened_iter = 0; wd.trial_iter = 0; wd)
+
 function RobustRestorer(solver::AbstractMadNLPSolver{T}) where {T}
     gn = get_opt(solver).feasibility_fallback_method === :gauss_newton
     ngn, mgn = gn ? get_n(solver) : 0, gn ? get_m(solver) : 0

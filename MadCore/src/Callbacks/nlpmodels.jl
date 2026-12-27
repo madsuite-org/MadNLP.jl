@@ -57,6 +57,7 @@ define them as problem's parameters.
 struct MakeParameter{T, VT,VI} <: AbstractFixedVariableTreatment
     free::VI
     fixed::VI
+    free_index::VI  # of each variable among the free ones, 0 for a fixed one (sparse callbacks only)
     ind_jac_free::VI
     ind_hess_free::VI
     hash_x::Base.RefValue{T}
@@ -103,6 +104,11 @@ constraints only up to a tolerance ``ϵ``.
 
 """
 struct RelaxEquality <: AbstractEqualityTreatment end
+
+const BoundKind = @NamedTuple{lower_finite::Bool, upper_finite::Bool, equal::Bool}
+function _bound_kind(l::T, u::T) where {T}
+    return BoundKind((l != -T(Inf), u != T(Inf), l == u))
+end
 
 """
     AbstractCallback{T, VT, FH}
@@ -151,6 +157,7 @@ struct SparseCallback{
     I<:AbstractNLPModel{T,VT},
     FH<:AbstractFixedVariableTreatment,
     EH<:AbstractEqualityTreatment,
+        VK <: AbstractVector{BoundKind},
 } <: AbstractCallback{T,VT, FH}
     nlp::I
     nvar::Int
@@ -167,9 +174,13 @@ struct SparseCallback{
     jac_J::VI
     hess_I::VI
     hess_J::VI
+    # the Jacobian's and the Hessian's patterns as `reset!` reads them from the model, to check them
+    pattern::NTuple{4, VI}
 
     obj_scale::Base.RefValue{T}
-    obj_sign::T
+    obj_sign::Base.RefValue{T} # constant during a solve: read at construction and by `initialize!`
+    # whether the scales were computed for the model; `reset!` clears it unless asked to keep them
+    scaled::Base.RefValue{Bool}
     con_scale::VT
     jac_scale::VT
 
@@ -183,6 +194,7 @@ struct SparseCallback{
     ind_ub::VI
     ind_llb::VI
     ind_uub::VI
+    bound_kinds::VK
 end
 
 """
@@ -198,6 +210,7 @@ struct DenseCallback{
     I<:AbstractNLPModel{T,VT},
     FH<:AbstractFixedVariableTreatment,
     EH<:AbstractEqualityTreatment,
+        VK <: AbstractVector{BoundKind},
 } <: AbstractCallback{T,VT, FH}
     nlp::I
     nvar::Int
@@ -207,7 +220,9 @@ struct DenseCallback{
     grad_buffer::VT
 
     obj_scale::Base.RefValue{T}
-    obj_sign::T
+    obj_sign::Base.RefValue{T} # constant during a solve: read at construction and by `initialize!`
+    # whether the scales were computed for the model; `reset!` clears it unless asked to keep them
+    scaled::Base.RefValue{Bool}
     con_scale::VT
 
     fixed_handler::FH
@@ -220,6 +235,7 @@ struct DenseCallback{
     ind_ub::VI
     ind_llb::VI
     ind_uub::VI
+    bound_kinds::VK
 end
 
 """
@@ -292,6 +308,18 @@ function set_con_scale_dense!(
         )
 end
 
+# The entries of the free variables `free` (of `n` variables) in the Jacobian's and the Hessian's
+# coordinates: their positions, and their coordinates with the free variables numbered `1:length(free)`.
+function _free_entries(free, n, jac_I, jac_J, hess_I, hess_J)
+    map_full_to_free = similar(jac_I, n) ; fill!(map_full_to_free, 0)
+    map_full_to_free[free] .= 1:length(free)
+    isfree = map_full_to_free .> 0
+    ind_jac_free = findall(@view(isfree[jac_J]))
+    ind_hess_free = findall(@view(isfree[hess_I]) .&& @view(isfree[hess_J]))
+    return ind_jac_free, ind_hess_free, jac_I[ind_jac_free], map_full_to_free[jac_J[ind_jac_free]],
+        map_full_to_free[hess_I[ind_hess_free]], map_full_to_free[hess_J[ind_hess_free]], map_full_to_free
+end
+
 """
     create_sparse_fixed_handler(fixed_variable_treatment, nlp, jac_I, jac_J, hess_I, hess_J, hess_buffer)
 
@@ -326,25 +354,15 @@ function create_sparse_fixed_handler(
 
     free = findall(isfree)
     nx = length(free)
-    map_full_to_free = similar(jac_I, n) ; fill!(map_full_to_free, -1)
-    map_full_to_free[free] .= 1:nx
-
-    ind_jac_free = findall(@view(isfree[jac_J]))
-    ind_hess_free = findall(@view(isfree[hess_I]) .&& @view(isfree[hess_J]))
+    ind_jac_free, ind_hess_free, Ji, Jj, Hi, Hj, free_index = _free_entries(free, n, jac_I, jac_J, hess_I, hess_J)
 
     nnzh = length(ind_hess_free)
-    Hi, Hj = similar(hess_I, nnzh), similar(hess_J, nnzh)
-    copyto!(Hi, map_full_to_free[hess_I[ind_hess_free]])
-    copyto!(Hj, map_full_to_free[hess_J[ind_hess_free]])
     resize!(hess_I, nnzh)
     resize!(hess_J, nnzh)
     copyto!(hess_I, Hi)
     copyto!(hess_J, Hj)
 
     nnzj = length(ind_jac_free)
-    Ji, Jj = similar(jac_I, nnzj), similar(jac_J, nnzj)
-    copyto!(Ji, jac_I[ind_jac_free])
-    copyto!(Jj, map_full_to_free[jac_J[ind_jac_free]])
     resize!(jac_I, nnzj)
     resize!(jac_J, nnzj)
     copyto!(jac_I, Ji)
@@ -355,6 +373,7 @@ function create_sparse_fixed_handler(
     fixed_handler = MakeParameter(
         free,
         fixed,
+        free_index,
         ind_jac_free,
         ind_hess_free,
         Ref(NaN),
@@ -379,6 +398,7 @@ function create_dense_fixed_handler(fixed_variable_treatment::Type{MakeParameter
         return MakeParameter(
             free,
             fixed,
+            similar(fixed, 0),
             similar(fixed, 0),
             similar(fixed, 0),
             Ref(NaN),
@@ -492,6 +512,7 @@ function create_callback(
 
     hess_buffer = similar(x0, nnzh)
     fill!(hess_buffer, zero(T))
+    pattern = (copy(jac_I), copy(jac_J), copy(hess_I), copy(hess_J))  # as `reset!` reads them
     fixed_handler, nx, nnzj, nnzh = create_sparse_fixed_handler(
         fixed_variable_treatment,
         nlp,
@@ -541,8 +562,10 @@ function create_callback(
         jac_J,
         hess_I,
         hess_J,
+        pattern,
         obj_scale,
-        get_minimize(nlp) ? one(T) : -one(T),
+        Ref(_obj_sign(T, nlp)),
+        Ref(false),
         con_scale,
         jac_scale,
         fixed_handler,
@@ -554,6 +577,7 @@ function create_callback(
         indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
+        _built_kinds(nlp),
     )
 end
 
@@ -606,7 +630,8 @@ function create_callback(
         con_buffer,
         grad_buffer,
         obj_scale,
-        get_minimize(nlp) ? one(T) : -one(T),
+        Ref(_obj_sign(T, nlp)),
+        Ref(false),
         con_scale,
         fixed_handler,
         equality_handler,
@@ -617,6 +642,7 @@ function create_callback(
         indexes.ind_ub,
         indexes.ind_llb,
         indexes.ind_uub,
+        _built_kinds(nlp),
     )
 end
 
@@ -655,6 +681,124 @@ function treat_fixed_variable_initialize!(
     return
 end
 
+function treat_fixed_variable_initialize!(
+        cb::SparseCallback{T, VT, VI, NLP, FH}, x0, lvar, uvar,
+    ) where {T, VT, VI, NLP, FH <: MakeParameter}
+    fixed = cb.fixed_handler.fixed
+    cb.fixed_handler.x_full[fixed] .= view(get_lvar(cb.nlp), fixed)
+    cb.fixed_handler.hash_x[] = T(NaN) # so that the next evaluation copies its point into `x_full`
+    return
+end
+
+function _built_kinds(nlp)
+    kinds = _bound_kinds!(similar(get_lvar(nlp), BoundKind, get_nvar(nlp) + get_ncon(nlp)), nlp)
+    return copyto!(similar(get_lvar(_user_model(nlp)), BoundKind, length(kinds)), kinds)
+end
+function _bound_kinds!(kinds, nlp)
+    nvar = get_nvar(nlp)
+    map!(_bound_kind, view(kinds, 1:nvar), get_lvar(nlp), get_uvar(nlp))
+    map!(_bound_kind, view(kinds, (nvar + 1):length(kinds)), get_lcon(nlp), get_ucon(nlp))
+    return kinds
+end
+
+# A lazy broadcast, which allocates nothing
+_lazy(f, args...) = Broadcast.instantiate(Broadcast.broadcasted(f, args...))
+
+# No bound NaN, and each lower bound at most its upper bound once both are relaxed by `tol` as the
+# solver relaxes them (`bound_relax_factor`): checked when a solver is built and in `reset!`
+function _check_bounds(nlp::AbstractNLPModel, tol)
+    for (kind, l, u) in (("variable", get_lvar(nlp), get_uvar(nlp)), ("constraint", get_lcon(nlp), get_ucon(nlp)))
+        if !_all((l, u) -> _consistent(l, u, tol), l, u)
+            i = findfirst(!, Broadcast.materialize(_lazy((l, u) -> _consistent(l, u, tol), l, u)))
+            li, ui = only(Array(view(l, i:i))), only(Array(view(u, i:i)))  # on a GPU too
+            throw(ArgumentError("the bounds of $kind $i are inconsistent: lower $li, upper $ui (a lower bound above its upper bound, an infinite bound on the wrong side, or NaN)"))
+        end
+    end
+    return
+end
+# `false` for NaN, as are the comparisons
+function _consistent(l, u, tol)
+    l != oftype(l, Inf) && u != -oftype(u, Inf) || return false
+    relax(x, t) = isfinite(x) ? x + max(one(x), abs(x)) * t : x
+    return relax(l, -tol) <= relax(u, tol)
+end
+
+# The patterns are queried through `cb.nlp`, so that they come in the solver's array type
+_check_sparsity(cb::DenseCallback, nlp) = nothing
+function _check_sparsity(cb::SparseCallback, nlp)
+    get_nnzj(nlp) == length(cb.jac_buffer) && get_nnzh(nlp) == length(cb.hess_buffer) ||
+        throw(ArgumentError("the numbers of nonzeros of the Jacobian or the Hessian differ from those the solver was built for; build a new solver for the changed model"))
+    jac_I, jac_J, hess_I, hess_J = cb.pattern
+    length(jac_I) > 0 && NLPModels.jac_structure!(cb.nlp, jac_I, jac_J)
+    length(hess_I) > 0 && NLPModels.hess_structure!(cb.nlp, hess_I, hess_J)
+    _same_pattern(cb.fixed_handler, cb, jac_I, jac_J, hess_I, hess_J) ||
+        throw(ArgumentError("the sparsity pattern of the Jacobian or the Hessian differs from the one the solver was built for; build a new solver for the changed model"))
+    return
+end
+function _same_pattern(fixed_handler::AbstractFixedVariableTreatment, cb, jac_I, jac_J, hess_I, hess_J)
+    return jac_I == cb.jac_I && jac_J == cb.jac_J && hess_I == cb.hess_I && hess_J == cb.hess_J
+end
+# Under MakeParameter, the entries of the free variables are those kept at construction, numbered
+# among the free variables as the callback's (views of the patterns, not of views of them, which
+# would copy)
+function _same_pattern(fixed_handler::MakeParameter, cb, jac_I, jac_J, hess_I, hess_J)
+    f, ind_jac, ind_hess = fixed_handler.free_index, fixed_handler.ind_jac_free, fixed_handler.ind_hess_free
+    jf, hfi, hfj = view(f, jac_J), view(f, hess_I), view(f, hess_J)
+    return _count(>(0), jf) == length(ind_jac) && _count((i, j) -> (i > 0) & (j > 0), hfi, hfj) == length(ind_hess) &&
+        _all(==, view(jac_I, ind_jac), cb.jac_I) && _all(==, view(f, view(jac_J, ind_jac)), cb.jac_J) &&
+        _all(==, view(f, view(hess_I, ind_hess)), cb.hess_I) && _all(==, view(f, view(hess_J, ind_hess)), cb.hess_J)
+end
+
+# `reset!` checks the model's bounds against the kinds recorded at construction
+# (`_check_structure`), then records the new kinds (`_update_bounds!`). For each variable and
+# constraint, whether its lower and upper bounds are finite must stay the same.
+# Whether `l == u`, that is, which variables are fixed and which constraints are equalities, must
+# also stay the same, except under the treatments that relax them into narrow ranges (`RelaxBound`,
+# `RelaxEquality`; see `_equal_counts`). Under `RelaxBound`, `_update_bounds!` also recomputes
+# `ind_fixed`.
+_structural_kind(kind::BoundKind, equal_counts::Bool) = equal_counts ? kind : merge(kind, (; equal = false))
+_equal_counts(::AbstractFixedVariableTreatment) = true
+_equal_counts(::RelaxBound) = false
+_equal_counts(::AbstractEqualityTreatment) = true
+_equal_counts(::RelaxEquality) = false
+function _same_kinds(kinds, l, u, treatment)
+    # the kernel may capture only bits types; a treatment can hold device arrays (`MakeParameter`)
+    equal_counts = _equal_counts(treatment)
+    return _all(kinds, l, u) do kind, l, u
+        _structural_kind(kind, equal_counts) == _structural_kind(_bound_kind(l, u), equal_counts)
+    end
+end
+# `all(f.(As...))` without allocating `f.(As...)`: `mapreduce` over the lazy broadcast reduces it
+# in place, on the CPU and on a GPU (where `all` would index element by element)
+_all(f, As...) = mapreduce(identity, &, Broadcast.instantiate(Broadcast.broadcasted(f, As...)); init = true)
+_count(f, As...) = mapreduce(Int, +, Broadcast.instantiate(Broadcast.broadcasted(f, As...)); init = 0)
+
+function _check_structure(cb::AbstractCallback)
+    nlp = _user_model(cb.nlp)
+    nvar, ncon = get_nvar(nlp), get_ncon(nlp)
+    nvar + ncon == length(cb.bound_kinds) && ncon == cb.ncon ||
+        throw(ArgumentError("the numbers of variables or constraints differ from those the solver was built for; build a new solver for the changed model"))
+    vars, cons = view(cb.bound_kinds, 1:nvar), view(cb.bound_kinds, (nvar + 1):(nvar + ncon))
+    _same_kinds(vars, get_lvar(nlp), get_uvar(nlp), cb.fixed_handler) &&
+        _same_kinds(cons, get_lcon(nlp), get_ucon(nlp), cb.equality_handler) ||
+        throw(ArgumentError("which variables are fixed, which constraints are equalities or which bounds are finite differ from what the solver was built for; build a new solver for the changed model (under `fixed_variable_treatment = RelaxBound` which variables are fixed may change, and under `equality_treatment = RelaxEquality` which constraints are equalities)"))
+    _check_sparsity(cb, nlp)
+    return
+end
+
+function _update_bounds!(cb::AbstractCallback)
+    nlp = _user_model(cb.nlp)
+    get_nvar(nlp) + get_ncon(nlp) == length(cb.bound_kinds) && _bound_kinds!(cb.bound_kinds, nlp)
+    _update_fixed!(cb, cb.fixed_handler)
+    return
+end
+_update_fixed!(cb::AbstractCallback, ::AbstractFixedVariableTreatment) = nothing
+function _update_fixed!(cb::AbstractCallback, ::RelaxBound)
+    ind_fixed = findall(get_lvar(cb.nlp) .== get_uvar(cb.nlp))
+    copyto!(resize!(cb.ind_fixed, length(ind_fixed)), ind_fixed)
+    return
+end
+
 function initialize!(
     cb::AbstractCallback,
     x,
@@ -674,9 +818,11 @@ function initialize!(
     nlp = cb.nlp
     con_buffer = cb.con_buffer
     grad_buffer = cb.grad_buffer
+    cb.obj_sign[] = _obj_sign(eltype(cb.con_scale), nlp)
 
+    # in the model's units: `apply_scaling!` scales them next
     x0 .= get_x0(cb)
-    pack_y!(y0, cb, get_y0(cb))
+    y0 .= get_y0(cb) .* cb.obj_sign[]
     lvar .= get_lvar(cb)
     uvar .= get_uvar(cb)
     lcon = get_lcon(nlp)
@@ -687,7 +833,7 @@ function initialize!(
     set_initial_bounds!(lvar, uvar, tol)
     initialize_variables!(x0, lvar, uvar, bound_push, bound_fac)
 
-    eval_cons_callback!(cb, x0, con_buffer)
+    _cons!(cb, x0, con_buffer)
 
     slack(xl) .= @inbounds(view(lcon, ind_ineq))
     slack(xu) .= @inbounds(view(ucon, ind_ineq))
@@ -720,8 +866,9 @@ get_x0(cb::AbstractCallback) = get_x0(cb.nlp)
 get_y0(cb::AbstractCallback) = get_y0(cb.nlp)
 get_lvar(cb::AbstractCallback) = get_lvar(cb.nlp)
 get_uvar(cb::AbstractCallback) = get_uvar(cb.nlp)
+_obj_sign(::Type{T}, nlp) where {T} = get_minimize(nlp) ? one(T) : -one(T)
 # Getters to unpack solution
-unpack_obj(cb::AbstractCallback, obj_val) = cb.obj_sign * obj_val ./ cb.obj_scale[]
+unpack_obj(cb::AbstractCallback, obj_val) = cb.obj_sign[] * obj_val ./ cb.obj_scale[]
 """
     unpack_cons!(c_full, cb::AbstractCallback, c)
 
@@ -744,7 +891,7 @@ end
 Store in `z_full` the bound multipliers `z` in the sign and scale of the original model.
 """
 function unpack_z!(z_full, cb::AbstractCallback, z)
-    z_full .= z .* (cb.obj_sign / cb.obj_scale[])
+    return z_full .= z .* (cb.obj_sign[] / cb.obj_scale[])
 end
 """
     unpack_y!(y_full, cb::AbstractCallback, y)
@@ -752,7 +899,7 @@ end
 Store in `y_full` the constraint multipliers `y` in the sign and scale of the original model.
 """
 function unpack_y!(y_full, cb::AbstractCallback, y)
-    y_full .= (y .* cb.con_scale) .* (cb.obj_sign / cb.obj_scale[])
+    return y_full .= (y .* cb.con_scale) .* (cb.obj_sign[] / cb.obj_scale[])
 end
 
 function pack_cons!(c, cb::AbstractCallback, c_full)
@@ -762,10 +909,10 @@ function pack_x!(x, cb::AbstractCallback, x_full)
     return _set_fixed_values!(cb.fixed_handler, x .= x_full, get_lvar(cb.nlp))
 end
 function pack_z!(z, cb::AbstractCallback, z_full)
-    return z .= z_full .* (cb.obj_scale[] * cb.obj_sign)
+    return z .= z_full .* (cb.obj_scale[] * cb.obj_sign[])
 end
 function pack_y!(y, cb::AbstractCallback, y_full)
-    return y .= y_full .* (cb.obj_scale[] * cb.obj_sign) ./ cb.con_scale
+    return y .= y_full .* (cb.obj_scale[] * cb.obj_sign[]) ./ cb.con_scale
 end
 _set_fixed_values!(fixed_handler::AbstractFixedVariableTreatment, x, lvar) = x
 _set_fixed_values!(fixed_handler::MakeParameter, x, lvar) = (x[fixed_handler.fixed] .= view(lvar, fixed_handler.fixed); x)
@@ -796,13 +943,13 @@ function unpack_x!(x_full, cb::SparseCallback{T, VT, VI, NLP, FH}, x) where {T, 
 end
 function unpack_z!(z_full, cb::SparseCallback{T, VT, VI, NLP, FH}, z) where {T, VT, VI, NLP, FH<:MakeParameter}
     free = cb.fixed_handler.free
-    z_full[free] .= z .* (cb.obj_sign / cb.obj_scale[])
+    return z_full[free] .= z .* (cb.obj_sign[] / cb.obj_scale[])
 end
 function pack_x!(x, cb::SparseCallback{T, VT, VI, NLP, FH}, x_full) where {T, VT, VI, NLP, FH <: MakeParameter}
     return x .= view(x_full, cb.fixed_handler.free)
 end
 function pack_z!(z, cb::SparseCallback{T, VT, VI, NLP, FH}, z_full) where {T, VT, VI, NLP, FH <: MakeParameter}
-    return z .= view(z_full, cb.fixed_handler.free) .* (cb.obj_scale[] * cb.obj_sign)
+    return z .= view(z_full, cb.fixed_handler.free) .* (cb.obj_scale[] * cb.obj_sign[])
 end
 
 
@@ -811,80 +958,60 @@ end
 _scale_bound(bound, scale) = isfinite(bound) ? bound * scale : bound
 
 """
-    set_scaling!(cb::AbstractCallback, x, xl, xu, y, rhs, ind_ineq, nlp_scaling_max_gradient)
+    compute_scaling!(cb::AbstractCallback, x, nlp_scaling_max_gradient)
 
 Compute the scaling of the objective and the constraints of `cb` from the gradient and the
-Jacobian at `x`, and apply it to `y`, `rhs` and the slacks of `x`, `xl` and `xu`.
+Jacobian at `x`, unscaled, and mark the scales as computed ([`apply_scaling!`](@ref) applies them).
 """
-function set_scaling!(
-    cb::SparseCallback,
-    x,
-    xl,
-    xu,
-    y0,
-    rhs,
-    ind_ineq,
-    nlp_scaling_max_gradient,
-)
+function compute_scaling!(cb::SparseCallback, x, nlp_scaling_max_gradient)
     x0 = variable(x)
-
-    nlp = cb.nlp
-    obj_scale = cb.obj_scale
-    con_scale = cb.con_scale
-    jac_scale = cb.jac_scale
-    con_buffer = cb.con_buffer
-    grad_buffer = cb.grad_buffer
-
-    # Set scaling
-    jac = similar(con_buffer, cb.nnzj)
+    unit_scaling!(cb)  # the evaluations below read the scales
+    jac = similar(cb.con_buffer, cb.nnzj)
     eval_jac_callback!(cb, x0, jac)
-    set_con_scale_sparse!(con_scale, cb.jac_I, jac, nlp_scaling_max_gradient)
-    set_jac_scale_sparse!(jac_scale, con_scale, cb.jac_I)
-
-    eval_grad_f_callback!(cb, x0, grad_buffer)
-    set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
-
-    con_scale_slk = @inbounds(view(con_scale, ind_ineq))
-    y0 .*= obj_scale[] ./ con_scale
-    pack_cons!(rhs, cb, rhs)
-    slack(x) .*= con_scale_slk
-    slack(xl) .= _scale_bound.(slack(xl), con_scale_slk)
-    slack(xu) .= _scale_bound.(slack(xu), con_scale_slk)
+    set_con_scale_sparse!(cb.con_scale, cb.jac_I, jac, nlp_scaling_max_gradient)
+    set_jac_scale_sparse!(cb.jac_scale, cb.con_scale, cb.jac_I)
+    eval_grad_f_callback!(cb, x0, cb.grad_buffer)
+    set_obj_scale!(cb.obj_scale, cb.grad_buffer, nlp_scaling_max_gradient)
+    cb.scaled[] = true
+    return
+end
+function compute_scaling!(cb::DenseCallback, x, nlp_scaling_max_gradient)
+    x0, nlp = variable(x), cb.nlp
+    # N.B.: Allocate jac_buffer here as it is used only once.
+    #       GC should take care of it once the scaling has been initialized.
+    jac_buffer = similar(cb.grad_buffer, cb.ncon, cb.nvar)
+    NLPModels.jac_dense!(nlp, x0, jac_buffer)
+    _drop_fixed_columns!(cb.fixed_handler, jac_buffer)
+    set_con_scale_dense!(cb.con_scale, jac_buffer, nlp_scaling_max_gradient)
+    NLPModels.grad!(nlp, x0, cb.grad_buffer)
+    _drop_fixed_columns!(cb.fixed_handler, cb.grad_buffer)
+    set_obj_scale!(cb.obj_scale, cb.grad_buffer, nlp_scaling_max_gradient)
+    cb.scaled[] = true
     return
 end
 
-function set_scaling!(
-    cb::DenseCallback,
-    x,
-    xl,
-    xu,
-    y0,
-    rhs,
-    ind_ineq,
-    nlp_scaling_max_gradient,
-)
-    x0 = variable(x)
+"""
+    unit_scaling!(cb::AbstractCallback)
 
-    nlp = cb.nlp
-    obj_scale = cb.obj_scale
-    con_scale = cb.con_scale
-    con_buffer = cb.con_buffer
-    grad_buffer = cb.grad_buffer
-    # N.B.: Allocate jac_buffer here as it is used only once.
-    #       GC should take care of it once the scaling has been initialized.
-    jac_buffer = similar(grad_buffer, cb.ncon, cb.nvar)
+Set the scales of `cb` to one, as without scaling, and mark them as not computed.
+"""
+function unit_scaling!(cb::AbstractCallback{T}) where {T}
+    cb.obj_scale[] = one(T)
+    fill!(cb.con_scale, one(T))
+    cb isa SparseCallback && fill!(cb.jac_scale, one(T))
+    cb.scaled[] = false
+    return
+end
 
-    # Set scaling
-    NLPModels.jac_dense!(nlp, x0, jac_buffer)
-    _drop_fixed_columns!(cb.fixed_handler, jac_buffer)
-    set_con_scale_dense!(con_scale, jac_buffer, nlp_scaling_max_gradient)
+"""
+    apply_scaling!(cb::AbstractCallback, x, xl, xu, y, rhs, ind_ineq)
 
-    NLPModels.grad!(nlp, x0, grad_buffer)
-    _drop_fixed_columns!(cb.fixed_handler, grad_buffer)
-    set_obj_scale!(obj_scale, grad_buffer, nlp_scaling_max_gradient)
-
-    con_scale_slk = @inbounds(view(con_scale, ind_ineq))
-    y0 .*= obj_scale[] ./ con_scale
+Scale `y`, `rhs` and the slacks of `x`, `xl` and `xu`, set by `initialize!` in the model's units, by
+the scales of `cb`.
+"""
+function apply_scaling!(cb::AbstractCallback, x, xl, xu, y0, rhs, ind_ineq)
+    con_scale_slk = @inbounds(view(cb.con_scale, ind_ineq))
+    y0 .*= cb.obj_scale[] ./ cb.con_scale
     pack_cons!(rhs, cb, rhs)
     slack(x) .*= con_scale_slk
     slack(xl) .= _scale_bound.(slack(xl), con_scale_slk)
@@ -918,10 +1045,12 @@ end
 Store in `c` the scaled constraints at `x`.
 """
 function eval_cons_callback!(cb::AbstractCallback, x::AbstractVector, c::AbstractVector)
-    NLPModels.cons!(cb.nlp, x, c)
+    _cons!(cb, x, c)
     c .*= cb.con_scale
     return c
 end
+# The constraints, unscaled
+_cons!(cb::AbstractCallback, x, c) = NLPModels.cons!(cb.nlp, x, c)
 
 """
     eval_grad_f_callback!(cb::AbstractCallback, x, grad)
@@ -1108,11 +1237,13 @@ function eval_cons_callback!(
     x::AbstractVector,
     c::AbstractVector,
 ) where {T, VT, VI, NLP, FH<:MakeParameter}
-    update_x!(cb.fixed_handler, x)
-    x_full = cb.fixed_handler.x_full
-    NLPModels.cons!(cb.nlp, x_full, c)
+    _cons!(cb, x, c)
     c .*= cb.con_scale
     return c
+end
+function _cons!(cb::SparseCallback{T, VT, VI, NLP, FH}, x, c) where {T, VT, VI, NLP, FH <: MakeParameter}
+    update_x!(cb.fixed_handler, x)
+    return NLPModels.cons!(cb.nlp, cb.fixed_handler.x_full, c)
 end
 
 function eval_grad_f_callback!(
@@ -1258,8 +1389,8 @@ function update_z!(cb::AbstractCallback{T, VT, FH}, x, y, zl, zu, jacl) where {T
     NLPModels.jtprod!(cb.nlp, x, y, jtv)     # ∇cᵀ y
     g_full .+= jtv                           # ∇f + ∇cᵀ y
     g_fixed = @inbounds(view(g_full, ind_fixed))
-    zl[ind_fixed] .= cb.obj_sign .* max.(zero(T), cb.obj_sign .* g_fixed)
-    zu[ind_fixed] .= cb.obj_sign .* max.(zero(T), .-cb.obj_sign .* g_fixed)
+    zl[ind_fixed] .= cb.obj_sign[] .* max.(zero(T), cb.obj_sign[] .* g_fixed)
+    zu[ind_fixed] .= cb.obj_sign[] .* max.(zero(T), .-cb.obj_sign[] .* g_fixed)
     return
 end
 

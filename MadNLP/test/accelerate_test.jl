@@ -81,6 +81,7 @@ const AA = AppleAccelerate
         # which options the factorization used
         opt = MadNLP.default_options(MadNLP.AccelerateSolver)
         M = MadNLP.create_linear_solver(MadNLP.AccelerateSolver, A; opt)
+        pivtol0, zerotol0 = M.pivtol, opt.accelerate_zero_tolerance
         MadNLP.factorize!(M)
         @test MadNLP.inertia(M) == (n ÷ 2, 0, n ÷ 2)
         M.opt.accelerate_zero_tolerance = 1.0e3   # read by improve!
@@ -96,6 +97,17 @@ const AA = AppleAccelerate
         # up to accelerate_pivtolmax
         while MadNLP.improve!(M) end
         @test M.pivtol == M.opt.accelerate_pivtolmax
+        # reset! goes back to the threshold of the first factorization
+        MadNLP.factorize!(M)
+        @test MadNLP.reset!(M) === M && M.pivtol == pivtol0
+        M.opt.accelerate_zero_tolerance = zerotol0
+        MadNLP.factorize!(M)
+        @test MadNLP.inertia(M) == (n ÷ 2, 0, n ÷ 2)
+        # with reanalyze, the next factorization is a first one
+        MadNLP.reset!(M; reanalyze = true)
+        @test !AA.is_factored(M.fact)
+        MadNLP.factorize!(M)
+        @test MadNLP.inertia(M) == (n ÷ 2, 0, n ÷ 2)
         # from no threshold, to the default one, then up
         opt = MadNLP.default_options(MadNLP.AccelerateSolver)
         opt.accelerate_pivtol = 0.0

@@ -291,6 +291,16 @@ function _resize!(qn::CompactLBFGS{T, VT, MT}) where {T, VT, MT}
     return
 end
 
+"""
+    reset!(qn::AbstractHessian) -> qn
+
+Start the Hessian approximation again, as at construction: `CompactLBFGS` discards its curvature
+pairs, and `BFGS` and `DampedBFGS` scale their first update again. The default does nothing.
+"""
+reset!(qn::AbstractHessian) = qn
+reset!(qn::Union{BFGS, DampedBFGS}) = (qn.is_instantiated[] = false; qn)
+reset!(qn::CompactLBFGS) = (_reset!(qn); qn)
+
 function _reset!(qn::CompactLBFGS{T, VT, MT}) where {T, VT, MT}
     n, _ = size(qn)
     qn.current_mem = 0
