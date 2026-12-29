@@ -101,11 +101,11 @@ function get_alpha_z(
 end
 
 # The scalars of each phase of the interior-point iteration (see `MadCore.get_convergence_values`)
-# on device arrays. Each phase computes all of them in one `mapreduce` over the indices of its
-# vectors, laid end to end; an index contributes to the reductions over its own vector only, and
-# the others get their initial values. AcceleratedKernels reduces the index range on the device,
-# so the host waits for the device once per phase.
-
+# on device arrays. Each phase computes all of them in one pass, so the host waits for the device
+# once per phase: the line search in a kernel of its own (below), the others in one `mapreduce`
+# over the indices of its vectors, laid end to end; an index contributes to the reductions
+# over its own vector only, and the others get their initial values. AcceleratedKernels reduces
+# the index range on the device.
 function MadCore.get_convergence_values(y::AbstractGPUVectorOrSubVector{T}, c, x_lr, xl_r, zl_r, xu_r, x_ur, zu_r, f, zl, zu, jacl, s_max) where {T}
     m, nlb, nub, n = length(y), length(zl_r), length(zu_r), length(f)
     o = zero(T)
@@ -134,38 +134,83 @@ function MadCore.get_convergence_values(y::AbstractGPUVectorOrSubVector{T}, c, x
     return (; sd, sc, inf_pr, inf_du = du / sd, inf_compl = max(compl_lb, compl_ub) / sc)
 end
 
+# The nine scalars of the line search. A `mapreduce` would carry all nine through the reduction
+# for every entry. Here each work item strides over the vectors with a fixed number of work items
+# in total, accumulating only what an entry contributes to; its workgroup then merges the results
+# in local memory, and the host merges the results of the workgroups after one read.
+const LINE_SEARCH_WORKGROUP = 256    # a power of two
+const LINE_SEARCH_GROUPS = 128
+
+@inline _merge_line_search(a, b) = (
+    a[1] + b[1], a[2] + b[2], a[3] + b[3], a[4] + b[4],
+    min(a[5], b[5]), min(a[6], b[6]), min(a[7], b[7]), min(a[8], b[8]), max(a[9], b[9]),
+)
+
+@inline _line_search_result(values, i) = @inbounds ntuple(k -> values[i, k], Val(9))
+
+@kernel function _line_search_values_kernel!(out, c, x_lr, xl_r, zl_r, dzl, xu_r, x_ur, zu_r, dzu, f, x, xl, xu, dx, mu, tau, ::Val{W}) where {W}
+    @uniform T = eltype(out)
+    li = @index(Local, Linear)
+    g = @index(Group, Linear)
+    values = @localmem T (W, 9)
+
+    @inbounds begin
+        o, l = zero(T), one(T)
+        first, stride = (g - 1) * W + li, W * size(out, 2)
+        theta, varphi_lb, varphi_ub, varphi_d, rel_search_norm = o, o, o, o, o
+        amax_lb, amax_ub, az_lb, az_ub = l, l, l, l
+        for j in first:stride:length(c)
+            theta += abs(c[j])
+        end
+        for j in first:stride:length(zl_r)
+            varphi_lb += get_barrier_term(x_lr[j], xl_r[j], mu)
+            dzl[j] < 0 && (az_lb = min(az_lb, -zl_r[j] * tau / dzl[j]))
+        end
+        for j in first:stride:length(zu_r)
+            varphi_ub += get_barrier_term(xu_r[j], x_ur[j], mu)
+            dzu[j] < 0 && (az_ub = min(az_ub, -zu_r[j] * tau / dzu[j]))
+        end
+        for j in first:stride:length(x)
+            varphi_d += (f[j] - mu / (x[j] - xl[j]) + mu / (xu[j] - x[j])) * dx[j]
+            dx[j] < 0 && (amax_lb = min(amax_lb, (xl[j] - x[j]) * tau / dx[j]))
+            dx[j] > 0 && (amax_ub = min(amax_ub, (xu[j] - x[j]) * tau / dx[j]))
+            rel_search_norm = max(rel_search_norm, abs(dx[j]) / (l + abs(x[j])))
+        end
+        own = (theta, varphi_lb, varphi_ub, varphi_d, amax_lb, amax_ub, az_lb, az_ub, rel_search_norm)
+        for k in 1:9
+            values[li, k] = own[k]
+        end
+    end
+    @synchronize
+    half = W >> 1
+    while half > 0
+        @inbounds if li <= half
+            merged = _merge_line_search(_line_search_result(values, li), _line_search_result(values, li + half))
+            for k in 1:9
+                values[li, k] = merged[k]
+            end
+        end
+        @synchronize
+        half >>= 1
+    end
+    @inbounds if li == 1
+        for k in 1:9
+            out[k, g] = values[1, k]
+        end
+    end
+end
+
 function MadCore.get_line_search_values(obj_val, c::AbstractGPUVectorOrSubVector{T}, x_lr, xl_r, zl_r, dzl, xu_r, x_ur, zu_r, dzu, f, x, xl, xu, dx, mu, tau) where {T}
-    m, nlb, nub, n = length(c), length(zl_r), length(zu_r), length(x)
-    o, l, inf = zero(T), one(T), T(Inf)
+    out = similar(c, T, (9, LINE_SEARCH_GROUPS))
+    _line_search_values_kernel!(get_backend(c), LINE_SEARCH_WORKGROUP)(
+        out, c, x_lr, xl_r, zl_r, dzl, xu_r, x_ur, zu_r, dzu, f, x, xl, xu, dx, mu, tau, Val(LINE_SEARCH_WORKGROUP);
+        ndrange = LINE_SEARCH_WORKGROUP * LINE_SEARCH_GROUPS,
+    )
+    values = Array(out)
     # (θ, barrier terms of the lower and upper bounds, directional derivative of the barrier
     # function, step to the lower and upper bounds of x, of zl and of zu, relative step norm)
-    theta, varphi_lb, varphi_ub, varphi_d, amax_lb, amax_ub, az_lb, az_ub, rel_search_norm = AcceleratedKernels.mapreduce(
-        function (i)
-            return @inbounds if i <= m
-                (abs(c[i]), o, o, o, l, l, l, l, o)
-            elseif i <= m + nlb
-                j = i - m
-                (o, get_barrier_term(x_lr[j], xl_r[j], mu), o, o, l, l, dzl[j] < 0 ? -zl_r[j] * tau / dzl[j] : inf, l, o)
-            elseif i <= m + nlb + nub
-                j = i - m - nlb
-                (o, o, get_barrier_term(xu_r[j], x_ur[j], mu), o, l, l, l, dzu[j] < 0 ? -zu_r[j] * tau / dzu[j] : inf, o)
-            else
-                j = i - m - nlb - nub
-                (
-                    o, o, o, (f[j] - mu / (x[j] - xl[j]) + mu / (xu[j] - x[j])) * dx[j],
-                    dx[j] < 0 ? (xl[j] - x[j]) * tau / dx[j] : inf,
-                    dx[j] > 0 ? (xu[j] - x[j]) * tau / dx[j] : inf,
-                    l, l, abs(dx[j]) / (l + abs(x[j])),
-                )
-            end
-        end,
-        (a, b) -> (
-            a[1] + b[1], a[2] + b[2], a[3] + b[3], a[4] + b[4],
-            min(a[5], b[5]), min(a[6], b[6]), min(a[7], b[7]), min(a[8], b[8]), max(a[9], b[9]),
-        ),
-        1:(m + nlb + nub + n);
-        init = (o, o, o, o, l, l, l, l, o), backend = get_backend(c),
-    )
+    theta, varphi_lb, varphi_ub, varphi_d, amax_lb, amax_ub, az_lb, az_ub, rel_search_norm =
+        mapreduce(g -> ntuple(k -> values[k, g], Val(9)), _merge_line_search, axes(values, 2))
     return (;
         theta, varphi = obj_val + varphi_lb + varphi_ub, varphi_d,
         alpha_max = min(amax_lb, amax_ub), alpha_z = min(az_lb, az_ub), rel_search_norm,

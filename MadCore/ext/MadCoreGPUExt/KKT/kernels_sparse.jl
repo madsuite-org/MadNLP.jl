@@ -79,45 +79,126 @@ end
     MadCore.coo_to_csc
 =#
 
-@kernel function _set_coo_to_colptr_kernel!(colptr, @Const(coord))
-    index = @index(Global)
+# The hash table stores in each slot the index of a COO entry (0: empty), and entries with the same
+# (row, column) end in the same slot. Which of them is stored depends on the order of execution;
+# only its row and column are read, so nothing that is computed from the table does.
 
+@inline function _hash_position(i, j)
+    x = (UInt64(j % UInt32) << 32) | UInt64(i % UInt32)
+    x = (x ⊻ (x >> 33)) * 0xff51afd7ed558ccd
+    x = (x ⊻ (x >> 33)) * 0xc4ceb9fe1a85ec53
+    return x ⊻ (x >> 33)
+end
+
+@kernel function _hash_insert_kernel!(table, slot, @Const(I), @Const(J))
+    k = @index(Global)
     @inbounds begin
-        if index == 1
-            ((i2, j2), k2) = coord[index]
-            for k in 1:j2
-                colptr[k] = 1
+        i, j = I[k], J[k]
+        mask = UInt64(length(table) - 1)
+        h = Int(_hash_position(i, j) & mask) + 1
+        while true
+            q = table[h]
+            if q == 0
+                q, claimed = @atomicreplace table[h] zero(Int32) => k % Int32
+                claimed && break
             end
-            if index == length(coord)
-                ip1 = index + 1
-                for k in (j2 + 1):length(colptr)
-                    colptr[k] = ip1
-                end
-            end
-        else
-            ((i1, j1), k1) = coord[index - 1]
-            ((i2, j2), k2) = coord[index]
-            if j1 != j2
-                for k in (j1 + 1):j2
-                    colptr[k] = index
-                end
-            end
-            if index == length(coord)
-                ip1 = index + 1
-                for k in (j2 + 1):length(colptr)
-                    colptr[k] = ip1
-                end
-            end
+            I[q] == i && J[q] == j && break
+            h = h == length(table) ? 1 : h + 1
+        end
+        slot[k] = h % Int32
+    end
+end
+
+@kernel function _count_columns_kernel!(colptr, @Const(table), @Const(J))
+    h = @index(Global)
+    @inbounds begin
+        q = table[h]
+        if q != 0
+            @atomic colptr[J[q] + 1] += one(Int32)
         end
     end
 end
 
-@kernel function _set_coo_to_csc_map_kernel!(cscmap, @Const(mapptr), @Const(coord))
-    index = @index(Global)
-    @inbounds for l in mapptr[index]:(mapptr[index + 1] - 1)
-        ((i, j), k) = coord[l]
-        cscmap[k] = index
+@kernel function _place_rows_kernel!(rowval, next, @Const(table), @Const(I), @Const(J))
+    h = @index(Global)
+    @inbounds begin
+        q = table[h]
+        if q != 0
+            p = @atomic next[J[q]] += one(Int32)
+            rowval[p - 1] = I[q]
+        end
     end
+end
+
+# the position in the CSC pattern of every slot of the table
+@kernel function _rank_slots_kernel!(rank, @Const(table), @Const(colptr), @Const(rowval), @Const(I), @Const(J))
+    h = @index(Global)
+    @inbounds begin
+        q = table[h]
+        if q != 0
+            i, j = I[q], J[q]
+            lo, hi = Int(colptr[j]), Int(colptr[j + 1]) - 1
+            while lo < hi
+                mid = (lo + hi) >> 1
+                if rowval[mid] < i
+                    lo = mid + 1
+                else
+                    hi = mid
+                end
+            end
+            rank[h] = lo % Int32
+        end
+    end
+end
+
+@kernel function _map_entries_kernel!(cscmap, groupptr, @Const(rank), @Const(slot))
+    k = @index(Global)
+    @inbounds begin
+        r = rank[slot[k]]
+        cscmap[k] = r
+        @atomic groupptr[r + 1] += one(Int32)
+    end
+end
+
+@kernel function _place_entries_kernel!(entries, next, @Const(cscmap))
+    k = @index(Global)
+    @inbounds begin
+        p = @atomic next[cscmap[k]] += one(Int32)
+        entries[p - 1] = k % Int32
+    end
+end
+
+# insertion sort of each group; only for short groups
+@kernel function _sort_short_groups_kernel!(values, @Const(ptr))
+    g = @index(Global)
+    @inbounds begin
+        first, last = Int(ptr[g]), Int(ptr[g + 1]) - 1
+        for a in (first + 1):last
+            x = values[a]
+            b = a - 1
+            while b >= first && values[b] > x
+                values[b + 1] = values[b]
+                b -= 1
+            end
+            values[b + 1] = x
+        end
+    end
+end
+
+@kernel function _group_keys_kernel!(keys, @Const(values), @Const(ptr))
+    g = @index(Global)
+    @inbounds for a in ptr[g]:(ptr[g + 1] - 1)
+        keys[a] = (UInt64(g) << 32) | UInt64(values[a])
+    end
+end
+
+#=
+    MadCore.count_rows
+=#
+
+@kernel function _count_rows_kernel!(counts, @Const(I))
+    k = @index(Global)
+    @inbounds @atomic counts[I[k]] += one(Int32)
 end
 
 #=
@@ -182,9 +263,14 @@ end
 
 @kernel function _transfer_to_csc_kernel!(y, @Const(ptr), @Const(ptrptr), @Const(x))
     index = @index(Global)
-    @inbounds for index2 in ptrptr[index]:(ptrptr[index + 1] - 1)
-        i, j = ptr[index2]
-        y[i] += x[j]
+    @inbounds begin
+        first, last = ptrptr[index], ptrptr[index + 1] - 1
+        # the sum is accumulated locally: one read and one write of the slot for all its sources
+        acc = zero(eltype(y))
+        for index2 in first:last
+            acc += x[ptr[index2][2]]
+        end
+        y[ptr[first][1]] += acc
     end
 end
 
@@ -256,6 +342,45 @@ end
                 sym2[cnt] = (c2, c1)
             end
         end
+    end
+end
+
+#=
+    MadCore._build_condensed_aug_symbolic
+=#
+
+# the column of every nonzero
+@kernel function _expand_columns_kernel!(cols, @Const(colptr))
+    i = @index(Global)
+    @inbounds for j in colptr[i]:(colptr[i + 1] - 1)
+        cols[j] = i % Int32
+    end
+end
+
+# The products of nonzero j of Jt with the nonzeros k >= j of its column: their positions (I, J) in the
+# condensed matrix and their sources (column, j, k), in the order of _build_condensed_aug_symbolic_jt.
+@kernel function _expand_products_kernel!(I, J, sources, @Const(cols), @Const(colptr), @Const(rowval), @Const(offsets))
+    j = @index(Global)
+    @inbounds begin
+        i = cols[j]
+        first, last = Int(colptr[i]), Int(colptr[i + 1]) - 1
+        a = j - first       # nonzeros of the column before this one, with last - first + 1, ... products
+        cnt = (i == 1 ? 0 : Int(offsets[i - 1])) + a * (last - first + 1) - (a * (a - 1)) ÷ 2
+        for k in j:last
+            cnt += 1
+            I[cnt] = rowval[k]
+            J[cnt] = rowval[j]
+            sources[cnt] = (i, j % Int32, k % Int32)
+        end
+    end
+end
+
+@kernel function _gather_products_kernel!(jptr, @Const(entries), @Const(position), @Const(sources))
+    q = @index(Global)
+    @inbounds begin
+        e = entries[q]
+        i, j, k = sources[e]
+        jptr[q] = (position[e], (Int(i), Int(j), Int(k)))
     end
 end
 

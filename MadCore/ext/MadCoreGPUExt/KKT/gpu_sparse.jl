@@ -16,10 +16,9 @@
 # (primal-dual diagonal and Hessian diagonal) that must be summed, so a non-accumulating
 # scatter (`copyto!` into a view) would drop all but one of each group.
 #
-# Atomic-free and deterministic: the COO sources are grouped by destination CSC slot once
-# (sort + getptr) and one thread sums each group with `_transfer_to_csc_kernel!`.
-# SparseKKTSystem has no `ext` to hold the grouping, so it is memoized for the lifetime of the
-# CSC map.
+# Deterministic: the COO sources are grouped by destination CSC slot once and one thread sums
+# each group with `_transfer_to_csc_kernel!`. `coo_to_csc` has the grouping and stores it here for
+# the lifetime of the CSC map; for a map that comes from elsewhere it is computed at first use.
 #
 # The cache must not keep the map alive: it is keyed by `objectid(cscmap)` (a GPU array cannot
 # be a hash key, hashing it reads its elements, and an IdDict key is held strongly), so the dict
@@ -41,6 +40,10 @@ function _evict_grouping(m)
     return
 end
 
+# The sorted (destination slot, COO source) pairs with 32-bit indices, the ones the value
+# transfers read: half the memory traffic of `Int` pairs.
+_compact_sources(ptr) = map(p -> (Int32(p[1]), Int32(p[2])), ptr)
+
 function _csc_grouping(cscmap::AbstractVector)
     key = objectid(cscmap)
     lock(_TRANSFER_GROUPING_LOCK)
@@ -51,14 +54,17 @@ function _csc_grouping(cscmap::AbstractVector)
         unlock(_TRANSFER_GROUPING_LOCK)
     end
     zvals = similar(cscmap, Int, length(cscmap))
-    copyto!(zvals, collect(1:length(cscmap)))
+    zvals .= 1:length(cscmap)
     ptr = map((s, k) -> (Int(s), k), cscmap, zvals)   # (destination CSC slot, COO source)
     length(ptr) > 0 && MadCore._sort_tuples!(ptr)     # group by destination slot
     ptrptr = MadCore.getptr(ptr; by = (a, b) -> a[1] != b[1])
-    grouping = (ptr, ptrptr)
+    return _store_grouping!(cscmap, (_compact_sources(ptr), ptrptr))
+end
+
+function _store_grouping!(cscmap, grouping)
     lock(_TRANSFER_GROUPING_LOCK)
     try
-        _TRANSFER_GROUPING[key] = grouping
+        _TRANSFER_GROUPING[objectid(cscmap)] = grouping
     finally
         unlock(_TRANSFER_GROUPING_LOCK)
     end
@@ -256,30 +262,17 @@ function MadCore.get_sparse_condensed_ext(
         jt_map,
         hess_map,
     ) where {T, VT <: AbstractGPUVector{T}}
-    zvals = adapt(get_backend(hess_map), collect(1:length(hess_map)))
-    hess_com_ptr = map((i, j) -> (i, j), hess_map, zvals)
-    if length(hess_com_ptr) > 0 # otherwise error is thrown
-        MadCore._sort_tuples!(hess_com_ptr)
-    end
-
-    jvals = adapt(get_backend(jt_map), collect(1:length(jt_map)))
-    jt_csc_ptr = map((i, j) -> (i, j), jt_map, jvals)
-    if length(jt_csc_ptr) > 0 # otherwise error is thrown
-        MadCore._sort_tuples!(jt_csc_ptr)
-    end
-
-    by = (i, j) -> i[1] != j[1]
-    jptrptr = MadCore.getptr(jptr, by = by)
-    hess_com_ptrptr = MadCore.getptr(hess_com_ptr, by = by)
-    jt_csc_ptrptr = MadCore.getptr(jt_csc_ptr, by = by)
+    hess_com_ptr, hess_com_ptrptr = _csc_grouping(hess_map)
+    jt_csc_ptr, jt_csc_ptrptr = _csc_grouping(jt_map)
+    jptrptr = MadCore.getptr(jptr, by = (i, j) -> i[1] != j[1])
 
     diag_map_to, diag_map_fr = get_diagonal_mapping(hess_com.colPtr, hess_com.rowVal)
 
     return (
         jptrptr = jptrptr,
-        hess_com_ptr = hess_com_ptr,
+        hess_com_ptr = _compact_sources(hess_com_ptr),
         hess_com_ptrptr = hess_com_ptrptr,
-        jt_csc_ptr = jt_csc_ptr,
+        jt_csc_ptr = _compact_sources(jt_csc_ptr),
         jt_csc_ptrptr = jt_csc_ptrptr,
         diag_map_to = diag_map_to,
         diag_map_fr = diag_map_fr,
@@ -405,48 +398,99 @@ end
     MadCore.coo_to_csc
 =#
 
+# The entries of the COO are many more than the distinct positions (a Hessian of ExaModels has about
+# 14 entries per nonzero), so they are not sorted. A hash table on the device finds the distinct
+# positions, and only these are ordered, column by column. The pattern, the map and the grouping
+# of the entries are those that sorting all the entries by (column, row, index) gives.
 function MadCore.coo_to_csc(
         coo::MadCore.SparseMatrixCOO{T, I, VT, VI},
     ) where {T, I, VT <: AbstractGPUArray, VI <: AbstractGPUArray}
-    zvals = adapt(get_backend(coo.I), collect(1:length(coo.I)))
-    coord = map((i, j, k) -> ((i, j), k), coo.I, coo.J, zvals)
-    if length(coord) > 0
-        MadCore._sort_tuples!(coord, lt = (((i, j), k), ((n, m), l)) -> (j, i) < (m, n))
-    end
+    n_entries = length(coo.I)
+    n_entries <= 2^30 || error("a sparse matrix of $n_entries entries is too large for 32-bit indices")
+    colptr, rowval, rank, slot = _csc_pattern(coo.I, coo.J, size(coo, 2))
+    cscmap = similar(coo.I, Int, n_entries)
+    entries, groupptr = _group_entries!(cscmap, rank, slot, length(rowval))
+    _store_grouping!(cscmap, (_compact_sources(_with_destination(entries, cscmap)), groupptr))
 
-    mapptr = MadCore.getptr(coord; by = ((x1, x2), (y1, y2)) -> x1 != y1)
-
-    colptr = similar(coo.I, size(coo, 2) + 1)
-
-    coord_csc = coord[@view(mapptr[1:(end - 1)])]
-
-    backend = get_backend(coo.I)
-    if length(coord_csc) > 0
-        _set_coo_to_colptr_kernel!(backend)(
-            colptr,
-            coord_csc,
-            ndrange = length(coord_csc),
-        )
-    else
-        fill!(colptr, one(Int))
-    end
-
-    rowval = map(x -> x[1][1], coord_csc)
-    nzval = similar(rowval, T)
-
-    csc = MadCore._get_sparse_csc(size(coo), colptr, rowval, nzval)
-
-    cscmap = similar(coo.I, Int)
-    if length(mapptr) > 1
-        _set_coo_to_csc_map_kernel!(backend)(
-            cscmap,
-            mapptr,
-            coord,
-            ndrange = length(mapptr) - 1,
-        )
-    end
-
+    csc = MadCore._get_sparse_csc(size(coo), colptr, rowval, similar(coo.V, T, length(rowval)))
     return csc, cscmap
+end
+
+_zeros32(v, n) = fill!(similar(v, Int32, n), zero(Int32))
+
+# The distinct positions of the entries (I[k], J[k]) as `colptr` and `rowval`. Entry k is nonzero `rank[slot[k]]`.
+function _csc_pattern(I, J, n_cols)
+    backend = get_backend(I)
+    n_entries = length(I)
+    table = _zeros32(I, nextpow(2, max(2, n_entries)))
+    slot = similar(I, Int32, n_entries)
+    colptr = _zeros32(I, n_cols + 1)
+    if n_entries > 0
+        _hash_insert_kernel!(backend)(table, slot, I, J; ndrange = n_entries)
+        _count_columns_kernel!(backend)(colptr, table, J; ndrange = length(table))
+    end
+    _counts_to_ptr!(colptr)
+    rowval = similar(I, Int32, Int(@allowscalar colptr[end]) - 1)
+    rank = similar(table)
+    if n_entries > 0
+        _place_rows_kernel!(backend)(rowval, copy(colptr), table, I, J; ndrange = length(table))
+        _sort_groups!(rowval, colptr)
+        _rank_slots_kernel!(backend)(rank, table, colptr, rowval, I, J; ndrange = length(table))
+    end
+    return colptr, rowval, rank, slot
+end
+
+# The nonzero of every entry into `map`, and the entries grouped by nonzero, in increasing order in each group.
+function _group_entries!(map, rank, slot, n_positions)
+    backend = get_backend(slot)
+    n_entries = length(slot)
+    entries = similar(slot)
+    groupptr = _zeros32(slot, n_positions + 1)
+    n_entries > 0 && _map_entries_kernel!(backend)(map, groupptr, rank, slot; ndrange = n_entries)
+    _counts_to_ptr!(groupptr)
+    if n_entries > 0
+        _place_entries_kernel!(backend)(entries, copy(groupptr), map; ndrange = n_entries)
+        _sort_groups!(entries, groupptr)
+    end
+    return entries, groupptr
+end
+
+# the (destination slot, COO source) pairs of the grouped sources
+_with_destination(entries, cscmap) = map((s, k) -> (s % Int32, k), cscmap[entries], entries)
+
+# pointers from the counts stored one position to the right of their group
+function _counts_to_ptr!(ptr)
+    cumsum!(ptr, ptr)
+    ptr .+= one(eltype(ptr))
+    return ptr
+end
+
+# Sort `values[ptr[g]:ptr[g + 1] - 1]` for every group g. One thread sorts a group, unless some group
+# is long: then the pairs (group, value), which have the same order, are sorted together.
+const _LONG_GROUP = 512
+function _sort_groups!(values, ptr)
+    n_groups = length(ptr) - 1
+    (n_groups == 0 || length(values) == 0) && return values
+    longest = mapreduce(-, max, @view(ptr[2:end]), @view(ptr[1:(end - 1)]); init = zero(eltype(ptr)))
+    if longest <= _LONG_GROUP
+        _sort_short_groups_kernel!(get_backend(values))(values, ptr; ndrange = n_groups)
+    else
+        keys = similar(values, UInt64)
+        _group_keys_kernel!(get_backend(values))(keys, values, ptr; ndrange = n_groups)
+        MadCore._sort_tuples!(keys)
+        values .= (keys .& 0xffffffff) .% Int32
+    end
+    return values
+end
+
+#=
+    MadCore.count_rows
+=#
+
+function MadCore.count_rows(I::AbstractGPUVector, m)
+    counts = fill!(similar(I, Int32, m), zero(Int32))
+    length(I) > 0 && _count_rows_kernel!(get_backend(I))(counts, I; ndrange = length(I))
+    return counts
 end
 
 #=
@@ -580,6 +624,58 @@ function MadCore._build_condensed_aug_symbolic_jt(
     end
     return
 end
+
+#=
+    MadCore._build_condensed_aug_symbolic
+=#
+
+# The result of the generic method. The entries of the condensed matrix (diagonal, Hessian, products of the
+# Jacobian) are several times its nonzeros: as in `coo_to_csc`, a hash table finds the distinct positions and
+# only these are sorted.
+function MadCore._build_condensed_aug_symbolic(V::AbstractGPUVector, H::MadCore.AbstractSparseMatrix, Jt)
+    n, nh, nj = size(H, 2), nnz(H), nnz(Jt)
+    backend = get_backend(V)
+    colptr = MadCore.getcolptr(Jt)
+    offsets = cumsum!(similar(V, Int, size(Jt, 2)), map(_products_of_column, @view(colptr[1:(end - 1)]), @view(colptr[2:end])))
+    np = nj == 0 ? 0 : @allowscalar offsets[end]
+    n_entries = n + nh + np
+    # too many for 32-bit indices, or nothing to do
+    0 < n_entries <= 2^30 ||
+        return invoke(MadCore._build_condensed_aug_symbolic, Tuple{AbstractVector, MadCore.AbstractSparseMatrix, Any}, V, H, Jt)
+
+    I = similar(V, Int32, n_entries)
+    J = similar(V, Int32, n_entries)
+    diagonal, hessian, products = 1:n, (n + 1):(n + nh), (n + nh + 1):n_entries
+    @view(I[diagonal]) .= Int32(1):Int32(n)
+    @view(J[diagonal]) .= Int32(1):Int32(n)
+    if nh > 0
+        copyto!(@view(I[hessian]), MadCore.rowvals(H))
+        _expand_columns_kernel!(backend)(@view(J[hessian]), MadCore.getcolptr(H); ndrange = n)
+    end
+    sources = similar(V, NTuple{3, Int32}, np)
+    if np > 0
+        cols = similar(V, Int32, nj)
+        _expand_columns_kernel!(backend)(cols, colptr; ndrange = size(Jt, 2))
+        _expand_products_kernel!(backend)(
+            @view(I[products]), @view(J[products]), sources, cols, colptr, MadCore.rowvals(Jt), offsets; ndrange = nj,
+        )
+    end
+
+    aug_colptr, aug_rowval, rank, slot = _csc_pattern(I, J, n)
+    # the diagonal and the nonzeros of H are in the order of the positions already
+    pairs(s) = (r = similar(V, Tuple{Int32, Int32}, length(s)); r .= tuple.(rank[s], Int32(1):Int32(length(s))); r)
+    dptr = pairs(@view(slot[diagonal]))
+    hptr = pairs(@view(slot[hessian]))
+    position = similar(slot, np)
+    entries, _ = _group_entries!(position, rank, @view(slot[products]), length(aug_rowval))
+    jptr = similar(V, Tuple{Int32, NTuple{3, Int}}, np)
+    np > 0 && _gather_products_kernel!(backend)(jptr, entries, position, sources; ndrange = np)
+
+    aug_com = MadCore._get_sparse_csc(size(H), aug_colptr, aug_rowval, similar(V, length(aug_rowval)))
+    return aug_com, dptr, hptr, jptr
+end
+
+_products_of_column(first, next) = (len = Int(next) - Int(first); (len * (len + 1)) ÷ 2)
 
 #=
     MadCore._build_scale_augmented_system_coo!
